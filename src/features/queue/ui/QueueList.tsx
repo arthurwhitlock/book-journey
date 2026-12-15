@@ -94,11 +94,14 @@ function QueueStatusBadge({ status }: { status: QueueItem["status"] }) {
 
 function SortableQueueItem({
   item,
+  place,
   canManageQueue,
   canReorder,
   onRemove,
 }: {
   item: QueueItem;
+  /** Where the item stands in the list as shown, from 1. */
+  place: number;
   canManageQueue?: boolean;
   canReorder?: boolean;
   onRemove?: (userId: string) => void;
@@ -142,7 +145,7 @@ function SortableQueueItem({
             </button>
           )}
           <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-xs font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
-            {item.position + 1}
+            {place}
           </div>
           <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
             <AvatarImage src={item.image ?? undefined} alt={item.name} />
@@ -441,10 +444,11 @@ export const QueueList = memo(function QueueList({
 
   const queueContent = (
     <div className="space-y-2">
-      {displayQueue.map((item) => (
+      {displayQueue.map((item, index) => (
         <SortableQueueItem
           key={item.userId}
           item={item}
+          place={index + 1}
           canManageQueue={canManageQueue}
           canReorder={canReorder}
           onRemove={onRemove}
