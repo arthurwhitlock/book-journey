@@ -120,7 +120,7 @@ export const setVoiceStatusInternal = internalMutation({
   },
 });
 
-async function appendToQueue(ctx: MutationCtx, sessionId: Id<"sessions">, userId: Id<"profiles">) {
+export async function appendToQueue(ctx: MutationCtx, sessionId: Id<"sessions">, userId: Id<"profiles">) {
   const existing = await ctx.db
     .query("queueItems")
     .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", userId))
