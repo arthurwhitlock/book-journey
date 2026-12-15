@@ -61,7 +61,6 @@ export function PdfView({
         // pdf.js takes ownership of the buffer it gets, so hand it a copy.
         const task = pdfjs.getDocument({
           data: new Uint8Array(data.slice(0)),
-          isEvalSupported: false,
         });
         loaded = await task.promise;
         if (cancelled) {
