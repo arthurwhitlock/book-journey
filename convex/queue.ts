@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import {
@@ -12,6 +12,7 @@ import {
   upsertViewerProfile,
 } from "./lib/authProfile";
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
+import { stepPassageAfterTurn } from "./lib/passage";
 
 const SKIP_REASON_MAX_LENGTH = 240;
 
@@ -370,6 +371,50 @@ export const skipMyTurnServer = mutation({
   },
 });
 
+/**
+ * Finish the current turn (if any) and hand the turn to the next reader.
+ * When a turn finishes and the room follows a part of the book, the part moves on.
+ */
+async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
+  const sessionId = session._id;
+  const queue = await getQueueItemsByPosition(ctx, sessionId);
+  const currentReader = queue.find((item) => item.status === "reading");
+
+  if (currentReader) {
+    await ctx.db.patch(currentReader._id, {
+      status: "done",
+    });
+    await stepPassageAfterTurn(ctx, session);
+  }
+
+  let nextReaderId = await setNextReader(
+    ctx,
+    sessionId,
+    currentReader ? currentReader.position : -1,
+  );
+  await normalizeQueuePositions(ctx, sessionId);
+  await clearExtraReaders(ctx, sessionId);
+
+  if (!nextReaderId && session.isRepeatEnabled) {
+    await resetQueueForRepeat(ctx, sessionId);
+    nextReaderId = await setNextReader(ctx, sessionId);
+    await clearExtraReaders(ctx, sessionId);
+  }
+
+  if (nextReaderId) {
+    const nextItem = await ctx.db.get(nextReaderId);
+    if (nextItem) {
+      await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
+        userId: nextItem.userId,
+        bookTitle: session.bookTitle,
+        sessionId,
+      });
+    }
+  }
+
+  return nextReaderId;
+}
+
 export const advanceQueueServer = mutation({
   args: {
     sessionId: v.id("sessions"),
@@ -390,64 +435,34 @@ export const advanceQueueServer = mutation({
       throw new Error("Only host or moderator can advance queue.");
     }
 
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-    const currentReader = queue.find((item) => item.status === "reading");
+    return advanceTurn(ctx, session);
+  },
+});
 
-    if (!currentReader) {
-      let nextReaderId = await setNextReader(ctx, args.sessionId);
-      await normalizeQueuePositions(ctx, args.sessionId);
-      await clearExtraReaders(ctx, args.sessionId);
+/** The reader whose turn it is says they finished their part. */
+export const finishMyTurnServer = mutation({
+  args: {
+    sessionId: v.id("sessions"),
+  },
+  handler: async (ctx, args) => {
+    const session = await getSessionByIdOrThrow(ctx, args.sessionId);
+    assertSessionActive(session);
 
-      if (!nextReaderId && session.isRepeatEnabled) {
-        await resetQueueForRepeat(ctx, args.sessionId);
-        nextReaderId = await setNextReader(ctx, args.sessionId);
-        await clearExtraReaders(ctx, args.sessionId);
-      }
+    const viewer = await upsertViewerProfile(ctx);
+    await getParticipantBySessionAndUserOrThrow(ctx, args.sessionId, viewer._id);
 
-      if (nextReaderId) {
-        const nextItem = await ctx.db.get(nextReaderId);
-        if (nextItem) {
-          await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-            userId: nextItem.userId,
-            bookTitle: session.bookTitle,
-            sessionId: args.sessionId,
-          });
-        }
-      }
+    const item = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) =>
+        q.eq("sessionId", args.sessionId).eq("userId", viewer._id),
+      )
+      .unique();
 
-      return nextReaderId;
+    if (item?.status !== "reading") {
+      throw new Error("It isn't your turn right now.");
     }
 
-    await ctx.db.patch(currentReader._id, {
-      status: "done",
-    });
-
-    let nextReaderId = await setNextReader(
-      ctx,
-      args.sessionId,
-      currentReader.position,
-    );
-    await normalizeQueuePositions(ctx, args.sessionId);
-    await clearExtraReaders(ctx, args.sessionId);
-
-    if (!nextReaderId && session.isRepeatEnabled) {
-      await resetQueueForRepeat(ctx, args.sessionId);
-      nextReaderId = await setNextReader(ctx, args.sessionId);
-      await clearExtraReaders(ctx, args.sessionId);
-    }
-
-    if (nextReaderId) {
-      const nextItem = await ctx.db.get(nextReaderId);
-      if (nextItem) {
-        await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-          userId: nextItem.userId,
-          bookTitle: session.bookTitle,
-          sessionId: args.sessionId,
-        });
-      }
-    }
-
-    return nextReaderId;
+    return advanceTurn(ctx, session);
   },
 });
 

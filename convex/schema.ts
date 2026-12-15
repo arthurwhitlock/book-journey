@@ -38,7 +38,48 @@ export default defineSchema({
     createdAt: v.number(),
     status: v.union(v.literal("active"), v.literal("ended")),
     endedAt: v.optional(v.number()),
-  }).index("by_createdBy_createdAt", ["createdBy", "createdAt"]),
+    /** The reading room this session runs in. Older sessions have none. */
+    roomId: v.optional(v.id("rooms")),
+    /**
+     * Which file the room reads. Only its name, size and format: the file
+     * itself stays on each reader's device and is never uploaded.
+     */
+    sharedBook: v.optional(
+      v.object({
+        name: v.string(),
+        size: v.number(),
+        format: v.union(v.literal("pdf"), v.literal("epub")),
+      }),
+    ),
+    /**
+     * The part being read now. EPUB: spine section and paragraph indexes in it
+     * (0-based). PDF: section 0 and page numbers (1-based). Readers' devices
+     * normalize a part that runs past the end of a section.
+     */
+    passage: v.optional(
+      v.object({
+        section: v.number(),
+        start: v.number(),
+        end: v.number(),
+        updatedAt: v.number(),
+      }),
+    ),
+    /** Paragraphs (EPUB) or pages (PDF) in one reader's turn. */
+    passageSize: v.optional(v.number()),
+    /** Blur everything except the current part. On unless the host turns it off. */
+    focusBlur: v.optional(v.boolean()),
+  })
+    .index("by_createdBy_createdAt", ["createdBy", "createdAt"])
+    .index("by_roomId_status", ["roomId", "status"]),
+
+  /** A host's lasting reading room. Sessions are started in a room. */
+  rooms: defineTable({
+    ownerId: v.id("profiles"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_ownerId", ["ownerId"]),
 
   participants: defineTable({
     sessionId: v.id("sessions"),
