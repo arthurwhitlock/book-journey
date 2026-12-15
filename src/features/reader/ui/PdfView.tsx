@@ -33,6 +33,10 @@ export function PdfView({
   onStatus,
   onError,
   controlRef,
+  focus,
+  blurOutside = false,
+  jumpToken,
+  onFocusNormalized,
 }: ReaderViewProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -44,11 +48,14 @@ export function PdfView({
   const lastPageRef = useRef<number | null>(null);
   const onStatusRef = useRef(onStatus);
   const onErrorRef = useRef(onError);
+  const onFocusNormalizedRef = useRef(onFocusNormalized);
+  const lastJumpTokenRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     onStatusRef.current = onStatus;
     onErrorRef.current = onError;
-  }, [onStatus, onError]);
+    onFocusNormalizedRef.current = onFocusNormalized;
+  }, [onStatus, onError, onFocusNormalized]);
 
   // Load the document
   useEffect(() => {
@@ -210,6 +217,42 @@ export function PdfView({
     });
   }, [doc, pageNumber, bookKey]);
 
+  // A part in a PDF is a range of pages. Keep it inside the book.
+  const focusStart = focus?.start;
+  const focusEnd = focus?.end;
+  const pageCount = doc?.numPages ?? 0;
+  const resolvedFocus =
+    focusStart !== undefined && focusEnd !== undefined && pageCount > 0
+      ? {
+          section: 0,
+          start: Math.min(pageCount, Math.max(1, focusStart)),
+          end: Math.min(pageCount, Math.max(1, focusEnd)),
+        }
+      : null;
+  const resolvedStart = resolvedFocus?.start;
+  const resolvedEnd = resolvedFocus?.end;
+
+  useEffect(() => {
+    if (resolvedStart === undefined || resolvedEnd === undefined) return;
+    if (resolvedStart !== focusStart || resolvedEnd !== focusEnd) {
+      onFocusNormalizedRef.current?.({ section: 0, start: resolvedStart, end: resolvedEnd });
+    }
+  }, [resolvedStart, resolvedEnd, focusStart, focusEnd]);
+
+  // Turn to the part when asked.
+  useEffect(() => {
+    if (resolvedStart === undefined || jumpToken === undefined) return;
+    if (lastJumpTokenRef.current === jumpToken) return;
+    lastJumpTokenRef.current = jumpToken;
+    setPageNumber(resolvedStart);
+  }, [resolvedStart, jumpToken]);
+
+  const inFocus =
+    resolvedStart !== undefined && resolvedEnd !== undefined
+      ? pageNumber >= resolvedStart && pageNumber <= resolvedEnd
+      : null;
+  const dimPage = blurOutside && inFocus === false;
+
   useImperativeHandle(
     controlRef,
     () => {
@@ -221,9 +264,10 @@ export function PdfView({
         first: () => setPageNumber(1),
         last: () => setPageNumber(count),
         goToPage: (page: number) => setPageNumber(clamp(Math.round(page))),
+        getVisibleStart: async () => (doc ? { section: 0, start: pageNumber } : null),
       };
     },
-    [doc],
+    [doc, pageNumber],
   );
 
   const colors = READER_THEME_COLORS[theme];
@@ -243,12 +287,28 @@ export function PdfView({
         ref={canvasRef}
         className={
           "shrink-0 rounded-sm shadow-[0_2px_10px_rgba(0,0,0,0.25)] " +
-          (presenting ? "my-6" : "my-4")
+          (presenting ? "my-6" : "my-4") +
+          (inFocus ? " ring-4 ring-amber-400/70" : "")
         }
+        style={{
+          // One canvas, one filter: cheap. Pages outside the part are hazy.
+          filter: dimPage ? "blur(6px)" : undefined,
+          opacity: dimPage ? 0.45 : undefined,
+          transition: reducedMotion ? undefined : "filter 220ms ease, opacity 220ms ease",
+        }}
         role="img"
         aria-label={doc ? `Page ${pageNumber} of ${doc.numPages}` : "PDF page"}
         hidden={!doc || !isReady}
       />
+      {dimPage ? (
+        <p
+          className="pointer-events-none absolute inset-x-0 top-1/3 mx-auto w-fit rounded-full bg-black/70 px-4 py-2 text-sm text-white"
+          role="status"
+        >
+          The part being read is on page {resolvedStart}
+          {resolvedEnd !== resolvedStart ? `–${resolvedEnd}` : ""}
+        </p>
+      ) : null}
       {/* Text of the page for screen readers and copy/search tools */}
       <div className="sr-only" aria-live="off">
         {pageText ? `Page ${pageNumber} text: ${pageText}` : null}

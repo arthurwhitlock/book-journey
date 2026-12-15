@@ -3,9 +3,12 @@
 import {
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useRef,
   useState,
 } from "react";
@@ -40,7 +43,9 @@ import {
   savePrefs,
   type StoredBook,
 } from "../lib/readerStorage";
-import type { ReaderStatus, ReaderViewHandle } from "./types";
+import type { FocusPassage } from "../lib/passage";
+import type { ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
+import { WordPopup } from "./WordPopup";
 
 const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
   ssr: false,
@@ -53,12 +58,31 @@ const THEMES: ReaderTheme[] = ["paper", "night", "contrast"];
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.4;
 
+export type OpenedBook = { name: string; size: number; format: "pdf" | "epub" };
+
 type BookReaderProps = {
   /** Name of the person whose turn it is, shown in present mode for viewers. */
   currentReaderName?: string | null;
   /** Start collapsed to a single "Open a book" row. */
   compact?: boolean;
   className?: string;
+  /** The part being read in a session; outside it the page can be blurred. */
+  focus?: FocusPassage | null;
+  blurOutside?: boolean;
+  /** Changes when the page should turn to `focus`. */
+  jumpToken?: number;
+  onFocusNormalized?: (passage: FocusPassage) => void;
+  /** Called with the open book (or null), so a session can check it is the room's book. */
+  onBookChange?: (book: OpenedBook | null) => void;
+  /** Session controls shown above the page, also in screen share view. */
+  sessionBar?: ReactNode;
+  /** Extra line under the "Open a book" box, such as which book the room reads. */
+  emptyHint?: ReactNode;
+  /** Saves a looked-up word to the session. Without it the pop-up only explains. */
+  onSaveWord?: (selection: SelectedWord) => Promise<void>;
+  wordsSavedCount?: number;
+  /** Lets a session ask where the page on screen starts. */
+  readerRef?: RefObject<ReaderViewHandle | null>;
 };
 
 function usePrefersReducedMotion() {
@@ -73,7 +97,21 @@ function usePrefersReducedMotion() {
   return reduced;
 }
 
-export function BookReader({ currentReaderName, compact = false, className }: BookReaderProps) {
+export function BookReader({
+  currentReaderName,
+  compact = false,
+  className,
+  focus,
+  blurOutside = false,
+  jumpToken,
+  onFocusNormalized,
+  onBookChange,
+  sessionBar,
+  emptyHint,
+  onSaveWord,
+  wordsSavedCount,
+  readerRef,
+}: BookReaderProps) {
   const inputId = useId();
   const statusId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -88,7 +126,37 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
   const [isLoading, setIsLoading] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [pageInput, setPageInput] = useState("");
+  const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
   const reducedMotion = usePrefersReducedMotion();
+
+  useImperativeHandle(
+    readerRef,
+    () => ({
+      next: () => viewRef.current?.next(),
+      prev: () => viewRef.current?.prev(),
+      getVisibleStart: () => viewRef.current?.getVisibleStart?.() ?? Promise.resolve(null),
+    }),
+    [],
+  );
+
+  const onBookChangeRef = useRef(onBookChange);
+  useEffect(() => {
+    onBookChangeRef.current = onBookChange;
+  }, [onBookChange]);
+
+  const bookName = book?.name;
+  const bookSize = book?.size;
+  const bookFormat = book?.format;
+  useEffect(() => {
+    onBookChangeRef.current?.(
+      bookName !== undefined && bookSize !== undefined && bookFormat
+        ? { name: bookName, size: bookSize, format: bookFormat }
+        : null,
+    );
+    setSelectedWord(null);
+  }, [bookName, bookSize, bookFormat]);
+
+  const closeWord = useCallback(() => setSelectedWord(null), []);
 
   useEffect(() => {
     setPrefs(loadPrefs());
@@ -335,6 +403,7 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
             ) : null}
           </div>
         </div>
+        {emptyHint ? <div className="mt-3 text-sm text-muted-foreground">{emptyHint}</div> : null}
         {error ? (
           <p role="alert" className="mt-3 text-sm font-medium text-destructive">
             {error}
@@ -355,7 +424,7 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
       aria-label={`Book reader: ${book.name}`}
       data-present={presenting ? "true" : undefined}
       className={cn(
-        "flex flex-col overflow-hidden",
+        "relative flex flex-col overflow-hidden",
         presenting
           ? "fixed inset-0 z-[70] h-dvh w-screen"
           : "bj-surface rounded-2xl border border-border",
@@ -468,6 +537,15 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
         ) : null}
       </div>
 
+      {sessionBar ? (
+        <div
+          className={cn("border-b", presenting ? "border-white/15" : "border-border")}
+          style={presenting ? { background: colors.frame } : undefined}
+        >
+          {sessionBar}
+        </div>
+      ) : null}
+
       {/* Page */}
       <div
         // A fixed height outside present mode: as a flex-1 child of a column with no set
@@ -488,8 +566,22 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
           reducedMotion={reducedMotion}
           onStatus={setStatus}
           onError={handleViewError}
+          focus={focus}
+          blurOutside={blurOutside}
+          jumpToken={jumpToken}
+          onFocusNormalized={onFocusNormalized}
+          onWordSelected={setSelectedWord}
         />
       </div>
+
+      <WordPopup
+        selection={selectedWord}
+        onClose={closeWord}
+        onSave={onSaveWord}
+        savedCount={wordsSavedCount}
+        presenting={presenting}
+        reducedMotion={reducedMotion}
+      />
 
       {/* Navigation */}
       <div
@@ -583,8 +675,9 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
 
       {!presenting ? (
         <p className="sr-only">
-          Use the left and right arrow keys to turn pages. Screen share view fills the screen with
-          large page numbers, which reads well when shared on Discord.
+          Use the left and right arrow keys to turn pages. Select a word in an EPUB to see what it
+          means. Screen share view fills the screen with large page numbers, which reads well when
+          shared on Discord.
         </p>
       ) : null}
     </section>

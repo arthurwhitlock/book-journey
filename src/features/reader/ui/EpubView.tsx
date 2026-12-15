@@ -1,18 +1,32 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { Book, Rendition } from "epubjs";
+import type { Book, Contents, Rendition } from "epubjs";
 
-import { loadPosition, READER_THEME_COLORS, savePosition } from "../lib/readerStorage";
+import { findTextBlocks, type FocusPassage, samePassage } from "../lib/passage";
+import {
+  loadPosition,
+  READER_THEME_COLORS,
+  type ReaderTheme,
+  savePosition,
+} from "../lib/readerStorage";
 import type { ReaderViewProps } from "./types";
 
 type RelocatedLocation = {
-  start: { cfi: string; href: string; percentage?: number };
+  start: { cfi: string; href: string; index?: number; percentage?: number };
   atStart?: boolean;
   atEnd?: boolean;
 };
 
 type TocItem = { label: string; href: string; subitems?: TocItem[] };
+
+const BLOCK_ATTR = "data-bj-block";
+const DIM_ATTR = "data-bj-dim";
+const FOCUS_ATTR = "data-bj-focus";
+const STYLE_ID = "bj-focus-style";
+
+// Built at runtime: the project targets ES2017, which has no \p{} in regex literals.
+const EDGE_PUNCTUATION = new RegExp("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "gu");
 
 function flattenToc(items: TocItem[]): TocItem[] {
   return items.flatMap((item) => [item, ...flattenToc(item.subitems ?? [])]);
@@ -38,28 +52,148 @@ function themeRules(theme: keyof typeof READER_THEME_COLORS) {
   };
 }
 
+/**
+ * Text outside the current part is drawn as a soft haze with text-shadow and a
+ * transparent color. Unlike `filter: blur()`, that adds no GPU layer per paragraph.
+ */
+function focusCss(theme: ReaderTheme, reducedMotion: boolean) {
+  const haze =
+    theme === "contrast"
+      ? "rgba(255,255,255,0.6)"
+      : theme === "night"
+        ? "rgba(236,233,226,0.5)"
+        : "rgba(29,27,22,0.42)";
+  const mark =
+    theme === "contrast"
+      ? "rgba(255,255,0,0.24)"
+      : theme === "night"
+        ? "rgba(255,210,74,0.16)"
+        : "rgba(255,210,74,0.3)";
+  const transition = reducedMotion
+    ? "none"
+    : "color 220ms ease, text-shadow 220ms ease, background-color 220ms ease";
+  return `
+[${BLOCK_ATTR}] { transition: ${transition}; }
+[${DIM_ATTR}], [${DIM_ATTR}] * {
+  color: transparent !important;
+  text-shadow: 0 0 0.55em ${haze} !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+[${DIM_ATTR}] img, [${DIM_ATTR}] svg, [${DIM_ATTR}] image { opacity: 0.2 !important; }
+[${FOCUS_ATTR}] {
+  background-color: ${mark} !important;
+  box-shadow: 0 0 0 0.3em ${mark} !important;
+  border-radius: 0.15em;
+}
+`;
+}
+
+function rootOf(doc: Document | null | undefined) {
+  if (!doc) return null;
+  return doc.body ?? doc.querySelector("body") ?? doc.documentElement;
+}
+
+const blockCache = new WeakMap<Document, Element[]>();
+
+/** Paragraphs of a rendered chapter, numbered once per document. */
+function blocksOf(doc: Document): Element[] {
+  const cached = blockCache.get(doc);
+  if (cached) return cached;
+  const blocks = findTextBlocks(rootOf(doc));
+  blocks.forEach((element, index) => element.setAttribute(BLOCK_ATTR, String(index)));
+  blockCache.set(doc, blocks);
+  return blocks;
+}
+
+/** The sentence around a word, so a saved word keeps its meaning in context. */
+function sentenceAround(text: string, word: string) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= 240) return clean;
+  const at = clean.toLowerCase().indexOf(word.toLowerCase());
+  if (at < 0) return `${clean.slice(0, 237)}…`;
+  const from = Math.max(0, clean.lastIndexOf(".", at) + 1);
+  const stopAt = clean.indexOf(".", at + word.length);
+  const to = stopAt < 0 ? clean.length : stopAt + 1;
+  const sentence = clean.slice(from, to).trim();
+  return sentence.length <= 240 ? sentence : `${sentence.slice(0, 237)}…`;
+}
+
 export function EpubView({
   data,
   bookKey,
   theme,
   scale,
   presenting,
+  reducedMotion,
   onStatus,
   onError,
   controlRef,
+  focus,
+  blurOutside = false,
+  jumpToken,
+  onFocusNormalized,
+  onWordSelected,
 }: ReaderViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
+  const bookRef = useRef<Book | null>(null);
   const [isReady, setIsReady] = useState(false);
   const onStatusRef = useRef(onStatus);
   const onErrorRef = useRef(onError);
+  const onFocusNormalizedRef = useRef(onFocusNormalized);
+  const onWordSelectedRef = useRef(onWordSelected);
   const themeRef = useRef(theme);
   const scaleRef = useRef(scale);
+  const languageRef = useRef<string | undefined>(undefined);
+  const blockCountsRef = useRef(new Map<number, number>());
+
+  // The part after moving it past chapter ends; this is what the page shows.
+  const [resolvedFocus, setResolvedFocus] = useState<FocusPassage | null>(null);
+  const focusStateRef = useRef({ focus: null as FocusPassage | null, blur: false, css: "" });
+  const pendingJumpRef = useRef<FocusPassage | null>(null);
+  const lastJumpTokenRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     onStatusRef.current = onStatus;
     onErrorRef.current = onError;
-  }, [onStatus, onError]);
+    onFocusNormalizedRef.current = onFocusNormalized;
+    onWordSelectedRef.current = onWordSelected;
+  }, [onStatus, onError, onFocusNormalized, onWordSelected]);
+
+  function applyFocus(contents: Contents) {
+    const doc = contents.document;
+    if (!doc) return;
+    const { focus: active, blur, css } = focusStateRef.current;
+
+    let style = doc.getElementById(STYLE_ID);
+    if (!style) {
+      style = doc.createElement("style");
+      style.id = STYLE_ID;
+      (doc.head ?? doc.documentElement).appendChild(style);
+    }
+    if (style.textContent !== css) style.textContent = css;
+
+    const section = contents.sectionIndex;
+    blocksOf(doc).forEach((element, index) => {
+      const inFocus =
+        Boolean(active) && active!.section === section && index >= active!.start && index <= active!.end;
+      const dim = Boolean(active) && blur && !inFocus;
+      if (inFocus) element.setAttribute(FOCUS_ATTR, "");
+      else element.removeAttribute(FOCUS_ATTR);
+      if (dim) element.setAttribute(DIM_ATTR, "");
+      else element.removeAttribute(DIM_ATTR);
+    });
+  }
+
+  function applyFocusEverywhere() {
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+    const list = rendition.getContents() as unknown as Contents[];
+    (Array.isArray(list) ? list : [list]).forEach((contents) => {
+      if (contents) applyFocus(contents);
+    });
+  }
 
   useEffect(() => {
     const host = hostRef.current;
@@ -69,6 +203,7 @@ export function EpubView({
     let book: Book | null = null;
     let rendition: Rendition | null = null;
     let toc: TocItem[] = [];
+    blockCountsRef.current = new Map();
 
     void (async () => {
       try {
@@ -76,6 +211,7 @@ export function EpubView({
         if (cancelled) return;
 
         book = ePub(data.slice(0));
+        bookRef.current = book;
         rendition = book.renderTo(host, {
           width: "100%",
           height: "100%",
@@ -91,6 +227,20 @@ export function EpubView({
         rendition.themes.register("contrast", themeRules("contrast"));
         rendition.themes.select(themeRef.current);
         rendition.themes.fontSize(`${Math.round(scaleRef.current * 112)}%`);
+
+        // Number the paragraphs of every chapter as it is drawn, and mark the current part.
+        rendition.hooks.content.register((contents: Contents) => {
+          applyFocus(contents);
+          const pending = pendingJumpRef.current;
+          if (pending && pending.section === contents.sectionIndex) {
+            pendingJumpRef.current = null;
+            const target = blocksOf(contents.document)[pending.start];
+            if (target) {
+              const cfi = contents.cfiFromNode(target);
+              window.setTimeout(() => void renditionRef.current?.display(cfi), 0);
+            }
+          }
+        });
 
         rendition.on("relocated", (location: RelocatedLocation) => {
           savePosition(bookKey, location.start.cfi);
@@ -111,8 +261,32 @@ export function EpubView({
           if (event.key === "ArrowLeft" || event.key === "PageUp") void rendition?.prev();
         });
 
+        // Selecting a word asks for its meaning.
+        rendition.on("selected", (_cfiRange: string, contents: Contents) => {
+          const selection = contents.window?.getSelection();
+          const text = (selection?.toString() ?? "").replace(/\s+/g, " ").trim();
+          if (!text || text.length > 48 || text.split(" ").length > 3) return;
+          const word = text.replace(EDGE_PUNCTUATION, "");
+          if (!word) return;
+          const anchor = selection?.anchorNode ?? null;
+          const element =
+            anchor && anchor.nodeType === 1 ? (anchor as Element) : (anchor?.parentElement ?? null);
+          const block = element?.closest(`[${BLOCK_ATTR}]`) ?? element;
+          onWordSelectedRef.current?.({
+            word,
+            context: sentenceAround(block?.textContent ?? "", word),
+            language: languageRef.current,
+          });
+        });
+
         const navigation = await book.loaded.navigation;
         toc = flattenToc((navigation?.toc ?? []) as TocItem[]);
+        try {
+          const metadata = await book.loaded.metadata;
+          languageRef.current = (metadata as { language?: string })?.language || undefined;
+        } catch {
+          languageRef.current = undefined;
+        }
         if (cancelled) return;
 
         const saved = loadPosition(bookKey);
@@ -151,6 +325,8 @@ export function EpubView({
     return () => {
       cancelled = true;
       renditionRef.current = null;
+      bookRef.current = null;
+      pendingJumpRef.current = null;
       setIsReady(false);
       try {
         rendition?.destroy();
@@ -159,6 +335,8 @@ export function EpubView({
         // ignore teardown errors from a half-loaded book
       }
     };
+    // applyFocus only reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, bookKey]);
 
   useEffect(() => {
@@ -170,6 +348,107 @@ export function EpubView({
     scaleRef.current = scale;
     renditionRef.current?.themes.fontSize(`${Math.round(scale * 112)}%`);
   }, [scale]);
+
+  // How many paragraphs a chapter has, read from the file itself (same on every device).
+  async function countBlocks(index: number): Promise<number> {
+    const cached = blockCountsRef.current.get(index);
+    if (cached !== undefined) return cached;
+    const book = bookRef.current;
+    const section = book?.spine.get(index);
+    if (!book || !section) return 0;
+    try {
+      const doc = (await (section.load(book.load.bind(book)) as unknown as Promise<Document>)) ?? null;
+      const count = findTextBlocks(rootOf(doc)).length;
+      blockCountsRef.current.set(index, count);
+      return count;
+    } catch {
+      blockCountsRef.current.set(index, 0);
+      return 0;
+    }
+  }
+
+  /** Move a part that runs past the end of a chapter into the chapters after it. */
+  async function normalizePassage(passage: FocusPassage): Promise<FocusPassage> {
+    const book = bookRef.current;
+    const total = (book?.spine as unknown as { length?: number } | undefined)?.length ?? 0;
+    if (!book || total === 0) return passage;
+    let { section, start, end } = passage;
+    while (section < total) {
+      const count = await countBlocks(section);
+      if (start < count) {
+        return { section, start, end: Math.min(end, count - 1) };
+      }
+      start -= count;
+      end -= count;
+      section += 1;
+    }
+    // Past the end of the book: stay on its last paragraph.
+    for (let index = total - 1; index >= 0; index -= 1) {
+      const count = await countBlocks(index);
+      if (count > 0) return { section: index, start: count - 1, end: count - 1 };
+    }
+    return passage;
+  }
+
+  const focusSection = focus?.section;
+  const focusStart = focus?.start;
+  const focusEnd = focus?.end;
+
+  useEffect(() => {
+    if (!isReady) return;
+    if (focusSection === undefined || focusStart === undefined || focusEnd === undefined) {
+      setResolvedFocus(null);
+      return;
+    }
+    const requested = { section: focusSection, start: focusStart, end: focusEnd };
+    let cancelled = false;
+    void normalizePassage(requested).then((normalized) => {
+      if (cancelled) return;
+      setResolvedFocus((current) => (samePassage(current, normalized) ? current : normalized));
+      if (!samePassage(normalized, requested)) onFocusNormalizedRef.current?.(normalized);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReady, focusSection, focusStart, focusEnd]);
+
+  // Mark the part on the pages that are drawn now.
+  useEffect(() => {
+    focusStateRef.current = {
+      focus: resolvedFocus,
+      blur: blurOutside,
+      css: focusCss(theme, reducedMotion),
+    };
+    if (isReady) applyFocusEverywhere();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedFocus, blurOutside, theme, reducedMotion, isReady]);
+
+  // Turn to the part when asked (a new turn, or "Go to the part").
+  useEffect(() => {
+    if (!isReady || !resolvedFocus || jumpToken === undefined) return;
+    if (lastJumpTokenRef.current === jumpToken) return;
+    lastJumpTokenRef.current = jumpToken;
+    const rendition = renditionRef.current;
+    const book = bookRef.current;
+    if (!rendition || !book) return;
+
+    const list = rendition.getContents() as unknown as Contents[];
+    const shown = (Array.isArray(list) ? list : [list]).find(
+      (contents) => contents?.sectionIndex === resolvedFocus.section,
+    );
+    if (shown) {
+      const target = blocksOf(shown.document)[resolvedFocus.start];
+      if (target) {
+        void rendition.display(shown.cfiFromNode(target));
+        return;
+      }
+    }
+    const section = book.spine.get(resolvedFocus.section);
+    if (!section) return;
+    pendingJumpRef.current = resolvedFocus;
+    void rendition.display(section.href);
+  }, [isReady, resolvedFocus, jumpToken]);
 
   // Re-flow when the frame size changes (present mode, window resize)
   useEffect(() => {
@@ -207,6 +486,42 @@ export function EpubView({
     () => ({
       next: () => void renditionRef.current?.next(),
       prev: () => void renditionRef.current?.prev(),
+      getVisibleStart: async () => {
+        const rendition = renditionRef.current;
+        if (!rendition) return null;
+        const location = (await Promise.resolve(
+          rendition.currentLocation() as unknown,
+        )) as RelocatedLocation | null;
+        if (!location?.start?.cfi) return null;
+        const cfi = location.start.cfi;
+        const startIndex = location.start.index;
+        const list = rendition.getContents() as unknown as Contents[];
+        const contents = (Array.isArray(list) ? list : [list]).find(
+          (item) => item?.sectionIndex === startIndex,
+        ) ?? (Array.isArray(list) ? list[0] : list);
+        if (!contents) return null;
+        const blocks = blocksOf(contents.document);
+        let node: Node | null = null;
+        try {
+          node = rendition.getRange(cfi)?.startContainer ?? null;
+        } catch {
+          node = null;
+        }
+        const element = node
+          ? node.nodeType === 1
+            ? (node as Element)
+            : node.parentElement
+          : null;
+        const holder = element?.closest(`[${BLOCK_ATTR}]`);
+        let index = holder ? blocks.indexOf(holder) : -1;
+        if (index < 0 && node) {
+          // The page starts between paragraphs: take the first one after that point.
+          index = blocks.findIndex(
+            (block) => (node!.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+          );
+        }
+        return { section: contents.sectionIndex, start: Math.max(0, index) };
+      },
     }),
     [],
   );

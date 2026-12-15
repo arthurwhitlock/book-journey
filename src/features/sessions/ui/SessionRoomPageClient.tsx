@@ -27,7 +27,7 @@ import { SessionControlsCard } from "./SessionControlsCard";
 import { SessionHeaderCard } from "./SessionHeaderCard";
 import { SessionTopBar } from "./SessionTopBar";
 import { WordsList } from "./WordsList";
-import { BookReader } from "@/features/reader/ui/BookReader";
+import { SessionReader } from "@/features/reader/ui/SessionReader";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -839,7 +839,14 @@ export function SessionRoomPageClient({
             </motion.div>
 
             <motion.div variants={itemVariants}>
-              <BookReader compact currentReaderName={currentReader?.name ?? null} />
+              <SessionReader
+                sessionId={sessionIdAsConvex}
+                viewerUserId={details.viewerUserId}
+                isHostOrMod={isHostOrMod}
+                isParticipant={safeIsCurrentUserParticipant}
+                isSessionEnded={isSessionEnded}
+                queue={safeQueue}
+              />
             </motion.div>
 
             <div className="grid gap-3 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.15fr)] xl:items-start">

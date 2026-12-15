@@ -326,6 +326,7 @@ export const createSessionServer = mutation({
     sessionPasscode: v.optional(v.string()),
     hostPasscode: v.optional(v.string()),
     isPrivate: v.optional(v.boolean()),
+    roomId: v.optional(v.id("rooms")),
   },
   handler: async (ctx, args) => {
     const bookTitle = args.bookTitle.trim();
@@ -335,6 +336,22 @@ export const createSessionServer = mutation({
     }
 
     const viewer = await upsertViewerProfile(ctx);
+
+    if (args.roomId) {
+      const room = await ctx.db.get(args.roomId);
+      if (!room || room.ownerId !== viewer._id) {
+        throw new Error("Room not found.");
+      }
+      const roomId = room._id;
+      // One live session per room, so everyone in the room reads the same thing.
+      const live = await ctx.db
+        .query("sessions")
+        .withIndex("by_roomId_status", (q) => q.eq("roomId", roomId).eq("status", "active"))
+        .first();
+      if (live) {
+        throw new Error(`"${room.name}" already has a live session. End it first, or pick another room.`);
+      }
+    }
 
     const normalizedPasscode = normalizePasscode(
       args.sessionPasscode ?? args.hostPasscode,
@@ -362,6 +379,7 @@ export const createSessionServer = mutation({
       createdBy: viewer._id,
       createdAt: Date.now(),
       status: "active",
+      roomId: args.roomId,
     });
 
     await ctx.db.insert("participants", {

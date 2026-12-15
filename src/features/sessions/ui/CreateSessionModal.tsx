@@ -1,7 +1,7 @@
 "use client";
 
-import { useAction, useMutation } from "convex/react";
-import { Copy, Loader2, Shuffle } from "lucide-react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { Check, Copy, DoorOpen, Loader2, Plus, Radio, Shuffle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -26,7 +26,9 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
+import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
 
 const NOISE_SVG = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)'/%3E%3C/svg%3E")`;
 
@@ -51,8 +53,12 @@ export function CreateSessionModal() {
   const router = useRouter();
   const createSession = useMutation(api.sessions.createSessionServer);
   const importBook = useAction(api.bookImport.importBookFromUrl);
+  const createRoom = useMutation(api.rooms.createRoomServer);
 
   const [open, setOpen] = useState(false);
+  const rooms = useQuery(api.rooms.listMyRoomsServer, open ? {} : "skip");
+  const [roomChoice, setRoomChoice] = useState<Id<"rooms"> | "new" | null>(null);
+  const [newRoomName, setNewRoomName] = useState("");
   const [bookTitle, setBookTitle] = useState("");
   const [authorName, setAuthorName] = useState("");
   const [title, setTitle] = useState("");
@@ -76,12 +82,27 @@ export function CreateSessionModal() {
   const [importedCoverUrl, setImportedCoverUrl] = useState<string | undefined>(undefined);
   const passcodeAnimationTimerRef = useRef<number | null>(null);
 
+  const freeRooms = useMemo(() => (rooms ?? []).filter((room) => !room.liveSessionId), [rooms]);
+
+  // Pick a free room by default; with none, offer a new one.
+  useEffect(() => {
+    if (!open || rooms === undefined || roomChoice !== null) return;
+    if (freeRooms[0]) {
+      setRoomChoice(freeRooms[0]._id);
+    } else {
+      setRoomChoice("new");
+      setNewRoomName(rooms.length === 0 ? "Reading room" : `Reading room ${rooms.length + 1}`);
+    }
+  }, [open, rooms, freeRooms, roomChoice]);
+
   const isDisabled = useMemo(
     () =>
       isSubmitting ||
       bookTitle.trim().length === 0 ||
+      roomChoice === null ||
+      (roomChoice === "new" && newRoomName.trim().length === 0) ||
       (sessionAccessType === "passcode" && sessionPasscode.trim().length === 0),
-    [bookTitle, isSubmitting, sessionAccessType, sessionPasscode],
+    [bookTitle, isSubmitting, newRoomName, roomChoice, sessionAccessType, sessionPasscode],
   );
 
   useEffect(() => {
@@ -189,7 +210,17 @@ export function CreateSessionModal() {
     try {
       setIsSubmitting(true);
 
+      let roomId: Id<"rooms"> | undefined;
+      if (roomChoice === "new") {
+        roomId = await createRoom({ name: newRoomName.trim() });
+        // If the session fails below, keep using this room instead of making another.
+        setRoomChoice(roomId);
+      } else if (roomChoice) {
+        roomId = roomChoice;
+      }
+
       const createdSessionId = await createSession({
+        roomId,
         bookTitle: normalizedBookTitle,
         authorName: normalizeOptional(authorName),
         bookCoverUrl: importedCoverUrl,
@@ -214,10 +245,13 @@ export function CreateSessionModal() {
       setImportError(null);
       setImportSuccess(null);
       setImportedCoverUrl(undefined);
+      setRoomChoice(null);
+      setNewRoomName("");
       router.push(buildSessionPathFromSessionId(createdSessionId as string));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to create session.";
-      setErrorMessage(message);
+      const raw = error instanceof Error ? error.message : "";
+      const match = raw.match(/Uncaught Error: (.+?)(?:\n|$)/);
+      setErrorMessage(match?.[1] ?? (raw || "Failed to create session."));
     } finally {
       setIsSubmitting(false);
     }
@@ -234,7 +268,7 @@ export function CreateSessionModal() {
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="border-white/30 bg-white/72 shadow-2xl backdrop-blur-2xl sm:max-w-xl dark:border-white/12 dark:bg-[#0d1222]/78">
+      <DialogContent className="flex h-[calc(100dvh-2rem)] max-h-[60rem] w-full max-w-6xl flex-col gap-0 overflow-hidden border-white/30 bg-white/90 p-0 shadow-2xl backdrop-blur-2xl sm:max-w-6xl dark:border-white/12 dark:bg-[#0d1222]/92">
         {/* Glass noise texture — clipped to dialog bounds */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
           <div
@@ -255,14 +289,20 @@ export function CreateSessionModal() {
         {/* Top accent line */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px rounded-t-[inherit] bg-linear-to-r from-white/60 via-white/30 to-transparent dark:from-white/20 dark:via-white/10 dark:to-transparent" />
 
-        <DialogHeader className="relative">
-          <DialogTitle>Create session</DialogTitle>
-          <DialogDescription>Start a live room for your reading group.</DialogDescription>
+        <DialogHeader className="relative border-b border-black/8 px-6 py-4 dark:border-white/10">
+          <DialogTitle className="text-xl">Create session</DialogTitle>
+          <DialogDescription>
+            Pick the book and the reading room, then start a live session for your group.
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="relative flex flex-col gap-3">
-          {/* Scrollable fields area */}
-          <div className="flex flex-col gap-3 overflow-y-auto max-h-[min(calc(100dvh-16rem),34rem)] pr-0.5">
+        <form onSubmit={handleSubmit} className="relative flex min-h-0 flex-1 flex-col">
+          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 py-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          {/* Book */}
+          <section aria-labelledby="create-session-book" className="flex flex-col gap-3">
+            <h3 id="create-session-book" className="text-sm font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
+              The book
+            </h3>
             {/* Quick import */}
             <div className="space-y-2 rounded-xl border border-black/8 bg-black/3 p-3 dark:border-white/10 dark:bg-white/4">
               <p className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
@@ -323,10 +363,21 @@ export function CreateSessionModal() {
               </div>
             </div>
 
+            <div className="flex gap-4">
+              {importedCoverUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={importedCoverUrl}
+                  alt=""
+                  className="h-36 w-24 shrink-0 rounded-md object-cover shadow-md"
+                />
+              ) : null}
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
             <Input
               value={bookTitle}
               onChange={(event) => setBookTitle(event.target.value)}
               placeholder="Book title"
+              aria-label="Book title"
               required
             />
             <Input
@@ -339,17 +390,109 @@ export function CreateSessionModal() {
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Session title (optional)"
             />
+              </div>
+            </div>
             <div className="space-y-1.5">
               <p className="text-xs text-muted-foreground">Synopsis (optional)</p>
               <Textarea
                 value={synopsis}
                 onChange={(event) => setSynopsis(event.target.value)}
                 placeholder="Add a short synopsis..."
-                rows={3}
+                rows={6}
               />
             </div>
+          </section>
+
+          {/* Room and access */}
+          <div className="flex flex-col gap-5">
+            <section aria-labelledby="create-session-room" className="flex flex-col gap-2.5">
+              <h3 id="create-session-room" className="text-sm font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
+                Reading room
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                A room can hold one live session at a time. Pick a free one or make a new one.
+              </p>
+              <div role="radiogroup" aria-label="Reading room" className="flex flex-col gap-1.5">
+                {rooms === undefined ? (
+                  <p className="text-xs text-muted-foreground">Loading your rooms…</p>
+                ) : null}
+                {(rooms ?? []).map((room) => {
+                  const busyRoom = Boolean(room.liveSessionId);
+                  const selected = roomChoice === room._id;
+                  return (
+                    <button
+                      key={room._id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={busyRoom || isSubmitting}
+                      onClick={() => setRoomChoice(room._id)}
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                        selected
+                          ? "border-primary bg-primary/10"
+                          : "border-black/10 hover:bg-black/4 dark:border-white/10 dark:hover:bg-white/5",
+                        busyRoom && "cursor-not-allowed opacity-60",
+                      )}
+                    >
+                      {busyRoom ? (
+                        <Radio className="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
+                      ) : (
+                        <DoorOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-medium">{room.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {busyRoom ? `Live now: ${room.liveSessionTitle ?? "a session"}` : "Free"}
+                        </span>
+                      </span>
+                      {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })}
+                <div
+                  className={cn(
+                    "rounded-xl border px-3 py-2.5",
+                    roomChoice === "new"
+                      ? "border-primary bg-primary/10"
+                      : "border-dashed border-black/15 dark:border-white/15",
+                  )}
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={roomChoice === "new"}
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setRoomChoice("new");
+                      if (!newRoomName) {
+                        setNewRoomName(`Reading room ${(rooms?.length ?? 0) + 1}`);
+                      }
+                    }}
+                    className="flex w-full items-center gap-3 text-left text-sm font-medium"
+                  >
+                    <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    New room
+                  </button>
+                  {roomChoice === "new" ? (
+                    <Input
+                      value={newRoomName}
+                      onChange={(event) => setNewRoomName(event.target.value)}
+                      placeholder="Room name"
+                      aria-label="New room name"
+                      maxLength={60}
+                      className="mt-2"
+                    />
+                  ) : null}
+                </div>
+              </div>
+            </section>
+
+            <section aria-labelledby="create-session-access" className="flex flex-col gap-2.5">
+            <h3 id="create-session-access" className="text-sm font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
+              Who can join
+            </h3>
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Session access</p>
               <Select
                 value={sessionAccessType}
                 onValueChange={(value) =>
@@ -417,12 +560,17 @@ export function CreateSessionModal() {
                 </p>
               </div>
             ) : null}
+            </section>
+          </div>
           </div>
 
           {/* Error + footer always visible */}
-          {errorMessage ? <p className="text-xs text-red-500">{errorMessage}</p> : null}
-
-          <DialogFooter className="pt-1">
+          <DialogFooter className="items-center gap-2 border-t border-black/8 bg-white/60 px-6 py-3 dark:border-white/10 dark:bg-white/3">
+            {errorMessage ? (
+              <p role="alert" className="mr-auto text-sm text-red-500">
+                {errorMessage}
+              </p>
+            ) : null}
             <DialogClose asChild>
               <Button type="button" variant="outline" disabled={isSubmitting}>
                 Cancel

@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 
+import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import type { ReaderTheme } from "../lib/readerStorage";
 
 export type ReaderStatus = {
@@ -17,6 +18,16 @@ export type ReaderViewHandle = {
   first?: () => void;
   last?: () => void;
   goToPage?: (page: number) => void;
+  /** Where the page on screen starts, for "Start the part here". */
+  getVisibleStart?: () => Promise<PassageAnchor | null>;
+};
+
+export type SelectedWord = {
+  word: string;
+  /** The sentence or paragraph around the word. */
+  context: string;
+  /** Book language from its metadata, such as "en" or "tr". */
+  language?: string;
 };
 
 export type ReaderViewProps = {
@@ -30,4 +41,13 @@ export type ReaderViewProps = {
   onError: (message: string) => void;
   /** Plain prop (not `ref`) so it survives next/dynamic wrappers. */
   controlRef: RefObject<ReaderViewHandle | null>;
+  /** The part being read in a session. */
+  focus?: FocusPassage | null;
+  /** Blur everything outside `focus`. */
+  blurOutside?: boolean;
+  /** Changes when the view should turn to `focus`. */
+  jumpToken?: number;
+  /** A part that runs past a chapter's end, moved to where it really is. */
+  onFocusNormalized?: (passage: FocusPassage) => void;
+  onWordSelected?: (selection: SelectedWord) => void;
 };
