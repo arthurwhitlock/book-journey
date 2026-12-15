@@ -5,6 +5,9 @@ import type { Book, Contents, Rendition } from "epubjs";
 
 import { findTextBlocks, type FocusPassage, samePassage } from "../lib/passage";
 import {
+  type HighlightColor,
+  type HighlightStrength,
+  highlightFill,
   loadPosition,
   READER_THEME_COLORS,
   type ReaderTheme,
@@ -77,19 +80,19 @@ function applyThemeTo(contents: Contents, theme: ReaderTheme) {
  * Text outside the current part is drawn as a soft haze with text-shadow and a
  * transparent color. Unlike `filter: blur()`, that adds no GPU layer per paragraph.
  */
-function focusCss(theme: ReaderTheme, reducedMotion: boolean) {
+function focusCss(
+  theme: ReaderTheme,
+  reducedMotion: boolean,
+  highlight: HighlightColor,
+  strength: HighlightStrength,
+) {
   const haze =
     theme === "contrast"
       ? "rgba(255,255,255,0.6)"
       : theme === "night"
         ? "rgba(236,233,226,0.5)"
         : "rgba(29,27,22,0.42)";
-  const mark =
-    theme === "contrast"
-      ? "rgba(255,255,0,0.24)"
-      : theme === "night"
-        ? "rgba(255,210,74,0.16)"
-        : "rgba(255,210,74,0.3)";
+  const mark = highlightFill(highlight, strength, theme);
   const transition = reducedMotion
     ? "none"
     : "color 220ms ease, text-shadow 220ms ease, background-color 220ms ease";
@@ -152,6 +155,8 @@ export function EpubView({
   controlRef,
   focus,
   blurOutside = false,
+  highlight = "yellow",
+  highlightStrength = "medium",
   jumpToken,
   onFocusNormalized,
   onWordSelected,
@@ -482,11 +487,11 @@ export function EpubView({
     focusStateRef.current = {
       focus: resolvedFocus,
       blur: blurOutside,
-      css: focusCss(theme, reducedMotion),
+      css: focusCss(theme, reducedMotion, highlight, highlightStrength),
     };
     if (isReady) applyFocusEverywhere();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedFocus, blurOutside, theme, reducedMotion, isReady]);
+  }, [resolvedFocus, blurOutside, theme, reducedMotion, highlight, highlightStrength, isReady]);
 
   // Turn to the part when asked (a new turn, or "Go to the part").
   useEffect(() => {

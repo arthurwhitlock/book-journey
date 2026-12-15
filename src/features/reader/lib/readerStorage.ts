@@ -122,13 +122,63 @@ export function savePosition(key: string, value: string) {
 
 export type ReaderTheme = "paper" | "night" | "contrast";
 
+export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "orange";
+export type HighlightStrength = "light" | "medium" | "strong";
+
 export type ReaderPrefs = {
   theme: ReaderTheme;
   /** 1 = fit. PDF zoom factor, EPUB font scale. */
   scale: number;
+  /** Color behind the part being read. Each reader picks their own. */
+  highlight: HighlightColor;
+  highlightStrength: HighlightStrength;
 };
 
-export const DEFAULT_PREFS: ReaderPrefs = { theme: "paper", scale: 1 };
+export const DEFAULT_PREFS: ReaderPrefs = {
+  theme: "paper",
+  scale: 1,
+  highlight: "yellow",
+  highlightStrength: "medium",
+};
+
+export const HIGHLIGHT_COLORS: Record<HighlightColor, { label: string; rgb: string }> = {
+  yellow: { label: "Yellow", rgb: "255,210,74" },
+  green: { label: "Green", rgb: "74,222,128" },
+  blue: { label: "Blue", rgb: "96,165,250" },
+  pink: { label: "Pink", rgb: "244,114,182" },
+  orange: { label: "Orange", rgb: "251,146,60" },
+};
+
+export const HIGHLIGHT_STRENGTHS: Record<HighlightStrength, { label: string }> = {
+  light: { label: "Light" },
+  medium: { label: "Medium" },
+  strong: { label: "Strong" },
+};
+
+/**
+ * How strong the fill is, per theme. Dark pages need less color to show the
+ * part, and the text on them stays light, so the top step stays readable.
+ */
+const HIGHLIGHT_ALPHA: Record<ReaderTheme, Record<HighlightStrength, number>> = {
+  paper: { light: 0.16, medium: 0.3, strong: 0.5 },
+  night: { light: 0.1, medium: 0.18, strong: 0.32 },
+  contrast: { light: 0.14, medium: 0.26, strong: 0.4 },
+};
+
+/** Fill behind the part's text (EPUB). */
+export function highlightFill(
+  color: HighlightColor,
+  strength: HighlightStrength,
+  theme: ReaderTheme,
+) {
+  return `rgba(${HIGHLIGHT_COLORS[color].rgb},${HIGHLIGHT_ALPHA[theme][strength]})`;
+}
+
+/** Frame around a page that holds the part (PDF), and the swatch in settings. */
+export function highlightOutline(color: HighlightColor, strength: HighlightStrength) {
+  const alpha = strength === "light" ? 0.45 : strength === "medium" ? 0.7 : 0.95;
+  return `rgba(${HIGHLIGHT_COLORS[color].rgb},${alpha})`;
+}
 
 export function loadPrefs(): ReaderPrefs {
   try {
@@ -143,7 +193,15 @@ export function loadPrefs(): ReaderPrefs {
       typeof parsed.scale === "number" && parsed.scale >= 0.5 && parsed.scale <= 3
         ? parsed.scale
         : DEFAULT_PREFS.scale;
-    return { theme, scale };
+    const highlight: HighlightColor =
+      typeof parsed.highlight === "string" && parsed.highlight in HIGHLIGHT_COLORS
+        ? parsed.highlight
+        : DEFAULT_PREFS.highlight;
+    const highlightStrength: HighlightStrength =
+      typeof parsed.highlightStrength === "string" && parsed.highlightStrength in HIGHLIGHT_STRENGTHS
+        ? parsed.highlightStrength
+        : DEFAULT_PREFS.highlightStrength;
+    return { theme, scale, highlight, highlightStrength };
   } catch {
     return DEFAULT_PREFS;
   }
