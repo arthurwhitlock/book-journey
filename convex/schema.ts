@@ -41,14 +41,16 @@ export default defineSchema({
     /** The reading room this session runs in. Older sessions have none. */
     roomId: v.optional(v.id("rooms")),
     /**
-     * Which file the room reads. Only its name, size and format: the file
-     * itself stays on each reader's device and is never uploaded.
+     * Which file the room reads. When the host shares the file itself, it is kept
+     * in file storage under `storageId` for this session only: participants open it
+     * from there, and it is deleted when the book changes or the session ends.
      */
     sharedBook: v.optional(
       v.object({
         name: v.string(),
         size: v.number(),
         format: v.union(v.literal("pdf"), v.literal("epub")),
+        storageId: v.optional(v.id("_storage")),
       }),
     ),
     /**

@@ -12,6 +12,7 @@ import {
 } from "./lib/authProfile";
 import { grantPasscodeAccess, hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { assertHost, assertHostOrModerator } from "./lib/permissions";
+import { deleteSharedBookFile } from "./lib/sharedBook";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
 import { internal } from "./_generated/api";
 import {
@@ -469,9 +470,14 @@ export const endSessionServer = mutation({
       return args.sessionId;
     }
 
+    // The shared book file is only for the live session.
+    await deleteSharedBookFile(ctx, session);
     await ctx.db.patch(args.sessionId, {
       status: "ended",
       endedAt: Date.now(),
+      sharedBook: session.sharedBook
+        ? { ...session.sharedBook, storageId: undefined }
+        : undefined,
     });
     // Voice guests only matter while the session runs.
     await deleteVoiceGuests(ctx, args.sessionId);
@@ -1045,6 +1051,7 @@ export const deleteSessionServer = mutation({
       await ctx.db.delete(row._id);
     }
 
+    await deleteSharedBookFile(ctx, session);
     await deleteVoiceGuests(ctx, args.sessionId);
     await ctx.db.delete(args.sessionId);
     return args.sessionId;
@@ -1370,6 +1377,7 @@ export const cleanupExpiredSessions = internalMutation({
         await ctx.db.delete(row._id);
       }
 
+      await deleteSharedBookFile(ctx, session);
       await deleteVoiceGuests(ctx, session._id);
       await ctx.db.delete(session._id);
     }

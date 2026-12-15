@@ -39,8 +39,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout">
   return Promise.race([promise, timedOut]).finally(() => window.clearTimeout(timer));
 }
 
-function flattenToc(items: TocItem[]): TocItem[] {
-  return items.flatMap((item) => [item, ...flattenToc(item.subitems ?? [])]);
+function flattenToc(items: TocItem[], depth = 0): (TocItem & { depth: number })[] {
+  return items.flatMap((item) => [{ ...item, depth }, ...flattenToc(item.subitems ?? [], depth + 1)]);
 }
 
 function themeRules(theme: keyof typeof READER_THEME_COLORS) {
@@ -145,6 +145,7 @@ export function EpubView({
   jumpToken,
   onFocusNormalized,
   onWordSelected,
+  onChapters,
 }: ReaderViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -154,6 +155,7 @@ export function EpubView({
   const onErrorRef = useRef(onError);
   const onFocusNormalizedRef = useRef(onFocusNormalized);
   const onWordSelectedRef = useRef(onWordSelected);
+  const onChaptersRef = useRef(onChapters);
   const themeRef = useRef(theme);
   const scaleRef = useRef(scale);
   const languageRef = useRef<string | undefined>(undefined);
@@ -170,7 +172,8 @@ export function EpubView({
     onErrorRef.current = onError;
     onFocusNormalizedRef.current = onFocusNormalized;
     onWordSelectedRef.current = onWordSelected;
-  }, [onStatus, onError, onFocusNormalized, onWordSelected]);
+    onChaptersRef.current = onChapters;
+  }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters]);
 
   function applyFocus(contents: Contents) {
     const doc = contents.document;
@@ -272,7 +275,11 @@ export function EpubView({
             : undefined;
           const parts = [chapter?.label?.trim() || "Reading"];
           if (typeof percentage === "number") parts.push(`${Math.round(percentage * 100)}%`);
-          onStatusRef.current({ label: parts.join(" · "), progress: percentage });
+          onStatusRef.current({
+            label: parts.join(" · "),
+            progress: percentage,
+            chapterHref: chapter?.href,
+          });
         });
 
         // Arrow keys work while focus is inside the book frame too
@@ -304,7 +311,15 @@ export function EpubView({
         // promise, so read it on the side instead of waiting for it.
         void book.loaded.navigation
           .then((navigation) => {
-            toc = flattenToc((navigation?.toc ?? []) as TocItem[]);
+            const flat = flattenToc((navigation?.toc ?? []) as TocItem[]);
+            toc = flat;
+            if (!cancelled) {
+              onChaptersRef.current?.(
+                flat
+                  .filter((item) => item.href && item.label?.trim())
+                  .map((item) => ({ label: item.label.trim(), href: item.href, depth: item.depth })),
+              );
+            }
           })
           .catch(() => {});
 
@@ -524,6 +539,15 @@ export function EpubView({
     () => ({
       next: () => void renditionRef.current?.next(),
       prev: () => void renditionRef.current?.prev(),
+      goToChapter: (href: string) => {
+        void renditionRef.current?.display(href)?.catch(() => {});
+      },
+      goToProgress: (progress: number) => {
+        const book = bookRef.current;
+        if (!book?.locations?.length()) return;
+        const cfi = book.locations.cfiFromPercentage(Math.min(1, Math.max(0, progress)));
+        if (cfi) void renditionRef.current?.display(cfi)?.catch(() => {});
+      },
       getVisibleStart: async () => {
         const rendition = renditionRef.current;
         if (!rendition) return null;

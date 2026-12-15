@@ -15,18 +15,29 @@ import {
 import dynamic from "next/dynamic";
 import {
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
+  ListTree,
   Maximize2,
   Minimize2,
   Minus,
   Plus,
   RotateCcw,
+  Type,
   Upload,
   X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
   bookKeyFor,
@@ -44,7 +55,7 @@ import {
   type StoredBook,
 } from "../lib/readerStorage";
 import type { FocusPassage } from "../lib/passage";
-import type { ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
+import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { WordPopup } from "./WordPopup";
 
 const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
@@ -60,11 +71,21 @@ const MAX_SCALE = 2.4;
 
 export type OpenedBook = { name: string; size: number; format: "pdf" | "epub" };
 
+/** What a session can ask of the reader: turn pages, and hand a book file in or out. */
+export type BookReaderHandle = ReaderViewHandle & {
+  /** The open book with its file, or null. */
+  getOpenBook: () => StoredBook | null;
+  /** Open a book from a file the session already has, such as the room's shared copy. */
+  openBook: (book: StoredBook, options?: { remember?: boolean }) => void;
+};
+
 type BookReaderProps = {
   /** Name of the person whose turn it is, shown in present mode for viewers. */
   currentReaderName?: string | null;
   /** Start collapsed to a single "Open a book" row. */
   compact?: boolean;
+  /** Fill the parent's height instead of using a fixed page height. The parent must set one. */
+  fill?: boolean;
   className?: string;
   /** The part being read in a session; outside it the page can be blurred. */
   focus?: FocusPassage | null;
@@ -78,11 +99,16 @@ type BookReaderProps = {
   sessionBar?: ReactNode;
   /** Extra line under the "Open a book" box, such as which book the room reads. */
   emptyHint?: ReactNode;
+  /** Replace the "Open a book" box's heading and line, for a session's own wording. */
+  emptyTitle?: ReactNode;
+  emptyDescription?: ReactNode;
+  /** A first button in the "Open a book" box, such as opening the room's book. */
+  emptyAction?: ReactNode;
   /** Saves a looked-up word to the session. Without it the pop-up only explains. */
   onSaveWord?: (selection: SelectedWord) => Promise<void>;
   wordsSavedCount?: number;
-  /** Lets a session ask where the page on screen starts. */
-  readerRef?: RefObject<ReaderViewHandle | null>;
+  /** Lets a session ask where the page on screen starts, and open or read the book file. */
+  readerRef?: RefObject<BookReaderHandle | null>;
 };
 
 function usePrefersReducedMotion() {
@@ -100,6 +126,7 @@ function usePrefersReducedMotion() {
 export function BookReader({
   currentReaderName,
   compact = false,
+  fill = false,
   className,
   focus,
   blurOutside = false,
@@ -108,6 +135,9 @@ export function BookReader({
   onBookChange,
   sessionBar,
   emptyHint,
+  emptyTitle,
+  emptyDescription,
+  emptyAction,
   onSaveWord,
   wordsSavedCount,
   readerRef,
@@ -127,7 +157,12 @@ export function BookReader({
   const [presenting, setPresenting] = useState(false);
   const [pageInput, setPageInput] = useState("");
   const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
+  const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
+  const bookRef = useRef<StoredBook | null>(null);
+  useEffect(() => {
+    bookRef.current = book;
+  }, [book]);
 
   useImperativeHandle(
     readerRef,
@@ -135,6 +170,17 @@ export function BookReader({
       next: () => viewRef.current?.next(),
       prev: () => viewRef.current?.prev(),
       getVisibleStart: () => viewRef.current?.getVisibleStart?.() ?? Promise.resolve(null),
+      getOpenBook: () => bookRef.current,
+      openBook: (stored: StoredBook, options?: { remember?: boolean }) => {
+        setError(null);
+        setStatus({ label: "" });
+        setChapters([]);
+        setBook(stored);
+        if (options?.remember) {
+          setLastBook(stored);
+          void saveLastBook(stored);
+        }
+      },
     }),
     [],
   );
@@ -193,6 +239,7 @@ export function BookReader({
         data,
       };
       setStatus({ label: "" });
+      setChapters([]);
       setBook(stored);
       setLastBook(stored);
       void saveLastBook(stored);
@@ -208,6 +255,7 @@ export function BookReader({
     setPresenting(false);
     setBook(null);
     setStatus({ label: "" });
+    setChapters([]);
   }, []);
 
   const forgetBook = useCallback(() => {
@@ -337,6 +385,7 @@ export function BookReader({
         className={cn(
           "bj-surface rounded-2xl border-2 border-dashed p-4 transition-colors duration-200 sm:p-5",
           isDragging ? "border-primary bg-primary/10" : "border-border",
+          fill && "flex h-full min-h-0 flex-col items-center justify-center text-center",
           className,
         )}
         onDragOver={(event) => {
@@ -350,25 +399,30 @@ export function BookReader({
         <div
           className={cn(
             "flex flex-col gap-4",
-            compact ? "sm:flex-row sm:items-center sm:justify-between" : "",
+            compact && !fill ? "sm:flex-row sm:items-center sm:justify-between" : "",
+            fill && "max-w-lg items-center",
           )}
         >
-          <div className="flex items-start gap-3">
+          <div className={cn("flex items-start gap-3", fill && "flex-col items-center")}>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <BookOpen className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-lg font-semibold text-foreground">Read your book here</h2>
+              <h2 className="text-lg font-semibold text-foreground">
+                {emptyTitle ?? "Read your book here"}
+              </h2>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                Open a PDF or EPUB, or drop it on this box. It stays on your device and is never
-                uploaded.
+                {emptyDescription ??
+                  "Open a PDF or EPUB, or drop it on this box. It stays on your device and is never uploaded."}
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={cn("flex flex-wrap items-center gap-2", fill && "justify-center")}>
+            {emptyAction}
             <Button
               type="button"
               size="lg"
+              variant={emptyAction ? "outline" : "default"}
               onClick={() => fileInputRef.current?.click()}
               disabled={isLoading}
             >
@@ -383,6 +437,7 @@ export function BookReader({
                   variant="outline"
                   onClick={() => {
                     setError(null);
+                    setChapters([]);
                     setBook(lastBook);
                   }}
                 >
@@ -417,6 +472,56 @@ export function BookReader({
   const scaleLabel = book.format === "pdf" ? "zoom" : "text size";
   const progressPercent =
     typeof status.progress === "number" ? Math.round(status.progress * 100) : null;
+  const currentChapter = status.chapterHref;
+  const canJump = progressPercent !== null && !presenting;
+
+  const themeButtons = (
+    <div role="group" aria-label="Page colors" className="flex items-center gap-1">
+      {THEMES.map((theme) => (
+        <Button
+          key={theme}
+          type="button"
+          size={presenting ? "default" : "sm"}
+          variant={prefs.theme === theme ? "default" : "outline"}
+          aria-pressed={prefs.theme === theme}
+          onClick={() => updatePrefs({ theme })}
+          className={presenting && prefs.theme !== theme ? "bg-transparent text-inherit" : undefined}
+        >
+          {READER_THEME_COLORS[theme].label}
+        </Button>
+      ))}
+    </div>
+  );
+
+  const scaleButtons = (
+    <div role="group" aria-label={`Change ${scaleLabel}`} className="flex items-center gap-1">
+      <Button
+        type="button"
+        size={presenting ? "icon" : "icon-sm"}
+        variant="outline"
+        aria-label={`Smaller ${scaleLabel}`}
+        disabled={prefs.scale <= MIN_SCALE}
+        onClick={() => updatePrefs({ scale: Math.max(MIN_SCALE, +(prefs.scale - 0.15).toFixed(2)) })}
+        className={presenting ? "bg-transparent text-inherit" : undefined}
+      >
+        <Minus aria-hidden="true" />
+      </Button>
+      <span className="w-12 text-center text-sm tabular-nums" aria-live="polite">
+        {Math.round(prefs.scale * 100)}%
+      </span>
+      <Button
+        type="button"
+        size={presenting ? "icon" : "icon-sm"}
+        variant="outline"
+        aria-label={`Larger ${scaleLabel}`}
+        disabled={prefs.scale >= MAX_SCALE}
+        onClick={() => updatePrefs({ scale: Math.min(MAX_SCALE, +(prefs.scale + 0.15).toFixed(2)) })}
+        className={presenting ? "bg-transparent text-inherit" : undefined}
+      >
+        <Plus aria-hidden="true" />
+      </Button>
+    </div>
+  );
 
   return (
     <section
@@ -428,6 +533,7 @@ export function BookReader({
         presenting
           ? "fixed inset-0 z-[70] h-dvh w-screen"
           : "bj-surface rounded-2xl border border-border",
+        fill && !presenting && "h-full min-h-0",
         className,
       )}
       style={presenting ? { background: colors.frame, color: colors.foreground } : undefined}
@@ -437,15 +543,15 @@ export function BookReader({
       {/* Top bar */}
       <div
         className={cn(
-          "flex flex-wrap items-center gap-2 border-b px-3 py-2",
-          presenting ? "border-white/15 px-4 py-3" : "border-border",
+          "flex shrink-0 items-center gap-1.5 border-b px-2 py-1.5",
+          presenting ? "flex-wrap gap-2 border-white/15 px-4 py-3" : "border-border",
         )}
         style={presenting ? { background: colors.frame } : undefined}
       >
         <h2
           className={cn(
-            "min-w-0 flex-1 truncate font-semibold",
-            presenting ? "text-xl" : "text-base text-foreground",
+            "min-w-0 flex-1 truncate pl-1 font-semibold",
+            presenting ? "text-xl" : "text-sm text-foreground",
           )}
           title={book.name}
         >
@@ -458,77 +564,97 @@ export function BookReader({
           </p>
         ) : null}
 
-        <div role="group" aria-label="Page colors" className="flex items-center gap-1">
-          {THEMES.map((theme) => (
-            <Button
-              key={theme}
-              type="button"
-              size={presenting ? "default" : "sm"}
-              variant={prefs.theme === theme ? "default" : "outline"}
-              aria-pressed={prefs.theme === theme}
-              onClick={() => updatePrefs({ theme })}
-              className={presenting && prefs.theme !== theme ? "bg-transparent text-inherit" : undefined}
-            >
-              {READER_THEME_COLORS[theme].label}
-            </Button>
-          ))}
-        </div>
+        {presenting ? (
+          <>
+            {themeButtons}
+            {scaleButtons}
+          </>
+        ) : (
+          <>
+            {chapters.length > 0 ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" size="sm" variant="outline" aria-label="Chapters">
+                    <ListTree aria-hidden="true" />
+                    <span className="hidden sm:inline">Chapters</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-[60vh] w-72 overflow-y-auto">
+                  <DropdownMenuLabel>Chapters</DropdownMenuLabel>
+                  {chapters.map((chapter, index) => {
+                    const active =
+                      Boolean(currentChapter) &&
+                      chapter.href.split("#")[0] === currentChapter?.split("#")[0];
+                    return (
+                      <DropdownMenuItem
+                        key={`${chapter.href}-${index}`}
+                        onSelect={() => viewRef.current?.goToChapter?.(chapter.href)}
+                        className={cn(active && "font-semibold")}
+                        style={{ paddingLeft: `${0.5 + chapter.depth * 0.85}rem` }}
+                      >
+                        <span className="min-w-0 flex-1 truncate">{chapter.label}</span>
+                        {active ? <Check className="size-4" aria-hidden="true" /> : null}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
 
-        <div role="group" aria-label={`Change ${scaleLabel}`} className="flex items-center gap-1">
-          <Button
-            type="button"
-            size={presenting ? "icon" : "icon-sm"}
-            variant="outline"
-            aria-label={`Smaller ${scaleLabel}`}
-            disabled={prefs.scale <= MIN_SCALE}
-            onClick={() => updatePrefs({ scale: Math.max(MIN_SCALE, +(prefs.scale - 0.15).toFixed(2)) })}
-            className={presenting ? "bg-transparent text-inherit" : undefined}
-          >
-            <Minus aria-hidden="true" />
-          </Button>
-          <span className="w-12 text-center text-sm tabular-nums" aria-live="polite">
-            {Math.round(prefs.scale * 100)}%
-          </span>
-          <Button
-            type="button"
-            size={presenting ? "icon" : "icon-sm"}
-            variant="outline"
-            aria-label={`Larger ${scaleLabel}`}
-            disabled={prefs.scale >= MAX_SCALE}
-            onClick={() => updatePrefs({ scale: Math.min(MAX_SCALE, +(prefs.scale + 0.15).toFixed(2)) })}
-            className={presenting ? "bg-transparent text-inherit" : undefined}
-          >
-            <Plus aria-hidden="true" />
-          </Button>
-        </div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button type="button" size="sm" variant="outline" aria-label="Page look">
+                  <Type aria-hidden="true" />
+                  <span className="tabular-nums">{Math.round(prefs.scale * 100)}%</span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-auto space-y-3 p-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Page colors</p>
+                  {themeButtons}
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {book.format === "pdf" ? "Zoom" : "Text size"}
+                  </p>
+                  {scaleButtons}
+                </div>
+              </PopoverContent>
+            </Popover>
+          </>
+        )}
 
         <Button
           type="button"
-          size={presenting ? "default" : "sm"}
-          variant={presenting ? "secondary" : "default"}
+          size={presenting ? "default" : "icon-sm"}
+          variant={presenting ? "secondary" : "outline"}
           onClick={togglePresent}
           aria-pressed={presenting}
+          aria-label={presenting ? "Exit screen share view" : "Screen share view"}
+          title={presenting ? "Exit screen share view" : "Screen share view"}
         >
           {presenting ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-          {presenting ? "Exit screen share view" : "Screen share view"}
+          {presenting ? "Exit screen share view" : null}
         </Button>
 
         {!presenting ? (
           <>
             <Button
               type="button"
-              size="sm"
+              size="icon-sm"
               variant="outline"
+              aria-label="Open another book"
+              title="Open another book"
               onClick={() => fileInputRef.current?.click()}
             >
               <Upload aria-hidden="true" />
-              Open another
             </Button>
             <Button
               type="button"
               size="icon-sm"
               variant="ghost"
               aria-label="Close book"
+              title="Close book"
               onClick={closeBook}
             >
               <X aria-hidden="true" />
@@ -539,7 +665,7 @@ export function BookReader({
 
       {sessionBar ? (
         <div
-          className={cn("border-b", presenting ? "border-white/15" : "border-border")}
+          className={cn("shrink-0 border-b", presenting ? "border-white/15" : "border-border")}
           style={presenting ? { background: colors.frame } : undefined}
         >
           {sessionBar}
@@ -548,11 +674,12 @@ export function BookReader({
 
       {/* Page */}
       <div
-        // A fixed height outside present mode: as a flex-1 child of a column with no set
-        // height, the page sized itself to the book and the EPUB frame grew forever.
+        // Outside present mode the page needs a set height: as a flex-1 child of a column with
+        // no set height, the page sized itself to the book and the EPUB frame grew forever.
+        // In `fill` mode the parent sets that height, so the page takes what is left.
         className={cn(
           "relative overflow-hidden",
-          presenting ? "min-h-0 flex-1" : "h-[min(78vh,960px)] shrink-0",
+          presenting || fill ? "min-h-0 flex-1" : "h-[min(78vh,960px)] shrink-0",
         )}
         style={{ background: colors.frame }}
       >
@@ -571,6 +698,7 @@ export function BookReader({
           jumpToken={jumpToken}
           onFocusNormalized={onFocusNormalized}
           onWordSelected={setSelectedWord}
+          onChapters={setChapters}
         />
       </div>
 
@@ -586,14 +714,14 @@ export function BookReader({
       {/* Navigation */}
       <div
         className={cn(
-          "flex items-center gap-2 border-t px-3 py-2",
+          "flex shrink-0 items-center gap-2 border-t px-2 py-1.5",
           presenting ? "border-white/15 px-4 py-3" : "border-border",
         )}
         style={presenting ? { background: colors.frame } : undefined}
       >
         <Button
           type="button"
-          size={presenting ? "lg" : "default"}
+          size={presenting ? "lg" : "sm"}
           variant="outline"
           onClick={() => viewRef.current?.prev()}
           className={presenting ? "bg-transparent text-inherit" : undefined}
@@ -602,27 +730,55 @@ export function BookReader({
           Previous
         </Button>
 
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-1">
           <p
             id={statusId}
             aria-live="polite"
             className={cn(
-              "truncate text-center font-semibold tabular-nums",
-              presenting ? "text-2xl" : "text-sm text-foreground",
+              "max-w-full truncate text-center font-semibold tabular-nums",
+              presenting ? "text-2xl" : "text-xs text-foreground",
             )}
           >
             {status.label || "Loading…"}
           </p>
           {progressPercent !== null ? (
             <div
-              role="progressbar"
-              aria-label="Progress through the book"
+              role={canJump ? "slider" : "progressbar"}
+              tabIndex={canJump ? 0 : undefined}
+              aria-label={canJump ? "Jump to a point in the book" : "Progress through the book"}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progressPercent}
+              title={canJump ? "Click to jump to that point in the book" : undefined}
+              onClick={
+                canJump
+                  ? (event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      if (rect.width <= 0) return;
+                      viewRef.current?.goToProgress?.((event.clientX - rect.left) / rect.width);
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                canJump
+                  ? (event) => {
+                      const step = event.shiftKey ? 0.1 : 0.01;
+                      const now = status.progress ?? 0;
+                      if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        viewRef.current?.goToProgress?.(now + step);
+                      } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        viewRef.current?.goToProgress?.(now - step);
+                      }
+                    }
+                  : undefined
+              }
               className={cn(
-                "h-1.5 w-full max-w-md overflow-hidden rounded-full",
-                presenting ? "bg-white/20" : "bg-muted",
+                "w-full max-w-md overflow-hidden rounded-full",
+                presenting ? "h-1.5 bg-white/20" : "h-2 cursor-pointer bg-muted",
               )}
             >
               <div
@@ -645,7 +801,7 @@ export function BookReader({
               if (Number.isFinite(page)) viewRef.current?.goToPage?.(page);
             }}
           >
-            <label htmlFor={`${statusId}-page`} className="text-sm text-muted-foreground">
+            <label htmlFor={`${statusId}-page`} className="text-xs text-muted-foreground">
               Page
             </label>
             <input
@@ -653,7 +809,7 @@ export function BookReader({
               inputMode="numeric"
               value={pageInput}
               onChange={(event) => setPageInput(event.target.value.replace(/[^0-9]/g, ""))}
-              className="h-9 w-16 rounded-md border border-input bg-background px-2 text-center text-sm tabular-nums"
+              className="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-sm tabular-nums"
             />
             <Button type="submit" size="sm" variant="outline">
               Go
@@ -663,7 +819,7 @@ export function BookReader({
 
         <Button
           type="button"
-          size={presenting ? "lg" : "default"}
+          size={presenting ? "lg" : "sm"}
           variant="outline"
           onClick={() => viewRef.current?.next()}
           className={presenting ? "bg-transparent text-inherit" : undefined}

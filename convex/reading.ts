@@ -10,6 +10,7 @@ import {
 } from "./lib/authProfile";
 import { getPassageSize, MAX_PASSAGE_SIZE } from "./lib/passage";
 import { getParticipant } from "./lib/permissions";
+import { deleteSharedBookFile, MAX_SHARED_BOOK_BYTES } from "./lib/sharedBook";
 
 const MAX_BOOK_NAME = 200;
 const MAX_SECTION = 100_000;
@@ -63,7 +64,15 @@ export const getReadingStateServer = query({
 
     return {
       roomName: room?.name ?? null,
-      sharedBook: session.sharedBook ?? null,
+      // The file's storage id stays on the server; the link comes from getSharedBookUrlServer.
+      sharedBook: session.sharedBook
+        ? {
+            name: session.sharedBook.name,
+            size: session.sharedBook.size,
+            format: session.sharedBook.format,
+            hasFile: Boolean(session.sharedBook.storageId),
+          }
+        : null,
       passage: session.passage
         ? {
             section: session.passage.section,
@@ -79,7 +88,21 @@ export const getReadingStateServer = query({
   },
 });
 
-/** The host or a moderator names the file the room reads. Only name, size and format are kept. */
+/** The host or a moderator gets a one-time link to upload the room's book file. */
+export const generateBookUploadUrlServer = mutation({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const session = await getActiveSession(ctx, args.sessionId);
+    await assertHostOrMod(ctx, session);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * The host or a moderator sets the book the room reads. With `storageId`, the file
+ * they uploaded is shared with the room's participants until the book changes or the
+ * session ends. Without it, only the name, size and format are kept.
+ */
 export const shareBookServer = mutation({
   args: {
     sessionId: v.id("sessions"),
@@ -89,6 +112,7 @@ export const shareBookServer = mutation({
         name: v.string(),
         size: v.number(),
         format: v.union(v.literal("pdf"), v.literal("epub")),
+        storageId: v.optional(v.id("_storage")),
       }),
     ),
   },
@@ -97,26 +121,69 @@ export const shareBookServer = mutation({
     await assertHostOrMod(ctx, session);
 
     if (!args.book) {
+      await deleteSharedBookFile(ctx, session);
       await ctx.db.patch(session._id, { sharedBook: undefined, passage: undefined });
       return;
     }
 
     const name = args.book.name.trim().slice(0, MAX_BOOK_NAME);
-    if (!name) throw new Error("The book needs a name.");
+    const storageId = args.book.storageId;
+    const rejectUpload = async (message: string) => {
+      if (storageId && storageId !== session.sharedBook?.storageId) {
+        const file = await ctx.db.system.get(storageId);
+        if (file) await ctx.storage.delete(storageId);
+      }
+      throw new Error(message);
+    };
+    if (!name) await rejectUpload("The book needs a name.");
     if (!Number.isFinite(args.book.size) || args.book.size <= 0) {
-      throw new Error("The book size is not valid.");
+      await rejectUpload("The book size is not valid.");
+    }
+    const size = Math.round(args.book.size);
+
+    if (storageId) {
+      const file = await ctx.db.system.get(storageId);
+      if (!file) await rejectUpload("The uploaded book was not found. Try sharing it again.");
+      else if (file.size !== size || file.size > MAX_SHARED_BOOK_BYTES) {
+        await rejectUpload("The uploaded file doesn't match the open book. Try sharing it again.");
+      }
     }
 
     const sameBook =
       session.sharedBook?.name === name &&
-      session.sharedBook.size === args.book.size &&
+      session.sharedBook.size === size &&
       session.sharedBook.format === args.book.format;
 
+    // Keep the old file when the same book is named again without a new upload.
+    const nextStorageId = storageId ?? (sameBook ? session.sharedBook?.storageId : undefined);
+    if (session.sharedBook?.storageId && session.sharedBook.storageId !== nextStorageId) {
+      await deleteSharedBookFile(ctx, session);
+    }
+
     await ctx.db.patch(session._id, {
-      sharedBook: { name, size: Math.round(args.book.size), format: args.book.format },
+      sharedBook: { name, size, format: args.book.format, storageId: nextStorageId },
       // A new book means the old part no longer points anywhere.
       passage: sameBook ? session.passage : undefined,
     });
+  },
+});
+
+/**
+ * A download link for the room's book file, for the session's participants only.
+ * Returns null when there is no shared file or the session has ended.
+ */
+export const getSharedBookUrlServer = query({
+  args: { sessionId: v.id("sessions") },
+  handler: async (ctx, args) => {
+    const identity = await requireIdentity(ctx);
+    const session = await ctx.db.get(args.sessionId);
+    const storageId = session?.sharedBook?.storageId;
+    if (!session || session.status === "ended" || !storageId) return null;
+    const viewer = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
+    if (!viewer) return null;
+    const participant = await getParticipant(ctx, session._id, viewer._id);
+    if (!participant) return null;
+    return await ctx.storage.getUrl(storageId);
   },
 });
 
