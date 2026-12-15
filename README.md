@@ -89,6 +89,7 @@ DISCORD_APPLICATION_PUBLIC_KEY=...
 VAPID_PUBLIC_KEY=...
 VAPID_PRIVATE_KEY=...
 VAPID_SUBJECT=mailto:you@example.com
+AURA_BOT_SECRET=...   # optional: same value as BOOKJOURNEY_BOT_SECRET on the Aura site
 ```
 
 Generate VAPID keys:
@@ -112,6 +113,17 @@ Discord Event Webhook URL to add in the Discord Developer Portal:
 ```
 https://<your-convex-site-domain>/webhooks/discord
 ```
+
+### Voice channel queue (Aura bot)
+
+When a host who signed in with Discord starts a session, BookJourney asks the
+Aura Discord bot (aurafocus.life) who else is in the host's voice channel
+(`convex/voiceRoom.ts`). People who signed in to BookJourney with that Discord
+account join the session and the queue; the others are listed for the host and
+join the queue once they sign in with Discord and open the session. The bot
+then posts who was added in the voice channel's chat, signed "Provided by
+BookJourney". The host can ask again with **Add from voice** under the queue.
+Without `AURA_BOT_SECRET` nothing is asked.
 
 ---
 
