@@ -55,14 +55,14 @@ export function LandingFeatures() {
               <CardHeader className="pb-2 pt-4">
                 <CardTitle className="flex items-center gap-3 text-sm font-semibold tracking-tight text-slate-800 dark:text-white">
                   <span className="inline-flex size-9 items-center justify-center rounded-xl border border-black/10 bg-black/5 transition-all duration-300 group-hover:border-black/15 group-hover:bg-black/8 dark:border-white/15 dark:bg-white/10 dark:group-hover:border-white/25 dark:group-hover:bg-white/15">
-                    <Icon className="size-4 text-slate-500 transition-colors group-hover:text-slate-800 dark:text-white/70 dark:group-hover:text-white" />
+                    <Icon className="size-4 text-slate-600 transition-colors group-hover:text-slate-800 dark:text-white/70 dark:group-hover:text-white" />
                   </span>
                   {feature.title}
                 </CardTitle>
               </CardHeader>
 
               <CardContent className="px-4 pb-5 pt-0">
-                <p className="text-sm leading-6 text-slate-500 dark:text-white/50">
+                <p className="text-sm leading-6 text-slate-600 dark:text-white/75">
                   {feature.description}
                 </p>
               </CardContent>

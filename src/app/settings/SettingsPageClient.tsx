@@ -195,7 +195,7 @@ export default function SettingsPageClient() {
   if (isLoading) {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
-        <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl items-center justify-center rounded-3xl border border-black/10 bg-white/60 p-6 text-sm text-slate-400 backdrop-blur-xl dark:border-white/15 dark:bg-black/40 dark:text-white/50">
+        <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl items-center justify-center rounded-3xl border border-black/10 bg-white/60 p-6 text-sm text-slate-600 backdrop-blur-xl dark:border-white/15 dark:bg-black/40 dark:text-white/75">
           Loading...
         </div>
       </main>
@@ -206,7 +206,7 @@ export default function SettingsPageClient() {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
         <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl flex-col items-center justify-center gap-3 rounded-3xl border border-black/10 bg-white/60 p-6 text-center backdrop-blur-xl dark:border-white/15 dark:bg-black/40">
-          <p className="text-sm text-slate-500 dark:text-white/60">You are not signed in.</p>
+          <p className="text-sm text-slate-600 dark:text-white/60">You are not signed in.</p>
           <LoginButton />
         </div>
       </main>
@@ -253,7 +253,7 @@ export default function SettingsPageClient() {
                 </Avatar>
                 <div>
                   <p className="font-medium text-foreground">{userName}</p>
-                  <Badge variant="secondary" className="mt-0.5 rounded-full px-2 py-0 text-[11px]">
+                  <Badge variant="secondary" className="mt-0.5 rounded-full px-2 py-0 text-xs">
                     {profile?.isGuest ? "Guest" : "Discord"}
                   </Badge>
                 </div>
@@ -291,7 +291,7 @@ export default function SettingsPageClient() {
                     inputMode="url"
                     autoComplete="url"
                   />
-                  <p className="text-xs text-muted-foreground/80">
+                  <p className="text-xs text-muted-foreground">
                     Paste an image URL if you want to override your current avatar.
                   </p>
                 </div>

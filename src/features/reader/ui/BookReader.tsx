@@ -1,0 +1,587 @@
+"use client";
+
+import {
+  type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import dynamic from "next/dynamic";
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Upload,
+  X,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import {
+  bookKeyFor,
+  clearLastBook,
+  DEFAULT_PREFS,
+  detectFormat,
+  loadLastBook,
+  loadPrefs,
+  MAX_BOOK_BYTES,
+  READER_THEME_COLORS,
+  type ReaderPrefs,
+  type ReaderTheme,
+  saveLastBook,
+  savePrefs,
+  type StoredBook,
+} from "../lib/readerStorage";
+import type { ReaderStatus, ReaderViewHandle } from "./types";
+
+const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
+  ssr: false,
+});
+const EpubView = dynamic(() => import("./EpubView").then((m) => m.EpubView), {
+  ssr: false,
+});
+
+const THEMES: ReaderTheme[] = ["paper", "night", "contrast"];
+const MIN_SCALE = 0.6;
+const MAX_SCALE = 2.4;
+
+type BookReaderProps = {
+  /** Name of the person whose turn it is, shown in present mode for viewers. */
+  currentReaderName?: string | null;
+  /** Start collapsed to a single "Open a book" row. */
+  compact?: boolean;
+  className?: string;
+};
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return reduced;
+}
+
+export function BookReader({ currentReaderName, compact = false, className }: BookReaderProps) {
+  const inputId = useId();
+  const statusId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const viewRef = useRef<ReaderViewHandle>(null);
+  const [book, setBook] = useState<StoredBook | null>(null);
+  const [lastBook, setLastBook] = useState<StoredBook | null>(null);
+  const [prefs, setPrefs] = useState<ReaderPrefs>(DEFAULT_PREFS);
+  const [status, setStatus] = useState<ReaderStatus>({ label: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [presenting, setPresenting] = useState(false);
+  const [pageInput, setPageInput] = useState("");
+  const reducedMotion = usePrefersReducedMotion();
+
+  useEffect(() => {
+    setPrefs(loadPrefs());
+    void loadLastBook().then((stored) => setLastBook(stored));
+  }, []);
+
+  const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
+    setPrefs((current) => {
+      const next = { ...current, ...patch };
+      savePrefs(next);
+      return next;
+    });
+  }, []);
+
+  const openFile = useCallback(async (file: File) => {
+    setError(null);
+    if (file.size > MAX_BOOK_BYTES) {
+      setError("This file is over 100 MB. Try a smaller copy of the book.");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const data = await file.arrayBuffer();
+      const format = detectFormat(data, file.name);
+      if (!format) {
+        setError("That file isn't a PDF or EPUB.");
+        return;
+      }
+      const stored: StoredBook = {
+        key: bookKeyFor(file),
+        name: file.name.replace(/\.(pdf|epub)$/i, ""),
+        format,
+        size: file.size,
+        data,
+      };
+      setStatus({ label: "" });
+      setBook(stored);
+      setLastBook(stored);
+      void saveLastBook(stored);
+    } catch {
+      setError("The file couldn't be read.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const closeBook = useCallback(() => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    setPresenting(false);
+    setBook(null);
+    setStatus({ label: "" });
+  }, []);
+
+  const forgetBook = useCallback(() => {
+    void clearLastBook();
+    setLastBook(null);
+  }, []);
+
+  const handleViewError = useCallback(
+    (message: string) => {
+      setError(message);
+      setBook(null);
+      setPresenting(false);
+      if (lastBook) {
+        void clearLastBook();
+        setLastBook(null);
+      }
+    },
+    [lastBook],
+  );
+
+  // Present mode: fullscreen when the browser allows it, a full-window overlay otherwise.
+  const togglePresent = useCallback(() => {
+    if (presenting) {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      setPresenting(false);
+      return;
+    }
+    setPresenting(true);
+    const root = rootRef.current;
+    if (root && typeof root.requestFullscreen === "function") {
+      void root.requestFullscreen().catch(() => {
+        // Overlay mode still works without the Fullscreen API.
+      });
+    }
+  }, [presenting]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) setPresenting(false);
+    };
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
+  }, []);
+
+  const handleKeys = useCallback(
+    (event: KeyboardEvent | ReactKeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      const view = viewRef.current;
+      if (!view) return;
+      switch (event.key) {
+        case "ArrowRight":
+        case "PageDown":
+          event.preventDefault();
+          view.next();
+          break;
+        case "ArrowLeft":
+        case "PageUp":
+          event.preventDefault();
+          view.prev();
+          break;
+        case "Home":
+          if (view.first) {
+            event.preventDefault();
+            view.first();
+          }
+          break;
+        case "End":
+          if (view.last) {
+            event.preventDefault();
+            view.last();
+          }
+          break;
+        case "Escape":
+          if (presenting && !document.fullscreenElement) {
+            event.preventDefault();
+            setPresenting(false);
+          }
+          break;
+      }
+    },
+    [presenting],
+  );
+
+  // While presenting, keys work wherever focus is.
+  useEffect(() => {
+    if (!presenting) return;
+    const onKey = (event: KeyboardEvent) => handleKeys(event);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [presenting, handleKeys]);
+
+  useEffect(() => {
+    if (status.page) setPageInput(String(status.page));
+  }, [status.page]);
+
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) void openFile(file);
+  };
+
+  const colors = READER_THEME_COLORS[prefs.theme];
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      id={inputId}
+      type="file"
+      accept=".pdf,.epub,application/pdf,application/epub+zip"
+      className="sr-only"
+      tabIndex={-1}
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) void openFile(file);
+        event.target.value = "";
+      }}
+    />
+  );
+
+  if (!book) {
+    return (
+      <section
+        aria-label="Book reader"
+        className={cn(
+          "bj-surface rounded-2xl border-2 border-dashed p-4 transition-colors duration-200 sm:p-5",
+          isDragging ? "border-primary bg-primary/10" : "border-border",
+          className,
+        )}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={() => setIsDragging(false)}
+        onDrop={onDrop}
+      >
+        {fileInput}
+        <div
+          className={cn(
+            "flex flex-col gap-4",
+            compact ? "sm:flex-row sm:items-center sm:justify-between" : "",
+          )}
+        >
+          <div className="flex items-start gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+              <BookOpen className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-lg font-semibold text-foreground">Read your book here</h2>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Open a PDF or EPUB, or drop it on this box. It stays on your device and is never
+                uploaded.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="lg"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isLoading}
+            >
+              <Upload aria-hidden="true" />
+              {isLoading ? "Opening…" : "Open PDF or EPUB"}
+            </Button>
+            {lastBook ? (
+              <>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  onClick={() => {
+                    setError(null);
+                    setBook(lastBook);
+                  }}
+                >
+                  <RotateCcw aria-hidden="true" />
+                  <span className="max-w-[14rem] truncate">Continue {lastBook.name}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-lg"
+                  variant="ghost"
+                  aria-label={`Remove ${lastBook.name} from this device`}
+                  title="Remove from this device"
+                  onClick={forgetBook}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              </>
+            ) : null}
+          </div>
+        </div>
+        {error ? (
+          <p role="alert" className="mt-3 text-sm font-medium text-destructive">
+            {error}
+          </p>
+        ) : null}
+      </section>
+    );
+  }
+
+  const View = book.format === "pdf" ? PdfView : EpubView;
+  const scaleLabel = book.format === "pdf" ? "zoom" : "text size";
+  const progressPercent =
+    typeof status.progress === "number" ? Math.round(status.progress * 100) : null;
+
+  return (
+    <section
+      ref={rootRef}
+      aria-label={`Book reader: ${book.name}`}
+      data-present={presenting ? "true" : undefined}
+      className={cn(
+        "flex flex-col overflow-hidden",
+        presenting
+          ? "fixed inset-0 z-[70] h-dvh w-screen"
+          : "bj-surface rounded-2xl border border-border",
+        className,
+      )}
+      style={presenting ? { background: colors.frame, color: colors.foreground } : undefined}
+      onKeyDown={presenting ? undefined : handleKeys}
+    >
+      {fileInput}
+      {/* Top bar */}
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-2 border-b px-3 py-2",
+          presenting ? "border-white/15 px-4 py-3" : "border-border",
+        )}
+        style={presenting ? { background: colors.frame } : undefined}
+      >
+        <h2
+          className={cn(
+            "min-w-0 flex-1 truncate font-semibold",
+            presenting ? "text-xl" : "text-base text-foreground",
+          )}
+          title={book.name}
+        >
+          {book.name}
+        </h2>
+
+        {presenting && currentReaderName ? (
+          <p className="rounded-full bg-[#ffd24a] px-4 py-1.5 text-lg font-bold text-black">
+            Reading now: {currentReaderName}
+          </p>
+        ) : null}
+
+        <div role="group" aria-label="Page colors" className="flex items-center gap-1">
+          {THEMES.map((theme) => (
+            <Button
+              key={theme}
+              type="button"
+              size={presenting ? "default" : "sm"}
+              variant={prefs.theme === theme ? "default" : "outline"}
+              aria-pressed={prefs.theme === theme}
+              onClick={() => updatePrefs({ theme })}
+              className={presenting && prefs.theme !== theme ? "bg-transparent text-inherit" : undefined}
+            >
+              {READER_THEME_COLORS[theme].label}
+            </Button>
+          ))}
+        </div>
+
+        <div role="group" aria-label={`Change ${scaleLabel}`} className="flex items-center gap-1">
+          <Button
+            type="button"
+            size={presenting ? "icon" : "icon-sm"}
+            variant="outline"
+            aria-label={`Smaller ${scaleLabel}`}
+            disabled={prefs.scale <= MIN_SCALE}
+            onClick={() => updatePrefs({ scale: Math.max(MIN_SCALE, +(prefs.scale - 0.15).toFixed(2)) })}
+            className={presenting ? "bg-transparent text-inherit" : undefined}
+          >
+            <Minus aria-hidden="true" />
+          </Button>
+          <span className="w-12 text-center text-sm tabular-nums" aria-live="polite">
+            {Math.round(prefs.scale * 100)}%
+          </span>
+          <Button
+            type="button"
+            size={presenting ? "icon" : "icon-sm"}
+            variant="outline"
+            aria-label={`Larger ${scaleLabel}`}
+            disabled={prefs.scale >= MAX_SCALE}
+            onClick={() => updatePrefs({ scale: Math.min(MAX_SCALE, +(prefs.scale + 0.15).toFixed(2)) })}
+            className={presenting ? "bg-transparent text-inherit" : undefined}
+          >
+            <Plus aria-hidden="true" />
+          </Button>
+        </div>
+
+        <Button
+          type="button"
+          size={presenting ? "default" : "sm"}
+          variant={presenting ? "secondary" : "default"}
+          onClick={togglePresent}
+          aria-pressed={presenting}
+        >
+          {presenting ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+          {presenting ? "Exit screen share view" : "Screen share view"}
+        </Button>
+
+        {!presenting ? (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload aria-hidden="true" />
+              Open another
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Close book"
+              onClick={closeBook}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </>
+        ) : null}
+      </div>
+
+      {/* Page */}
+      <div
+        className={cn("relative min-h-0 flex-1", presenting ? "" : "h-[min(78vh,960px)]")}
+        style={{ background: colors.frame }}
+      >
+        <View
+          controlRef={viewRef}
+          data={book.data}
+          bookKey={book.key}
+          theme={prefs.theme}
+          scale={prefs.scale}
+          presenting={presenting}
+          reducedMotion={reducedMotion}
+          onStatus={setStatus}
+          onError={handleViewError}
+        />
+      </div>
+
+      {/* Navigation */}
+      <div
+        className={cn(
+          "flex items-center gap-2 border-t px-3 py-2",
+          presenting ? "border-white/15 px-4 py-3" : "border-border",
+        )}
+        style={presenting ? { background: colors.frame } : undefined}
+      >
+        <Button
+          type="button"
+          size={presenting ? "lg" : "default"}
+          variant="outline"
+          onClick={() => viewRef.current?.prev()}
+          className={presenting ? "bg-transparent text-inherit" : undefined}
+        >
+          <ChevronLeft aria-hidden="true" />
+          Previous
+        </Button>
+
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+          <p
+            id={statusId}
+            aria-live="polite"
+            className={cn(
+              "truncate text-center font-semibold tabular-nums",
+              presenting ? "text-2xl" : "text-sm text-foreground",
+            )}
+          >
+            {status.label || "Loading…"}
+          </p>
+          {progressPercent !== null ? (
+            <div
+              role="progressbar"
+              aria-label="Progress through the book"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPercent}
+              className={cn(
+                "h-1.5 w-full max-w-md overflow-hidden rounded-full",
+                presenting ? "bg-white/20" : "bg-muted",
+              )}
+            >
+              <div
+                className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out"
+                style={{
+                  transform: `scaleX(${Math.max(0.01, progressPercent / 100)})`,
+                  background: presenting ? "#ffd24a" : undefined,
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        {status.pageCount && !presenting ? (
+          <form
+            className="hidden items-center gap-1.5 sm:flex"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const page = Number(pageInput);
+              if (Number.isFinite(page)) viewRef.current?.goToPage?.(page);
+            }}
+          >
+            <label htmlFor={`${statusId}-page`} className="text-sm text-muted-foreground">
+              Page
+            </label>
+            <input
+              id={`${statusId}-page`}
+              inputMode="numeric"
+              value={pageInput}
+              onChange={(event) => setPageInput(event.target.value.replace(/[^0-9]/g, ""))}
+              className="h-9 w-16 rounded-md border border-input bg-background px-2 text-center text-sm tabular-nums"
+            />
+            <Button type="submit" size="sm" variant="outline">
+              Go
+            </Button>
+          </form>
+        ) : null}
+
+        <Button
+          type="button"
+          size={presenting ? "lg" : "default"}
+          variant="outline"
+          onClick={() => viewRef.current?.next()}
+          className={presenting ? "bg-transparent text-inherit" : undefined}
+        >
+          Next
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+
+      {!presenting ? (
+        <p className="sr-only">
+          Use the left and right arrow keys to turn pages. Screen share view fills the screen with
+          large page numbers, which reads well when shared on Discord.
+        </p>
+      ) : null}
+    </section>
+  );
+}

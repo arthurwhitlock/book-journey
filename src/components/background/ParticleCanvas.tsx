@@ -69,8 +69,14 @@ export function ParticleCanvas({
     window.addEventListener("resize", onResize, { passive: true });
 
     let raf: number;
+    let lastFrame = 0;
+    // 30 fps is plenty for slow drift and halves the GPU work.
+    const FRAME_MS = 1000 / 30;
 
-    function frame() {
+    function frame(now: number) {
+      raf = requestAnimationFrame(frame);
+      if (document.hidden || now - lastFrame < FRAME_MS) return;
+      lastFrame = now;
       ctx!.clearRect(0, 0, W, H);
       const { x: mx, y: my } = mouseRef.current;
 
@@ -113,12 +119,9 @@ export function ParticleCanvas({
         else if (p.y > H) { p.y = H; p.vy = -Math.abs(p.vy); }
 
         // Draw node dot with glow
-        const gradient = ctx!.createRadialGradient(p.x, p.y, 0, p.x, p.y, 3.5);
-        gradient.addColorStop(0, `rgba(${r},${g},${b},${dotA})`);
-        gradient.addColorStop(1, `rgba(${r},${g},${b},0)`);
         ctx!.beginPath();
-        ctx!.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
-        ctx!.fillStyle = gradient;
+        ctx!.arc(p.x, p.y, 1.8, 0, Math.PI * 2);
+        ctx!.fillStyle = `rgba(${r},${g},${b},${dotA})`;
         ctx!.fill();
       }
 
@@ -139,8 +142,6 @@ export function ParticleCanvas({
           }
         }
       }
-
-      raf = requestAnimationFrame(frame);
     }
 
     raf = requestAnimationFrame(frame);

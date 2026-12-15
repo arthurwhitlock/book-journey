@@ -14,7 +14,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
-import { ParticlesBackground } from "@/features/dashboard/ui/ParticlesBackground";
 import { ParticipantsList } from "@/features/participants/ui/ParticipantsList";
 import { buildPremidSessionState } from "@/features/presence/buildPremidSessionState";
 import type { PremidSessionState } from "@/features/presence/types";
@@ -28,6 +27,7 @@ import { SessionControlsCard } from "./SessionControlsCard";
 import { SessionHeaderCard } from "./SessionHeaderCard";
 import { SessionTopBar } from "./SessionTopBar";
 import { WordsList } from "./WordsList";
+import { BookReader } from "@/features/reader/ui/BookReader";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -233,14 +233,13 @@ export function SessionRoomPageClient({
   if (isAuthLoading || isDataLoading) {
     return renderWithPremid(
       <main className="relative min-h-screen overflow-hidden">
-        <ParticlesBackground />
         <div
           className="pointer-events-none absolute inset-0 -z-20"
           style={shellBackdropStyle}
         />
         <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-[28px] dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
             style={shellStyle}
           >
             <Card
@@ -265,14 +264,13 @@ export function SessionRoomPageClient({
   if (!isAuthenticated) {
     return renderWithPremid(
       <main className="relative min-h-screen overflow-hidden">
-        <ParticlesBackground />
         <div
           className="pointer-events-none absolute inset-0 -z-20"
           style={shellBackdropStyle}
         />
         <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-[28px] dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
             style={shellStyle}
           >
             <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center gap-5">
@@ -280,7 +278,7 @@ export function SessionRoomPageClient({
                 <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
                   Enter session
                 </h1>
-                <p className="mt-1 text-sm text-slate-500 dark:text-white/50">
+                <p className="mt-1 text-sm text-slate-600 dark:text-white/75">
                   Sign in or continue as guest to open the room.
                 </p>
               </div>
@@ -326,7 +324,7 @@ export function SessionRoomPageClient({
               <Button
                 asChild
                 variant="ghost"
-                className="w-fit px-0 text-slate-500 hover:text-slate-900 dark:text-white/50 dark:hover:text-white"
+                className="w-fit px-0 text-slate-600 hover:text-slate-900 dark:text-white/75 dark:hover:text-white"
               >
                 <Link href="/">Back to home</Link>
               </Button>
@@ -340,14 +338,13 @@ export function SessionRoomPageClient({
   if (sessionDetails === null) {
     return renderWithPremid(
       <main className="relative min-h-screen overflow-hidden">
-        <ParticlesBackground />
         <div
           className="pointer-events-none absolute inset-0 -z-20"
           style={shellBackdropStyle}
         />
         <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-[28px] dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
             style={shellStyle}
           >
             <Card
@@ -386,14 +383,13 @@ export function SessionRoomPageClient({
   ) {
     return renderWithPremid(
       <main className="relative min-h-screen overflow-hidden">
-        <ParticlesBackground />
         <div
           className="pointer-events-none absolute inset-0 -z-20"
           style={shellBackdropStyle}
         />
         <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-[28px] dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
             style={shellStyle}
           >
             <div className="mx-auto flex min-h-[60vh] w-full max-w-sm flex-col items-center justify-center gap-4 text-center">
@@ -556,49 +552,34 @@ export function SessionRoomPageClient({
         exit: { opacity: 1 },
       }
     : {
-        initial: { opacity: 0, y: 18, filter: "blur(10px)" },
+        initial: { opacity: 0, y: 10 },
         animate: {
           opacity: 1,
           y: 0,
-          filter: "blur(0px)",
-          transition: { ...baseTransition, duration: 0.42 },
+          transition: { ...baseTransition, duration: 0.28 },
         },
         exit: {
           opacity: 0,
-          y: -12,
-          filter: "blur(8px)",
-          transition: { duration: 0.22, ease: "easeOut" as const },
+          y: -6,
+          transition: { duration: 0.14, ease: "easeOut" as const },
         },
       };
-  const glowVariants = prefersReducedMotion
-    ? {
-        initial: { opacity: 0.18, scale: 1 },
-        animate: { opacity: 0.18, scale: 1 },
-      }
-    : {
-        initial: { opacity: 0.12, scale: 0.96 },
-        animate: {
-          opacity: [0.14, 0.24, 0.16],
-          scale: [0.98, 1.04, 1],
-          transition: {
-            duration: 8,
-            repeat: Number.POSITIVE_INFINITY,
-            ease: "easeInOut" as const,
-          },
-        },
-      };
+  // A still glow: an endless pulse here kept the GPU busy and smeared on screen share.
+  const glowVariants = {
+    initial: { opacity: 0.18, scale: 1 },
+    animate: { opacity: 0.18, scale: 1 },
+  };
 
   if (shouldShowEntryLayer) {
     return renderWithPremid(
       <main className="relative min-h-screen overflow-hidden">
-        <ParticlesBackground />
         <div
           className="pointer-events-none absolute inset-0 -z-20"
           style={shellBackdropStyle}
         />
         <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-[28px] dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
             style={shellStyle}
           >
             <motion.div
@@ -612,11 +593,11 @@ export function SessionRoomPageClient({
                   className="flex flex-wrap items-center gap-2"
                   variants={itemVariants}
                 >
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/62 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground dark:border-white/12 dark:bg-white/8">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/62 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground dark:border-white/12 dark:bg-white/8">
                     <ShieldCheck className="size-3.5 text-indigo-500" />
                     {accessLabel}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/62 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground dark:border-white/12 dark:bg-white/8">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/62 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground dark:border-white/12 dark:bg-white/8">
                     <UsersRound className="size-3.5 text-indigo-500" />
                     {safeParticipants.length} member
                     {safeParticipants.length === 1 ? "" : "s"}
@@ -627,7 +608,7 @@ export function SessionRoomPageClient({
                   <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
                     {sessionTitle}
                   </h1>
-                  <p className="mt-2 max-w-xl text-sm text-slate-500 dark:text-white/50">
+                  <p className="mt-2 max-w-xl text-sm text-slate-600 dark:text-white/75">
                     {isPublicSession
                       ? "Public session: you can preview or join immediately."
                       : isPasscodeSession
@@ -644,7 +625,7 @@ export function SessionRoomPageClient({
                     className="rounded-2xl border border-black/8 bg-white/62 px-4 py-3 dark:border-white/12 dark:bg-white/8"
                     variants={itemVariants}
                   >
-                    <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                       Host
                     </p>
                     <p className="mt-2 text-sm font-semibold text-foreground">
@@ -655,7 +636,7 @@ export function SessionRoomPageClient({
                     className="rounded-2xl border border-black/8 bg-white/62 px-4 py-3 dark:border-white/12 dark:bg-white/8"
                     variants={itemVariants}
                   >
-                    <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                       Queue
                     </p>
                     <p className="mt-2 text-sm font-semibold text-foreground">
@@ -666,7 +647,7 @@ export function SessionRoomPageClient({
                     className="rounded-2xl border border-black/8 bg-white/62 px-4 py-3 dark:border-white/12 dark:bg-white/8"
                     variants={itemVariants}
                   >
-                    <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                       Status
                     </p>
                     <p className="mt-2 text-sm font-semibold text-foreground">
@@ -680,7 +661,7 @@ export function SessionRoomPageClient({
 
               <motion.div className="relative" variants={itemVariants}>
                 <motion.div
-                  className="pointer-events-none absolute inset-x-[10%] top-6 -z-10 h-40 rounded-full blur-3xl"
+                  className="pointer-events-none absolute inset-x-[10%] top-6 -z-10 h-40 rounded-full"
                   style={{
                     background: `radial-gradient(circle, ${hexToRgba(orb, isDark ? 0.22 : 0.18)} 0%, transparent 72%)`,
                   }}
@@ -820,7 +801,6 @@ export function SessionRoomPageClient({
 
   return renderWithPremid(
     <main className="relative min-h-screen overflow-hidden">
-      <ParticlesBackground />
       <div
         className="pointer-events-none absolute inset-0 -z-20"
         style={shellBackdropStyle}
@@ -836,7 +816,7 @@ export function SessionRoomPageClient({
       />
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-4 sm:px-6 sm:py-5">
         <section
-          className="rounded-[2rem] border border-black/8 bg-white/18 p-3 backdrop-blur-[28px] dark:border-white/12 dark:bg-black/18 sm:p-4"
+          className="rounded-[2rem] border border-black/8 bg-white/18 p-3 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-4"
           style={shellStyle}
         >
           <motion.div
@@ -856,6 +836,10 @@ export function SessionRoomPageClient({
                 endedAt={details.session.endedAt}
                 cardShadow={cardShadow}
               />
+            </motion.div>
+
+            <motion.div variants={itemVariants}>
+              <BookReader compact currentReaderName={currentReader?.name ?? null} />
             </motion.div>
 
             <div className="grid gap-3 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.15fr)] xl:items-start">

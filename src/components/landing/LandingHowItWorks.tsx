@@ -87,13 +87,13 @@ export function LandingHowItWorks() {
             className="animate-in fade-in slide-in-from-bottom-3 space-y-2 fill-mode-[both]"
             style={{ animationDelay: "0ms", animationDuration: "600ms" }}
           >
-            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-white/30">
+            <p className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
               How it works
             </p>
             <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
               From zero to reading together
               <br />
-              <span className="text-slate-400 dark:text-white/40">in seconds.</span>
+              <span className="text-slate-600 dark:text-white/70">in seconds.</span>
             </h2>
           </div>
 
@@ -101,7 +101,7 @@ export function LandingHowItWorks() {
             className="animate-in fade-in slide-in-from-bottom-4 rounded-2xl border border-black/10 bg-white/70 p-3.5 shadow-[0_10px_34px_-24px_rgba(15,23,42,0.5)] backdrop-blur-xl fill-mode-[both] dark:border-white/12 dark:bg-white/6 dark:shadow-[0_12px_38px_-22px_rgba(2,6,23,0.65)]"
             style={{ animationDelay: "120ms", animationDuration: "700ms" }}
           >
-            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/50">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-white/75">
               Onboarding timeline
             </p>
             <OnboardingWritingSequence lines={onboardingScript} />
@@ -119,7 +119,7 @@ export function LandingHowItWorks() {
               }}
             >
               <div className="flex flex-col items-center">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-black/10 bg-linear-to-br from-slate-100 to-slate-200 text-[11px] font-bold tabular-nums text-slate-500 shadow-sm dark:border-white/15 dark:from-white/10 dark:to-white/5 dark:text-white/50">
+                <div className="flex size-10 shrink-0 items-center justify-center rounded-full border border-black/10 bg-linear-to-br from-slate-100 to-slate-200 text-xs font-bold tabular-nums text-slate-600 shadow-sm dark:border-white/15 dark:from-white/10 dark:to-white/5 dark:text-white/75">
                   {step.number}
                 </div>
                 {index < steps.length - 1 ? (
@@ -131,7 +131,7 @@ export function LandingHowItWorks() {
                 <h3 className="mb-1.5 text-sm font-semibold text-slate-800 dark:text-white">
                   {step.title}
                 </h3>
-                <p className="text-sm leading-6 text-slate-500 dark:text-white/50">
+                <p className="text-sm leading-6 text-slate-600 dark:text-white/75">
                   {step.description}
                 </p>
               </div>
@@ -145,10 +145,10 @@ export function LandingHowItWorks() {
           className="animate-in fade-in slide-in-from-bottom-3 mb-6 space-y-1 fill-mode-[both]"
           style={{ animationDelay: "0ms", animationDuration: "600ms" }}
         >
-          <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-white/30">
+          <p className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
             Everything included
           </p>
-          <p className="text-sm text-slate-500 dark:text-white/40">
+          <p className="text-sm text-slate-600 dark:text-white/70">
             All the tools your reading group needs in one place.
           </p>
         </div>
@@ -170,14 +170,14 @@ export function LandingHowItWorks() {
                 <CardHeader className="pb-2 pt-4">
                   <CardTitle className="flex items-center gap-3 text-sm font-semibold tracking-tight text-slate-800 dark:text-white">
                     <span className="inline-flex size-9 items-center justify-center rounded-xl border border-black/10 bg-black/5 transition-all duration-300 group-hover:border-black/15 group-hover:bg-black/8 dark:border-white/15 dark:bg-white/10 dark:group-hover:border-white/25 dark:group-hover:bg-white/15">
-                      <Icon className="size-4 text-slate-500 transition-colors group-hover:text-slate-800 dark:text-white/70 dark:group-hover:text-white" />
+                      <Icon className="size-4 text-slate-600 transition-colors group-hover:text-slate-800 dark:text-white/70 dark:group-hover:text-white" />
                     </span>
                     {item.title}
                   </CardTitle>
                 </CardHeader>
 
                 <CardContent className="px-4 pb-5 pt-0">
-                  <p className="text-sm leading-6 text-slate-500 dark:text-white/50">
+                  <p className="text-sm leading-6 text-slate-600 dark:text-white/75">
                     {item.description}
                   </p>
                 </CardContent>

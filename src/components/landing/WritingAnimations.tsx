@@ -185,7 +185,7 @@ export function OnboardingWritingSequence({
               "flex min-h-6 items-center gap-2 rounded-md px-2 py-1 text-xs transition-colors",
               isComplete
                 ? "bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
-                : "text-slate-500 dark:text-white/45"
+                : "text-slate-600 dark:text-white/70"
             )}
           >
             {isComplete ? (

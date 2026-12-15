@@ -29,7 +29,7 @@ export default function PrivacyPage() {
       <main className="relative z-10 mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
         <Link
           href="/"
-          className="mb-8 inline-flex text-sm text-slate-500 underline underline-offset-4 hover:text-slate-800 dark:text-white/40 dark:hover:text-white/70"
+          className="mb-8 inline-flex text-sm text-slate-600 underline underline-offset-4 hover:text-slate-800 dark:text-white/70 dark:hover:text-white/70"
         >
           &larr; Back to home
         </Link>
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
         <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
           Privacy Policy
         </h1>
-        <p className="mb-8 text-sm text-slate-500 dark:text-white/40">
+        <p className="mb-8 text-sm text-slate-600 dark:text-white/70">
           Last updated: March 6, 2026
         </p>
 
@@ -73,7 +73,7 @@ export default function PrivacyPage() {
                   <li>A temporary guest avatar generated for your session</li>
                   <li>The session activity you create while using the app</li>
                 </ul>
-                <p className="mt-2 text-slate-500 dark:text-white/40">
+                <p className="mt-2 text-slate-600 dark:text-white/70">
                   This anonymous option exists to support privacy, control, and
                   comfort in community reading spaces.
                 </p>
@@ -96,7 +96,7 @@ export default function PrivacyPage() {
                     account across sessions
                   </li>
                 </ul>
-                <p className="mt-2 text-slate-500 dark:text-white/40">
+                <p className="mt-2 text-slate-600 dark:text-white/70">
                   We do <strong className="text-slate-700 dark:text-white/70">not</strong>{" "}
                   receive your password, server memberships, messages, or any
                   other Discord data beyond the fields above.
@@ -306,7 +306,7 @@ export default function PrivacyPage() {
                 <p className="font-medium text-slate-800 dark:text-white/90">
                   Convex
                 </p>
-                <p className="text-slate-500 dark:text-white/40">
+                <p className="text-slate-600 dark:text-white/70">
                   Our backend and database provider. All data is stored on
                   Convex infrastructure. See{" "}
                   <a
@@ -324,7 +324,7 @@ export default function PrivacyPage() {
                 <p className="font-medium text-slate-800 dark:text-white/90">
                   Discord
                 </p>
-                <p className="text-slate-500 dark:text-white/40">
+                <p className="text-slate-600 dark:text-white/70">
                   Used only when you choose to connect Discord for a persistent
                   account. We request only the{" "}
                   <code className="rounded bg-black/6 px-1 py-0.5 font-mono text-[12px] dark:bg-white/10">
@@ -348,7 +348,7 @@ export default function PrivacyPage() {
                 <p className="font-medium text-slate-800 dark:text-white/90">
                   Web Push (browser native)
                 </p>
-                <p className="text-slate-500 dark:text-white/40">
+                <p className="text-slate-600 dark:text-white/70">
                   Turn notifications are delivered through your browser&apos;s
                   built-in push infrastructure (for example, Google FCM for
                   Chrome). We do not control this infrastructure and only send
@@ -389,10 +389,10 @@ export default function PrivacyPage() {
           </section>
         </div>
 
-        <div className="mt-12 border-t border-black/8 pt-6 text-xs text-slate-400 dark:border-white/10 dark:text-white/25">
+        <div className="mt-12 border-t border-black/8 pt-6 text-xs text-slate-600 dark:border-white/10 dark:text-white/25">
           <Link
             href="/"
-            className="underline-offset-4 hover:text-slate-600 hover:underline dark:hover:text-white/50"
+            className="underline-offset-4 hover:text-slate-600 hover:underline dark:hover:text-white/75"
           >
             &larr; Back to BookJourney
           </Link>

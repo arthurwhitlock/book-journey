@@ -12,7 +12,7 @@ import {
 import { useBackgroundTheme } from "./BackgroundProvider";
 
 export function ThemePicker() {
-  const { theme: active, setThemeId, themes } = useBackgroundTheme();
+  const { theme: active, setThemeId, themes, effects, setEffects } = useBackgroundTheme();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -23,7 +23,7 @@ export function ThemePicker() {
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Choose background theme"
+          aria-label="Background and motion settings"
           className="relative size-9 rounded-full border border-white/40 bg-white/65 backdrop-blur-md transition-all hover:bg-black/10 dark:border-white/10 dark:bg-white/8 dark:hover:bg-white/20"
         >
           <Palette className="size-4 text-foreground/80" />
@@ -33,10 +33,49 @@ export function ThemePicker() {
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-64 border border-black/12 bg-white/92 p-3 backdrop-blur-2xl dark:border-white/10 dark:bg-black/70"
+        className="w-72 border border-border bg-popover p-3"
       >
-        <p className="mb-3 text-[11px] font-medium uppercase tracking-widest text-slate-500 dark:text-white/50">
-          Background Theme
+        <p
+          id="bj-motion-label"
+          className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+        >
+          Motion
+        </p>
+        <div
+          role="radiogroup"
+          aria-labelledby="bj-motion-label"
+          className="mb-1 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+        >
+          {(
+            [
+              ["calm", "Calm"],
+              ["lively", "Lively"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={effects === value}
+              onClick={() => setEffects(value)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${
+                effects === value
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="mb-4 text-xs text-muted-foreground">
+          {effects === "calm"
+            ? "Still background. Uses little GPU and stays sharp on screen share."
+            : "Drifting background and particles. Uses more GPU."}
+        </p>
+
+        <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          Background color
         </p>
 
         <div className="grid grid-cols-5 gap-2">
@@ -45,6 +84,8 @@ export function ThemePicker() {
               key={t.id}
               type="button"
               title={t.name}
+              aria-pressed={active.id === t.id}
+              aria-label={`${t.name} background`}
               onClick={() => setThemeId(t.id)}
               className="group relative flex flex-col items-center gap-1.5"
             >
@@ -72,7 +113,7 @@ export function ThemePicker() {
                 )}
               </span>
               {/* Name */}
-              <span className="text-[9px] leading-tight text-slate-500 transition-colors group-hover:text-slate-800 dark:text-white/50 dark:group-hover:text-white/80">
+              <span className="text-xs leading-tight text-muted-foreground transition-colors group-hover:text-foreground">
                 {t.name}
               </span>
             </button>

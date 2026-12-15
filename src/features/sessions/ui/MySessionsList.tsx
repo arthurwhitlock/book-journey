@@ -194,7 +194,7 @@ function ControlButton({
       variant={active ? "secondary" : "ghost"}
       onClick={onClick}
       className={cn(
-        "h-7 gap-1.5 rounded-lg px-2.5 text-[11px]",
+        "h-7 gap-1.5 rounded-lg px-2.5 text-xs",
         active
           ? "border border-black/10 bg-white/52 text-foreground hover:bg-white/60 dark:border-white/12 dark:bg-white/12 dark:hover:bg-white/16"
           : "text-muted-foreground hover:text-foreground"
@@ -222,7 +222,7 @@ function StatusBadge({
 
   if (status === "active") {
     return (
-      <Badge className="rounded-full border border-black/10 bg-white/48 px-2.5 text-[11px] text-foreground hover:bg-white/48 dark:border-white/12 dark:bg-white/10 dark:text-white">
+      <Badge className="rounded-full border border-black/10 bg-white/48 px-2.5 text-xs text-foreground hover:bg-white/48 dark:border-white/12 dark:bg-white/10 dark:text-white">
         <span
           className="size-1.5 rounded-full"
           style={{ backgroundColor: hexToRgba(orb, 0.85) }}
@@ -242,11 +242,11 @@ function StatusBadge({
 
   return (
     <div className="flex flex-col items-end gap-0.5">
-      <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+      <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
         Ended
       </Badge>
       {daysLeft !== null ? (
-        <span className="whitespace-nowrap text-[10px] text-muted-foreground/65">
+        <span className="whitespace-nowrap text-xs text-muted-foreground/65">
           {daysLeft > 0 ? `Deletes in ${daysLeft}d` : "Deleting soon"}
         </span>
       ) : null}
@@ -292,7 +292,7 @@ function SessionCover({
               ? `by ${session.authorName}`
               : session.bookTitle}
           </p>
-          <p className="mt-2 text-[11px] uppercase tracking-[0.18em] text-muted-foreground/72">
+          <p className="mt-2 text-xs uppercase tracking-[0.18em] text-muted-foreground/72">
             Tap cover to enter
           </p>
         </div>
@@ -321,7 +321,7 @@ function SessionCover({
         <p className="mt-1 line-clamp-1 text-sm text-white/80">
           {session.authorName ? `by ${session.authorName}` : session.bookTitle}
         </p>
-        <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.22em] text-white/62">
+        <p className="mt-3 text-xs font-medium uppercase tracking-[0.22em] text-white/62">
           Open to see details
         </p>
       </div>
@@ -603,7 +603,7 @@ function SessionCard({ session, viewMode, now, index }: SessionCardProps) {
                 />
                 <Badge
                   variant="secondary"
-                  className="rounded-full border border-black/8 bg-white/40 px-2.5 text-[11px] text-foreground dark:border-white/12 dark:bg-white/10"
+                  className="rounded-full border border-black/8 bg-white/40 px-2.5 text-xs text-foreground dark:border-white/12 dark:bg-white/10"
                 >
                   <AccessIcon className="size-3.5" />
                   {accessMeta.label}
@@ -883,7 +883,7 @@ export function MySessionsList() {
       <div className="flex flex-col gap-2.5 rounded-2xl border border-black/8 bg-white/18 p-2.5 backdrop-blur-xl dark:border-white/12 dark:bg-white/6">
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="rounded-xl border border-black/8 bg-white/30 px-3 py-3 dark:border-white/10 dark:bg-white/8">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Hosted
             </p>
             <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
@@ -894,7 +894,7 @@ export function MySessionsList() {
             </p>
           </div>
           <div className="rounded-xl border border-black/8 bg-white/30 px-3 py-3 dark:border-white/10 dark:bg-white/8">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Active now
             </p>
             <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
@@ -906,7 +906,7 @@ export function MySessionsList() {
             </p>
           </div>
           <div className="rounded-xl border border-black/8 bg-white/30 px-3 py-3 dark:border-white/10 dark:bg-white/8">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Readers + queue
             </p>
             <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
@@ -949,7 +949,7 @@ export function MySessionsList() {
 
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-1 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+            <span className="px-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Filter
             </span>
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-black/10 bg-white/42 p-1 dark:border-white/12 dark:bg-white/8">
@@ -972,7 +972,7 @@ export function MySessionsList() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-1 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+            <span className="px-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Sort
             </span>
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-black/10 bg-white/42 p-1 dark:border-white/12 dark:bg-white/8">
@@ -1001,7 +1001,7 @@ export function MySessionsList() {
                 type="button"
                 size="xs"
                 variant="ghost"
-                className="h-7 rounded-lg px-2.5 text-[11px] text-muted-foreground hover:text-foreground"
+                className="h-7 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground"
                 onClick={resetListingControls}
               >
                 <X className="size-3.5" />

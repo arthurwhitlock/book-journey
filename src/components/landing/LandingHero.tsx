@@ -26,7 +26,7 @@ export function LandingHero({ loginButton }: LandingHeroProps) {
         style={{ animationDelay: "0ms" }}
       >
         <span className="size-1.5 animate-pulse rounded-full bg-emerald-500 dark:bg-emerald-400" />
-        <span className="text-[11px] font-medium uppercase tracking-widest text-slate-500 dark:text-white/60">
+        <span className="text-xs font-medium uppercase tracking-widest text-slate-600 dark:text-white/60">
           Live | Real-time | No refresh
         </span>
       </div>
@@ -44,7 +44,7 @@ export function LandingHero({ loginButton }: LandingHeroProps) {
         </h1>
 
         <p
-          className="animate-in fade-in slide-in-from-bottom-3 max-w-lg text-base leading-7 text-slate-500 animation-duration-[650ms] fill-mode-[both] sm:text-lg sm:leading-8 dark:text-white/50"
+          className="animate-in fade-in slide-in-from-bottom-3 max-w-lg text-base leading-7 text-slate-600 animation-duration-[650ms] fill-mode-[both] sm:text-lg sm:leading-8 dark:text-white/75"
           style={{ animationDelay: "160ms" }}
         >
           Create a session, share the link, and run queue-based turns with synced elapsed
@@ -57,7 +57,7 @@ export function LandingHero({ loginButton }: LandingHeroProps) {
         >
           <div className="relative overflow-hidden rounded-2xl border border-black/12 bg-black/[0.04] p-3.5 shadow-[0_10px_35px_-22px_rgba(15,23,42,0.45)] backdrop-blur-xl dark:border-white/12 dark:bg-white/[0.06] dark:shadow-[0_10px_40px_-20px_rgba(2,6,23,0.7)]">
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_22%_20%,rgba(99,102,241,0.16),transparent_55%),radial-gradient(circle_at_78%_80%,rgba(56,189,248,0.14),transparent_50%)]" />
-            <p className="relative mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-white/55">
+            <p className="relative mb-1 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-white/55">
               Live onboarding feed
             </p>
             <WritingTicker
@@ -89,7 +89,7 @@ export function LandingHero({ loginButton }: LandingHeroProps) {
       </div>
 
       <p
-        className="animate-in fade-in animation-duration-[800ms] fill-mode-[both] text-xs text-slate-400 dark:text-white/30"
+        className="animate-in fade-in animation-duration-[800ms] fill-mode-[both] text-xs text-slate-600 dark:text-white/70"
         style={{ animationDelay: "320ms" }}
       >
         Create sessions with Discord or as a guest, then join instantly with a random identity.

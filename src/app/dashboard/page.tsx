@@ -2,6 +2,7 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
+import { BookOpen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -76,7 +77,7 @@ export default function DashboardPage() {
   if (isLoading) {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
-        <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl items-center justify-center rounded-3xl border border-black/10 bg-white/60 p-6 text-sm text-slate-400 backdrop-blur-xl dark:border-white/15 dark:bg-black/40 dark:text-white/50">
+        <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl items-center justify-center rounded-3xl border border-black/10 bg-white/60 p-6 text-sm text-slate-600 backdrop-blur-xl dark:border-white/15 dark:bg-black/40 dark:text-white/75">
           Loading dashboard...
         </div>
       </main>
@@ -87,13 +88,13 @@ export default function DashboardPage() {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
         <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl flex-col items-center justify-center gap-3 rounded-3xl border border-black/10 bg-white/60 p-6 text-center backdrop-blur-xl dark:border-white/15 dark:bg-black/40">
-          <p className="text-sm text-slate-500 dark:text-white/60">
+          <p className="text-sm text-slate-600 dark:text-white/60">
             You are not signed in.
           </p>
           <LoginButton />
           <Link
             href="/"
-            className="text-sm font-medium text-slate-500 underline underline-offset-4 hover:text-slate-800 dark:text-white/50 dark:hover:text-white/80"
+            className="text-sm font-medium text-slate-600 underline underline-offset-4 hover:text-slate-800 dark:text-white/75 dark:hover:text-white/80"
           >
             Back to home
           </Link>
@@ -123,12 +124,19 @@ export default function DashboardPage() {
               <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
                 Dashboard
               </h1>
-              <p className="mt-1 text-sm text-slate-500 dark:text-white/50">
+              <p className="mt-1 text-sm text-slate-600 dark:text-white/75">
                 Your sessions and queue access
               </p>
             </div>
 
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+              <Link
+                href="/read"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+              >
+                <BookOpen className="size-4" aria-hidden="true" />
+                Reader
+              </Link>
               <ThemePicker />
               <ThemeToggle />
               <Button
@@ -161,7 +169,7 @@ export default function DashboardPage() {
                 </span>
                 <Badge
                   variant="secondary"
-                  className="hidden sm:inline-flex rounded-full px-2 py-0 text-[11px]"
+                  className="hidden sm:inline-flex rounded-full px-2 py-0 text-xs"
                 >
                   {profile?.isGuest ? "Guest" : "Discord"}
                 </Badge>

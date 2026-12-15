@@ -225,7 +225,7 @@ export function SessionControlsCard({
 
         {canUseQueueControls ? (
           <div className="space-y-2">
-            <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Queue tools
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -251,7 +251,7 @@ export function SessionControlsCard({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-medium text-foreground">Skip tag</p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Mark yourself as temporarily skipped in the queue.
                 </p>
               </div>
@@ -295,16 +295,16 @@ export function SessionControlsCard({
 
         {(isHost || isModerator) && canUseQueueControls ? (
           <details className="group open:space-y-2.5 xl:[open]" open>
-            <summary className="cursor-pointer list-none text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70 transition-colors hover:text-foreground xl:hidden [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground transition-colors hover:text-foreground xl:hidden [&::-webkit-details-marker]:hidden">
               <span className="inline-flex items-center gap-1">
                 Host tools
-                <span className="text-[10px] transition-transform group-open:rotate-180">
+                <span className="text-xs transition-transform group-open:rotate-180">
                   &#9660;
                 </span>
               </span>
             </summary>
             <div className="mt-2 space-y-2.5 xl:mt-0">
-              <p className="hidden text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70 xl:block">
+              <p className="hidden text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground xl:block">
                 Host tools
               </p>
               {isHost && (
@@ -313,7 +313,7 @@ export function SessionControlsCard({
                     <p className="text-xs font-medium text-foreground">
                       Repeat queue
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Automatically restart when everyone is done
                     </p>
                   </div>
@@ -336,7 +336,7 @@ export function SessionControlsCard({
             <p className="text-xs text-muted-foreground">
               Queue controls are disabled for ended sessions.
             </p>
-            <p className="text-xs text-muted-foreground/70">
+            <p className="text-xs text-muted-foreground">
               Auto-deletes in 7 days.
             </p>
           </div>

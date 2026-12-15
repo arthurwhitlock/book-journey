@@ -19,11 +19,11 @@ export function LiveSessionsSection() {
       style={{ animationDelay: "420ms" }}
     >
       <div className="mb-5 flex items-center gap-3">
-        <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-slate-500 dark:text-white/40">
+        <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
           <span className="size-1.5 animate-pulse rounded-full bg-emerald-500 dark:bg-emerald-400" />
           Live Sessions
         </div>
-        <span className="rounded-full border border-black/8 bg-black/5 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:border-white/10 dark:bg-white/8 dark:text-white/40">
+        <span className="rounded-full border border-black/8 bg-black/5 px-2 py-0.5 text-xs font-medium text-slate-600 dark:border-white/10 dark:bg-white/8 dark:text-white/70">
           {sessions.length} active
         </span>
       </div>
@@ -50,7 +50,7 @@ export function LiveSessionsSection() {
                 <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/24 to-transparent" />
                 <div className="absolute left-3 top-3 flex items-center gap-2">
                   {session.isPasscodeProtected ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-black/36 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-white backdrop-blur-sm">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-black/36 px-2 py-1 text-xs font-medium uppercase tracking-[0.18em] text-white backdrop-blur-sm">
                       <Lock className="size-3" />
                       Passcode
                     </span>
@@ -63,7 +63,7 @@ export function LiveSessionsSection() {
                   <p className="mt-1 line-clamp-1 text-sm text-white/80">
                     {session.authorName ? `by ${session.authorName}` : session.bookTitle}
                   </p>
-                  <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.22em] text-white/62">
+                  <p className="mt-3 text-xs font-medium uppercase tracking-[0.22em] text-white/62">
                     Open from cover
                   </p>
                 </div>
@@ -74,7 +74,7 @@ export function LiveSessionsSection() {
                   <p className="line-clamp-1 text-sm font-medium text-slate-900 dark:text-white">
                     {session.hostName}
                   </p>
-                  <p className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-white/45">
+                  <p className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-white/70">
                     <Users className="size-3.5" />
                     {session.memberCount} in room
                   </p>
