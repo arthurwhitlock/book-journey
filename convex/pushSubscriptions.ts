@@ -1,7 +1,22 @@
 import { v } from "convex/values";
 
-import { internalMutation, internalQuery, mutation } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { getViewerProfile, upsertViewerProfile } from "./lib/authProfile";
+
+/**
+ * The public half of the VAPID key pair that sends the push messages.
+ * It is public by design. Reading it here means the browser always subscribes
+ * with the same key the server signs with, and the site needs no extra
+ * build-time variable for it.
+ */
+export const getVapidPublicKey = query({
+  args: {},
+  handler: async () => {
+    const key = process.env.VAPID_PUBLIC_KEY?.trim();
+    const ready = Boolean(key && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT);
+    return ready ? key! : null;
+  },
+});
 
 export const savePushSubscription = mutation({
   args: {

@@ -73,6 +73,7 @@ export function SessionNotificationsPopover({
     permission: pushPermission,
     isSubscribed: isPushSubscribed,
     isLoading: isPushLoading,
+    error: pushError,
     subscribe: subscribeToPush,
     unsubscribe: unsubscribeFromPush,
   } = usePushNotifications();
@@ -288,6 +289,11 @@ export function SessionNotificationsPopover({
                   ? "You will get notified when it is your turn."
                   : "Enable alerts to get a notification when your turn starts."}
             </p>
+            {pushError && !isPushSubscribed ? (
+              <p role="alert" className="text-xs text-destructive">
+                {pushError}
+              </p>
+            ) : null}
             {pushPermission !== "denied" ? (
               <Button
                 type="button"
