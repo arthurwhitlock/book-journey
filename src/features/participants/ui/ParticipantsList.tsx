@@ -52,7 +52,7 @@ function formatJoinedAgo(joinedAt: number) {
 function RoleBadge({ role }: { role: ParticipantListItem["role"] }) {
   if (role === "host") {
     return (
-      <Badge className="rounded-full bg-indigo-500/90 px-2.5 text-[11px] text-white hover:bg-indigo-500/90">
+      <Badge className="rounded-full bg-indigo-500/90 px-2.5 text-xs text-white hover:bg-indigo-500/90">
         <Crown className="mr-1 size-3" />
         Host
       </Badge>
@@ -61,7 +61,7 @@ function RoleBadge({ role }: { role: ParticipantListItem["role"] }) {
 
   if (role === "moderator") {
     return (
-      <Badge className="rounded-full bg-amber-500/90 px-2.5 text-[11px] text-white hover:bg-amber-500/90">
+      <Badge className="rounded-full bg-amber-500/90 px-2.5 text-xs text-white hover:bg-amber-500/90">
         <Shield className="mr-1 size-3" />
         Mod
       </Badge>
@@ -69,7 +69,7 @@ function RoleBadge({ role }: { role: ParticipantListItem["role"] }) {
   }
 
   return (
-    <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+    <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
       Reader
     </Badge>
   );
@@ -179,7 +179,7 @@ export const ParticipantsList = memo(function ParticipantsList({
             type="button"
             onClick={() => handleExpandedChange(!isExpanded)}
             aria-label={isExpanded ? "Collapse participants" : "Expand participants"}
-            className="rounded-full p-1 text-muted-foreground/50 transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+            className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
           >
             <ChevronUp
               className={`size-4 transition-transform duration-200 ${isExpanded ? "" : "rotate-180"}`}
@@ -203,11 +203,11 @@ export const ParticipantsList = memo(function ParticipantsList({
                   }`}
                 >
                   <AvatarImage src={p.image ?? undefined} alt={p.name} />
-                  <AvatarFallback className="text-[11px]">{getInitials(p.name)}</AvatarFallback>
+                  <AvatarFallback className="text-xs">{getInitials(p.name)}</AvatarFallback>
                 </Avatar>
               ))}
               {overflowCount > 0 && (
-                <div className="flex size-8 items-center justify-center rounded-full border border-black/10 bg-white/80 text-[11px] font-semibold text-muted-foreground ring-2 ring-white/90 dark:border-white/15 dark:bg-white/15 dark:ring-black/50">
+                <div className="flex size-8 items-center justify-center rounded-full border border-black/10 bg-white/80 text-xs font-semibold text-muted-foreground ring-2 ring-white/90 dark:border-white/15 dark:bg-white/15 dark:ring-black/50">
                   +{overflowCount}
                 </div>
               )}
@@ -230,7 +230,7 @@ export const ParticipantsList = memo(function ParticipantsList({
               }`}
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-[11px] font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
+                <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-xs font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
                   {index + 1}
                 </div>
                 <Avatar className="ring-1 ring-white/70 dark:ring-white/20">

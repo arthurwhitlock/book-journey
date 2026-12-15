@@ -406,19 +406,19 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
     >
       <CardHeader className="relative gap-2.5 pb-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/45 bg-white/60 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur-md dark:border-white/12 dark:bg-white/8">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/45 bg-white/60 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-md dark:border-white/12 dark:bg-white/8">
             <Sparkles className="size-3.5 text-indigo-500" />
             Session room
           </div>
           <div className="flex items-center gap-2">
             {session.status === "active" ? (
-              <Badge className="rounded-full bg-emerald-600/90 px-2.5 text-[11px] text-white hover:bg-emerald-600/90">
+              <Badge className="rounded-full bg-emerald-600/90 px-2.5 text-xs text-white hover:bg-emerald-600/90">
                 Active
               </Badge>
             ) : (
               <Badge
                 variant="secondary"
-                className="rounded-full px-2.5 text-[11px]"
+                className="rounded-full px-2.5 text-xs"
               >
                 Ended
               </Badge>
@@ -430,7 +430,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-7 text-muted-foreground/50 hover:text-foreground"
+                    className="size-7 text-muted-foreground hover:text-foreground"
                   >
                     <Pencil className="size-3.5" />
                   </Button>
@@ -447,7 +447,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     </DialogDescription>
                     <div className="mt-2 grid gap-2 sm:grid-cols-3">
                       <div className="rounded-2xl border border-white/45 bg-white/70 px-3 py-2 text-left shadow-sm dark:border-white/12 dark:bg-white/8">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Current access
                         </p>
                         <p className="mt-1 text-sm font-semibold text-foreground">
@@ -458,7 +458,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         </p>
                       </div>
                       <div className="rounded-2xl border border-white/45 bg-white/70 px-3 py-2 text-left shadow-sm dark:border-white/12 dark:bg-white/8">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Started
                         </p>
                         <p className="mt-1 text-sm font-semibold text-foreground">
@@ -469,7 +469,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         </p>
                       </div>
                       <div className="rounded-2xl border border-white/45 bg-white/70 px-3 py-2 text-left shadow-sm dark:border-white/12 dark:bg-white/8">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Members
                         </p>
                         <p className="mt-1 text-sm font-semibold text-foreground">
@@ -497,7 +497,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         </div>
                         <div className="grid gap-4 sm:grid-cols-2">
                           <div className="space-y-1.5 sm:col-span-2">
-                            <label className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                            <label className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                               Book title *
                             </label>
                             <Input
@@ -509,7 +509,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                             />
                           </div>
                           <div className="space-y-1.5">
-                            <label className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                            <label className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                               Author
                             </label>
                             <Input
@@ -521,7 +521,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                             />
                           </div>
                           <div className="space-y-1.5">
-                            <label className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                            <label className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                               Cover URL
                             </label>
                             <Input
@@ -547,7 +547,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         </div>
                         <div className="grid gap-4">
                           <div className="space-y-1.5">
-                            <label className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                            <label className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                               Session title
                             </label>
                             <Input
@@ -560,10 +560,10 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                           </div>
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-3">
-                              <label className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                              <label className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                                 Synopsis
                               </label>
-                              <span className="text-[11px] text-muted-foreground">
+                              <span className="text-xs text-muted-foreground">
                                 {normalizedEditSynopsis.length}/280
                               </span>
                             </div>
@@ -644,7 +644,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                                   save a new one.
                                 </p>
                               </div>
-                              <span className="rounded-full border border-white/45 bg-white/80 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground shadow-sm dark:border-white/12 dark:bg-white/10">
+                              <span className="rounded-full border border-white/45 bg-white/80 px-2.5 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground shadow-sm dark:border-white/12 dark:bg-white/10">
                                 {draftPasscode ? "Draft ready" : "Hidden"}
                               </span>
                             </div>
@@ -692,7 +692,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                                 Copy draft
                               </Button>
                             </div>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {draftPasscode
                                 ? "A new passcode draft is ready. Save changes to rotate it."
                                 : "Generate a new passcode if you want to replace the current one."}
@@ -710,7 +710,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
 
                     <aside className="space-y-4 lg:sticky lg:top-0">
                       <div className="rounded-[24px] border border-white/45 bg-white/78 p-4 shadow-sm dark:border-white/12 dark:bg-white/8">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Live preview
                         </p>
                         <div className="mt-4 space-y-4">
@@ -725,7 +725,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                               />
                             ) : (
                               <div className="flex aspect-[4/5] items-center justify-center bg-[radial-gradient(circle_at_top,_rgba(99,102,241,0.18),_transparent_58%)]">
-                                <BookOpenText className="size-10 text-muted-foreground/50" />
+                                <BookOpenText className="size-10 text-muted-foreground" />
                               </div>
                             )}
                           </div>
@@ -751,7 +751,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                       </div>
 
                       <div className="rounded-[24px] border border-white/45 bg-white/78 p-4 shadow-sm dark:border-white/12 dark:bg-white/8">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/70">
+                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Join experience
                         </p>
                         <div className="mt-3 space-y-3 text-sm">
@@ -817,7 +817,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="size-7 text-muted-foreground/50 hover:text-foreground"
+                  className="size-7 text-muted-foreground hover:text-foreground"
                 >
                   <Info className="size-4" />
                 </Button>
@@ -840,7 +840,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                       />
                     ) : null}
                     <div className="min-w-0 space-y-1">
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Book
                       </p>
                       <p className="font-semibold text-foreground">
@@ -856,7 +856,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
 
                   {session.title ? (
                     <div className="space-y-1">
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Session title
                       </p>
                       <p className="text-foreground">{session.title}</p>
@@ -865,7 +865,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
 
                   {session.synopsis ? (
                     <div className="space-y-1">
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Synopsis
                       </p>
                       <div className="max-h-36 overflow-y-auto rounded-lg pr-1 text-sm leading-relaxed text-foreground/85">
@@ -876,7 +876,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
 
                   {hostName ? (
                     <div className="space-y-1.5">
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Host
                       </p>
                       <div className="inline-flex items-center gap-2 rounded-full border border-white/55 bg-white/70 px-2.5 py-1.5 dark:border-white/15 dark:bg-white/10">
@@ -885,7 +885,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                             src={hostImage ?? undefined}
                             alt={hostName}
                           />
-                          <AvatarFallback className="text-[10px]">
+                          <AvatarFallback className="text-xs">
                             {getInitials(hostName)}
                           </AvatarFallback>
                         </Avatar>
@@ -898,7 +898,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Started
                       </p>
                       <p className="text-xs text-foreground/80">
@@ -907,7 +907,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     </div>
                     {session.status === "ended" && session.endedAt ? (
                       <div className="space-y-1">
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                           Ended
                         </p>
                         <p className="text-xs text-foreground/80">
@@ -916,7 +916,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                       </div>
                     ) : (
                       <div className="space-y-1">
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                           Running for
                         </p>
                         <p className="text-xs text-foreground/80">
@@ -927,7 +927,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                   </div>
 
                   <div className="space-y-1">
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                       Members
                     </p>
                     <p className="text-xs text-foreground/80">
@@ -936,10 +936,10 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                   </div>
 
                   <div className="space-y-2 border-t border-black/8 pt-3 dark:border-white/10">
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                    <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                       Invite code
                     </p>
-                    <p className="break-all font-mono text-[11px] text-muted-foreground">
+                    <p className="break-all font-mono text-xs text-muted-foreground">
                       {buildSessionInviteCodeFromSessionId(session._id)}
                     </p>
                     <Button

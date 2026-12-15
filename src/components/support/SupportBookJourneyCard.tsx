@@ -48,7 +48,7 @@ export function SupportBookJourneyCard({
         </p>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-slate-500 dark:text-white/45">
+          <p className="text-xs text-slate-600 dark:text-white/70">
             Completely optional. The core reading experience stays free.
           </p>
 

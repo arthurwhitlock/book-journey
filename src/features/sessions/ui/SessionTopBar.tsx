@@ -143,12 +143,12 @@ export function SessionTopBar({
             <ArrowLeft className="mr-1.5 size-4" />
             Back to Dashboard
           </Button>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/75 px-3 py-1 text-[11px] font-medium text-muted-foreground dark:border-white/12 dark:bg-white/10">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/75 px-3 py-1 text-xs font-medium text-muted-foreground dark:border-white/12 dark:bg-white/10">
             <Clock3 className="size-3.5 text-indigo-500" />
             Started {formatStartedAt(createdAt)}
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/75 px-3 py-1 text-[11px] font-medium text-foreground dark:border-white/12 dark:bg-white/10">
-            <Radio className={`size-3.5 ${isSessionEnded ? "text-slate-400" : "text-emerald-500"}`} />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/75 px-3 py-1 text-xs font-medium text-foreground dark:border-white/12 dark:bg-white/10">
+            <Radio className={`size-3.5 ${isSessionEnded ? "text-slate-600" : "text-emerald-500"}`} />
             {isSessionEnded ? "Ended" : "Live"} {elapsedLabel}
           </span>
         </div>

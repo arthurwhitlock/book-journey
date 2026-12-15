@@ -207,7 +207,7 @@ export function WordsList({
                     type="button"
                     onClick={() => switchView("list")}
                     title="List view"
-                    className={`rounded-full p-1.5 transition-colors ${viewMode === "list" ? "bg-black/8 text-foreground dark:bg-white/12" : "text-muted-foreground/50 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"}`}
+                    className={`rounded-full p-1.5 transition-colors ${viewMode === "list" ? "bg-black/8 text-foreground dark:bg-white/12" : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"}`}
                   >
                     <LayoutList className="size-3.5" />
                   </button>
@@ -215,7 +215,7 @@ export function WordsList({
                     type="button"
                     onClick={() => switchView("grid")}
                     title="Flashcard view"
-                    className={`rounded-full p-1.5 transition-colors ${viewMode === "grid" ? "bg-black/8 text-foreground dark:bg-white/12" : "text-muted-foreground/50 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"}`}
+                    className={`rounded-full p-1.5 transition-colors ${viewMode === "grid" ? "bg-black/8 text-foreground dark:bg-white/12" : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"}`}
                   >
                     <LayoutGrid className="size-3.5" />
                   </button>
@@ -224,7 +224,7 @@ export function WordsList({
                     type="button"
                     onClick={handleDownload}
                     title="Download vocabulary list"
-                    className="rounded-full p-1.5 text-muted-foreground/50 transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+                    className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
                   >
                     <Download className="size-3.5" />
                   </button>
@@ -265,7 +265,7 @@ export function WordsList({
                     }
                     transition={cardTransition}
                   >
-                    <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/50" />
+                    <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
@@ -307,11 +307,11 @@ export function WordsList({
                               {entry.word}
                             </p>
                             {entry.context ? (
-                              <p className="mt-0.5 line-clamp-2 text-xs italic text-muted-foreground/80">
+                              <p className="mt-0.5 line-clamp-2 text-xs italic text-muted-foreground">
                                 &ldquo;{entry.context}&rdquo;
                               </p>
                             ) : null}
-                            <p className="mt-0.5 text-[11px] text-muted-foreground/60">
+                            <p className="mt-0.5 text-xs text-muted-foreground">
                               {entry.userName} ·{" "}
                               {formatTimeAgo(entry.createdAt)}
                             </p>
@@ -358,12 +358,12 @@ export function WordsList({
                             {entry.word}
                           </p>
                           {entry.context ? (
-                            <p className="mt-1 line-clamp-2 text-[11px] italic text-muted-foreground/70">
+                            <p className="mt-1 line-clamp-2 text-xs italic text-muted-foreground">
                               &ldquo;{entry.context}&rdquo;
                             </p>
                           ) : null}
                           <div className="mt-2 flex items-center justify-between gap-1">
-                            <p className="truncate text-[10px] text-muted-foreground/50">
+                            <p className="truncate text-xs text-muted-foreground">
                               {entry.userName}
                             </p>
                             <div className="flex shrink-0 items-center gap-0.5">
@@ -440,7 +440,7 @@ export function WordsList({
               ) : (
                 <button
                   type="button"
-                  className="text-xs text-muted-foreground/60 underline-offset-2 hover:text-muted-foreground hover:underline"
+                  className="text-xs text-muted-foreground underline-offset-2 hover:text-muted-foreground hover:underline"
                   onClick={() => setShowContextInput(true)}
                 >
                   + Add context

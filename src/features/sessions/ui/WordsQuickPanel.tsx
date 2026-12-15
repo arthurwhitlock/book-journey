@@ -54,7 +54,7 @@ export function WordsQuickPanel({
         >
           <BookOpen className="size-4" />
           <span className="hidden sm:inline">Words</span>
-          <Badge className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full bg-indigo-500 p-0 text-[10px] text-white hover:bg-indigo-500">
+          <Badge className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full bg-indigo-500 p-0 text-xs text-white hover:bg-indigo-500">
             {words.length > 9 ? "9+" : words.length}
           </Badge>
         </Button>
@@ -65,7 +65,7 @@ export function WordsQuickPanel({
       >
         <div className="border-b border-black/8 px-3 py-2.5 dark:border-white/8">
           <p className="text-xs font-semibold text-foreground">Session Words</p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {words.length} word{words.length !== 1 ? "s" : ""} saved
           </p>
         </div>
@@ -95,7 +95,7 @@ export function WordsQuickPanel({
         </div>
         {words.length > 5 && (
           <div className="border-t border-black/8 px-3 py-2 dark:border-white/8">
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               +{words.length - 5} more in the Words tab
             </p>
           </div>

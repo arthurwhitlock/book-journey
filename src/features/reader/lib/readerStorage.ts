@@ -1,0 +1,168 @@
+"use client";
+
+/**
+ * Books opened in the reader never leave the reader's device.
+ * The last opened file is kept in IndexedDB so a refresh doesn't lose it,
+ * and the reading position per file is kept in localStorage.
+ */
+
+export type BookFormat = "pdf" | "epub";
+
+export type StoredBook = {
+  key: string;
+  name: string;
+  format: BookFormat;
+  size: number;
+  data: ArrayBuffer;
+};
+
+export const MAX_BOOK_BYTES = 100 * 1024 * 1024;
+
+const DB_NAME = "bookjourney-reader";
+const STORE = "books";
+const LAST_KEY = "last";
+const POSITION_PREFIX = "bj-reader-pos:";
+const PREFS_KEY = "bj-reader-prefs";
+
+export function bookKeyFor(file: { name: string; size: number; lastModified: number }) {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+/** Detect the format from the first bytes, not only the file name. */
+export function detectFormat(bytes: ArrayBuffer, fileName: string): BookFormat | null {
+  const head = new Uint8Array(bytes.slice(0, 5));
+  // "%PDF-"
+  if (head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) {
+    return "pdf";
+  }
+  // EPUB is a ZIP container ("PK"); the EPUB parser reports anything else.
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    return "epub";
+  }
+  if (fileName.toLowerCase().endsWith(".pdf")) return "pdf";
+  return null;
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function saveLastBook(book: StoredBook): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).put(book, LAST_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Storage is a convenience only; reading still works without it.
+  }
+}
+
+export async function loadLastBook(): Promise<StoredBook | null> {
+  try {
+    const db = await openDb();
+    const result = await new Promise<StoredBook | null>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const request = tx.objectStore(STORE).get(LAST_KEY);
+      request.onsuccess = () => resolve((request.result as StoredBook | undefined) ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearLastBook(): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).delete(LAST_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPosition(key: string): string | null {
+  try {
+    return localStorage.getItem(POSITION_PREFIX + key);
+  } catch {
+    return null;
+  }
+}
+
+export function savePosition(key: string, value: string) {
+  try {
+    localStorage.setItem(POSITION_PREFIX + key, value);
+  } catch {
+    // ignore quota / privacy mode errors
+  }
+}
+
+export type ReaderTheme = "paper" | "night" | "contrast";
+
+export type ReaderPrefs = {
+  theme: ReaderTheme;
+  /** 1 = fit. PDF zoom factor, EPUB font scale. */
+  scale: number;
+};
+
+export const DEFAULT_PREFS: ReaderPrefs = { theme: "paper", scale: 1 };
+
+export function loadPrefs(): ReaderPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<ReaderPrefs>;
+    const theme: ReaderTheme =
+      parsed.theme === "night" || parsed.theme === "contrast" || parsed.theme === "paper"
+        ? parsed.theme
+        : DEFAULT_PREFS.theme;
+    const scale =
+      typeof parsed.scale === "number" && parsed.scale >= 0.5 && parsed.scale <= 3
+        ? parsed.scale
+        : DEFAULT_PREFS.scale;
+    return { theme, scale };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+export function savePrefs(prefs: ReaderPrefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore
+  }
+}
+
+/** Colors used for both the reader frame and the rendered page. */
+export const READER_THEME_COLORS: Record<
+  ReaderTheme,
+  { label: string; background: string; foreground: string; frame: string; link: string }
+> = {
+  paper: { label: "Paper", background: "#fbf8f1", foreground: "#1d1b16", frame: "#e9e4d8", link: "#1d4ed8" },
+  night: { label: "Night", background: "#15171c", foreground: "#ece9e2", frame: "#0b0c0f", link: "#93b4ff" },
+  contrast: { label: "High contrast", background: "#000000", foreground: "#ffffff", frame: "#000000", link: "#ffff00" },
+};

@@ -85,7 +85,7 @@ export default function AuthPageClient() {
       <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-sm flex-col items-center justify-center px-4 py-10">
         <Link
           href="/"
-          className="mb-8 text-sm text-slate-500 underline-offset-4 hover:text-slate-800 hover:underline dark:text-white/40 dark:hover:text-white/70"
+          className="mb-8 text-sm text-slate-600 underline-offset-4 hover:text-slate-800 hover:underline dark:text-white/70 dark:hover:text-white/70"
         >
           &larr; Back to home
         </Link>
@@ -108,7 +108,7 @@ export default function AuthPageClient() {
           >
             {activeMethod === "guest" ? "Generating guest..." : "Continue as Guest"}
           </Button>
-          <p className="text-center text-[11px] text-muted-foreground/60">
+          <p className="text-center text-xs text-muted-foreground">
             We generate a random name and avatar for you automatically.
           </p>
 
@@ -131,7 +131,7 @@ export default function AuthPageClient() {
               <DiscordIcon className="size-4" />
               Continue with Discord
             </Button>
-            <p className="text-center text-[11px] text-muted-foreground/60">
+            <p className="text-center text-xs text-muted-foreground">
               Optional: keep a persistent identity across sessions.
             </p>
           </div>
@@ -139,7 +139,7 @@ export default function AuthPageClient() {
           {errorMessage && (
             <p className="text-center text-xs text-red-500">{errorMessage}</p>
           )}
-          <p className="text-center text-[11px] text-muted-foreground/60">
+          <p className="text-center text-xs text-muted-foreground">
             <Link
               href="/privacy"
               className="underline underline-offset-4 hover:text-foreground"

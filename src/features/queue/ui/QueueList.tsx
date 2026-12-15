@@ -71,7 +71,7 @@ function formatJoinedAgo(joinedAt: number) {
 function QueueStatusBadge({ status }: { status: QueueItem["status"] }) {
   if (status === "reading") {
     return (
-      <Badge className="rounded-full bg-emerald-600/90 px-2.5 text-[11px] text-white hover:bg-emerald-600/90">
+      <Badge className="rounded-full bg-emerald-600/90 px-2.5 text-xs text-white hover:bg-emerald-600/90">
         Reading
       </Badge>
     );
@@ -79,14 +79,14 @@ function QueueStatusBadge({ status }: { status: QueueItem["status"] }) {
 
   if (status === "waiting") {
     return (
-      <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+      <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
         Waiting
       </Badge>
     );
   }
 
   return (
-    <Badge className="rounded-full bg-slate-500/90 px-2.5 text-[11px] text-white hover:bg-slate-500/90">
+    <Badge className="rounded-full bg-slate-500/90 px-2.5 text-xs text-white hover:bg-slate-500/90">
       Done
     </Badge>
   );
@@ -141,7 +141,7 @@ function SortableQueueItem({
               <GripVertical className="size-4" />
             </button>
           )}
-          <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-[11px] font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
+          <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-xs font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
             {item.position}
           </div>
           <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
@@ -170,7 +170,7 @@ function SortableQueueItem({
               )}
             </div>
             {item.isSkipped ? (
-              <p className="mt-0.5 line-clamp-2 text-[11px] text-amber-700 dark:text-amber-400">
+              <p className="mt-0.5 line-clamp-2 text-xs text-amber-700 dark:text-amber-400">
                 {item.skipReason ? `Skip reason: ${item.skipReason}` : "Skip tagged"}
               </p>
             ) : null}
@@ -182,10 +182,10 @@ function SortableQueueItem({
             <CircleDot className="size-4 shrink-0 text-emerald-600" />
           ) : null}
           {item.status === "done" ? (
-            <CircleCheckBig className="size-4 shrink-0 text-slate-500" />
+            <CircleCheckBig className="size-4 shrink-0 text-slate-600" />
           ) : null}
           {item.isSkipped ? (
-            <Badge className="rounded-full bg-amber-500/90 px-2.5 text-[11px] text-white hover:bg-amber-500/90">
+            <Badge className="rounded-full bg-amber-500/90 px-2.5 text-xs text-white hover:bg-amber-500/90">
               <Tag className="mr-1 size-3" />
               Skip
             </Badge>
@@ -196,7 +196,7 @@ function SortableQueueItem({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-6 shrink-0 rounded-full text-muted-foreground/50 hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+              className="size-6 shrink-0 rounded-full text-muted-foreground hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
               onClick={() => onRemove(item.userId)}
             >
               <X className="size-3.5" />
@@ -353,7 +353,7 @@ export const QueueList = memo(function QueueList({
               Queue
             </CardTitle>
             <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+              <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
                 0 active
               </Badge>
               {canAddParticipant ? (
@@ -462,7 +462,7 @@ export const QueueList = memo(function QueueList({
             Queue
           </CardTitle>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+            <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
               {displayQueue.length} active
             </Badge>
             {canAddParticipant ? (

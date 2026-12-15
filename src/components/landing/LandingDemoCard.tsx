@@ -49,7 +49,7 @@ export function LandingDemoCard() {
           <div className="flex items-center gap-2">
             <Badge
               variant="secondary"
-              className="border-white/20 bg-white/30 text-[10px] tracking-wide uppercase dark:border-white/10 dark:bg-white/10"
+              className="border-white/20 bg-white/30 text-xs tracking-wide uppercase dark:border-white/10 dark:bg-white/10"
             >
               App
             </Badge>
@@ -57,7 +57,7 @@ export function LandingDemoCard() {
               Book Club Session
             </CardTitle>
           </div>
-          <p className="shrink-0 text-[11px] text-muted-foreground">
+          <p className="shrink-0 text-xs text-muted-foreground">
             Today at 6:28 PM
           </p>
         </div>
@@ -65,7 +65,7 @@ export function LandingDemoCard() {
 
       <CardContent className="space-y-4">
         <div className="rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-          <p className="text-[11px] uppercase tracking-wide text-muted-foreground">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">
             Currently reading
           </p>
           <Tooltip>
@@ -79,14 +79,14 @@ export function LandingDemoCard() {
         </div>
 
         <div className="space-y-2 rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <UserRound className="size-3.5" />
             <span className="uppercase tracking-wide">Author</span>
           </div>
           <p className="pl-5 text-sm text-foreground">James Clear</p>
 
           <div className="pt-1">
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <ScrollText className="size-3.5" />
               <span className="uppercase tracking-wide">Synopsis</span>
             </div>
@@ -113,7 +113,7 @@ export function LandingDemoCard() {
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
               <BookOpenText className="size-3.5" />
               <span>Hosted by</span>
             </div>
@@ -122,7 +122,7 @@ export function LandingDemoCard() {
             </p>
           </div>
           <div className="rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
               <Clock3 className="size-3.5" />
               <span>Status</span>
             </div>
@@ -137,7 +137,7 @@ export function LandingDemoCard() {
             </div>
           </div>
           <div className="rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
               <UserRound className="size-3.5" />
               <span>Current Reader</span>
             </div>
@@ -146,7 +146,7 @@ export function LandingDemoCard() {
             </p>
           </div>
           <div className="rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-            <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground">
               <Users className="size-3.5" />
               <span>Readers</span>
             </div>
@@ -157,7 +157,7 @@ export function LandingDemoCard() {
         <Separator className="bg-white/30 dark:bg-white/10" />
 
         <div className="rounded-lg border border-white/25 bg-white/30 p-3 dark:border-white/10 dark:bg-white/5">
-          <div className="mb-2 flex items-center gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+          <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-wide text-muted-foreground">
             <ListOrdered className="size-3.5" />
             <span>Next in Line</span>
           </div>
@@ -167,14 +167,14 @@ export function LandingDemoCard() {
                 key={item.handle}
                 className="flex items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-white/35 dark:hover:bg-white/10"
               >
-                <span className="inline-flex size-5 items-center justify-center rounded-full border border-white/35 bg-white/35 font-mono text-[11px] tabular-nums text-muted-foreground dark:border-white/10 dark:bg-white/5">
+                <span className="inline-flex size-5 items-center justify-center rounded-full border border-white/35 bg-white/35 font-mono text-xs tabular-nums text-muted-foreground dark:border-white/10 dark:bg-white/5">
                   {index + 1}
                 </span>
                 <span className="font-semibold tracking-tight text-[#5865F2] transition-all hover:underline hover:decoration-[#5865F2]/70 hover:[text-shadow:0_0_8px_rgba(88,101,242,0.28)] dark:text-[#8ea1ff] dark:hover:decoration-[#8ea1ff]/70 dark:hover:[text-shadow:0_0_10px_rgba(142,161,255,0.35)]">
                   {item.handle}
                 </span>
                 {item.isYou ? (
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     (you)
                   </span>
                 ) : null}

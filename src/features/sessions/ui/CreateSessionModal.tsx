@@ -239,7 +239,7 @@ export function CreateSessionModal() {
         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
           <div
             aria-hidden="true"
-            className="absolute will-change-transform"
+            className="absolute"
             style={{
               inset: "-150%",
               width: "400%",
@@ -248,7 +248,6 @@ export function CreateSessionModal() {
               backgroundImage: NOISE_SVG,
               backgroundRepeat: "repeat",
               backgroundSize: "200px 200px",
-              animation: "grain 8s steps(10) infinite",
             }}
           />
         </div>
@@ -266,7 +265,7 @@ export function CreateSessionModal() {
           <div className="flex flex-col gap-3 overflow-y-auto max-h-[min(calc(100dvh-16rem),34rem)] pr-0.5">
             {/* Quick import */}
             <div className="space-y-2 rounded-xl border border-black/8 bg-black/3 p-3 dark:border-white/10 dark:bg-white/4">
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-white/30">
+              <p className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
                 Import from link
               </p>
               <div className="flex gap-2">
@@ -303,10 +302,10 @@ export function CreateSessionModal() {
                 </Button>
               </div>
               {importError && (
-                <p className="text-[11px] text-red-500">{importError}</p>
+                <p className="text-xs text-red-500">{importError}</p>
               )}
               {importSuccess && (
-                <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                <p className="text-xs text-emerald-600 dark:text-emerald-400">
                   {importSuccess}
                 </p>
               )}
@@ -318,7 +317,7 @@ export function CreateSessionModal() {
                 <span className="w-full border-t border-black/8 dark:border-white/8" />
               </div>
               <div className="relative flex justify-center">
-                <span className="bg-white/95 px-2.5 text-[10px] uppercase tracking-widest text-slate-400 dark:bg-[#0d1222] dark:text-white/30">
+                <span className="bg-white/95 px-2.5 text-xs uppercase tracking-widest text-slate-600 dark:bg-[#0d1222] dark:text-white/70">
                   or enter manually
                 </span>
               </div>
@@ -366,7 +365,7 @@ export function CreateSessionModal() {
                   <SelectItem value="private">Private (host approval)</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {sessionAccessType === "public"
                   ? "Anyone with the link can enter and preview."
                   : sessionAccessType === "passcode"
@@ -411,7 +410,7 @@ export function CreateSessionModal() {
                     Copy passcode
                   </Button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   This code is generated automatically and required before joining the session.
                   {passcodeCopyState === "copied" ? " Copied." : ""}
                   {passcodeCopyState === "error" ? " Copy failed." : ""}

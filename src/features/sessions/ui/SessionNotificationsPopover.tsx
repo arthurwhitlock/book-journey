@@ -219,7 +219,7 @@ export function SessionNotificationsPopover({
             <Bell className="size-4" />
           )}
           {badgeCount > 0 ? (
-            <Badge className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full bg-indigo-500 p-0 text-[10px] text-white hover:bg-indigo-500">
+            <Badge className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full bg-indigo-500 p-0 text-xs text-white hover:bg-indigo-500">
               {badgeCount > 9 ? "9+" : badgeCount}
             </Badge>
           ) : null}
@@ -242,7 +242,7 @@ export function SessionNotificationsPopover({
                 );
               }}
               disabled={accessNotifications.length === 0}
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-xs"
             >
               <CheckCheck className="mr-1 size-3" />
               Read all
@@ -255,7 +255,7 @@ export function SessionNotificationsPopover({
                 setAccessNotifications([]);
               }}
               disabled={accessNotifications.length === 0}
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-xs"
             >
               Clear
             </Button>
@@ -268,7 +268,7 @@ export function SessionNotificationsPopover({
               <p className="text-xs font-medium text-foreground">Turn alerts</p>
               <Badge
                 variant="secondary"
-                className={`rounded-full px-2 text-[10px] ${
+                className={`rounded-full px-2 text-xs ${
                   isPushSubscribed
                     ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                     : ""
@@ -329,7 +329,7 @@ export function SessionNotificationsPopover({
                       <div className="inline-flex items-center gap-2">
                         <Avatar className="size-6">
                           <AvatarImage src={request.requesterImage ?? undefined} />
-                          <AvatarFallback className="text-[10px]">
+                          <AvatarFallback className="text-xs">
                             {getInitials(request.requesterName)}
                           </AvatarFallback>
                         </Avatar>
@@ -348,7 +348,7 @@ export function SessionNotificationsPopover({
                             );
                           }}
                           disabled={isResponding}
-                          className="h-7 px-2.5 text-[11px]"
+                          className="h-7 px-2.5 text-xs"
                         >
                           Approve
                         </Button>
@@ -363,7 +363,7 @@ export function SessionNotificationsPopover({
                             );
                           }}
                           disabled={isResponding}
-                          className="h-7 px-2.5 text-[11px]"
+                          className="h-7 px-2.5 text-xs"
                         >
                           Reject
                         </Button>
@@ -390,17 +390,17 @@ export function SessionNotificationsPopover({
                   className="rounded-md border border-white/25 bg-white/60 px-2 py-1.5 dark:border-white/10 dark:bg-white/[0.05]"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-[11px] font-medium text-foreground">
+                    <p className="truncate text-xs font-medium text-foreground">
                       {item.title}
                     </p>
                     {!item.isRead ? (
                       <span className="size-1.5 shrink-0 rounded-full bg-indigo-500" />
                     ) : null}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {item.description}
                   </p>
-                  <p className="text-[10px] text-muted-foreground/70">
+                  <p className="text-xs text-muted-foreground">
                     {formatNotificationTime(item.createdAt)}
                   </p>
                 </div>

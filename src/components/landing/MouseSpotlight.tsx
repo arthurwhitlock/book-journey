@@ -2,12 +2,16 @@
 
 import { useEffect, useRef } from "react";
 
+import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
+
 export function MouseSpotlight() {
   const ref = useRef<HTMLDivElement>(null);
+  const { effects } = useBackgroundTheme();
+  const isLively = effects === "lively";
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !isLively) return;
 
     let raf: number;
 
@@ -23,7 +27,9 @@ export function MouseSpotlight() {
       window.removeEventListener("mousemove", onMove);
       cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [isLively]);
+
+  if (!isLively) return null;
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[1] overflow-hidden">

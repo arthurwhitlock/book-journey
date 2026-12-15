@@ -44,7 +44,7 @@ export function LandingFeedback() {
       style={{ animationDelay: "300ms" }}
     >
       {/* Section header */}
-      <div className="mb-5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-slate-500 dark:text-white/40">
+      <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
         <MessageSquare className="size-3.5" />
         Feedback
       </div>
@@ -56,13 +56,13 @@ export function LandingFeedback() {
             <p className="text-sm font-medium text-slate-700 dark:text-white/80">
               Thanks for the feedback!
             </p>
-            <p className="text-xs text-slate-400 dark:text-white/35">
+            <p className="text-xs text-slate-600 dark:text-white/70">
               Every message helps make BookJourney better.
             </p>
             <button
               type="button"
               onClick={() => setSubmitted(false)}
-              className="mt-2 text-xs text-slate-400 underline-offset-2 hover:text-slate-600 hover:underline dark:text-white/30 dark:hover:text-white/60"
+              className="mt-2 text-xs text-slate-600 underline-offset-2 hover:text-slate-600 hover:underline dark:text-white/70 dark:hover:text-white/60"
             >
               Send another
             </button>
@@ -73,7 +73,7 @@ export function LandingFeedback() {
               <p className="mb-1 text-sm font-medium text-slate-700 dark:text-white/75">
                 What&apos;s on your mind?
               </p>
-              <p className="text-xs text-slate-400 dark:text-white/35">
+              <p className="text-xs text-slate-600 dark:text-white/70">
                 A bug, a feature idea, or just something you&apos;d like to see — all welcome.
               </p>
             </div>

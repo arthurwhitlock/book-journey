@@ -64,7 +64,7 @@ export const QueueStatusBar = memo(function QueueStatusBar({
         <CardContent className="space-y-3 px-4 py-3.5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-xs font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
                 <Mic2 className="size-3 text-indigo-500" />
                 Queue ready
               </div>
@@ -75,7 +75,7 @@ export const QueueStatusBar = memo(function QueueStatusBar({
                   : "No one is waiting yet. Join the queue to start the room flow."}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="rounded-full border border-black/8 bg-white/75 px-2.5 py-1 dark:border-white/12 dark:bg-white/10">
                 {totalInQueue} active
               </span>
@@ -133,14 +133,14 @@ export const QueueStatusBar = memo(function QueueStatusBar({
 
       <CardContent className="relative px-4 py-3.5">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-xs font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
             <Mic2 className="size-3 text-indigo-500" />
             Now reading
             {isViewerReading ? (
               <span className="ml-1 font-semibold text-indigo-500">. You</span>
             ) : null}
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground/70">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>{totalInQueue} in queue</span>
             {isPasscodeProtected ? <Lock className="size-3" /> : null}
           </div>
@@ -192,12 +192,12 @@ export const QueueStatusBar = memo(function QueueStatusBar({
 
         {nextReader ? (
           <div className="mt-3 flex items-center gap-2 border-t border-black/6 pt-2.5 dark:border-white/8">
-            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground/55">
+            <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground/55">
               Next up
             </span>
             <Avatar size="sm" className="ring-1 ring-black/10 dark:ring-white/15">
               <AvatarImage src={nextReader.image ?? undefined} alt={nextReader.name} />
-              <AvatarFallback className="text-[10px]">
+              <AvatarFallback className="text-xs">
                 {getInitials(nextReader.name)}
               </AvatarFallback>
             </Avatar>

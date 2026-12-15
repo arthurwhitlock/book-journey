@@ -17,10 +17,18 @@ import { useTheme } from "next-themes";
 import { BACKGROUND_THEMES, DEFAULT_THEME_ID, type BackgroundTheme } from "./themes";
 import { ParticleCanvas } from "./ParticleCanvas";
 
+/**
+ * "calm": still background, no particles or mouse effects. Light on the GPU and
+ * clean on Discord screen share. "lively": slow drifting background and particles.
+ */
+export type BackgroundEffects = "calm" | "lively";
+
 type BackgroundContextValue = {
   theme: BackgroundTheme;
   setThemeId: (id: string) => void;
   themes: BackgroundTheme[];
+  effects: BackgroundEffects;
+  setEffects: (effects: BackgroundEffects) => void;
 };
 
 type MoonVisual = {
@@ -49,6 +57,7 @@ type CelestialPosition = {
 const BackgroundContext = createContext<BackgroundContextValue | null>(null);
 
 const STORAGE_KEY = "bj-bg-theme";
+const EFFECTS_STORAGE_KEY = "bj-effects";
 const MOON_MIN_X = 0.06;
 const MOON_MAX_X = 0.94;
 const MOON_MIN_Y = 0.08;
@@ -213,6 +222,7 @@ export function useBackgroundTheme() {
 
 export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [themeId, setThemeIdState] = useState(DEFAULT_THEME_ID);
+  const [effects, setEffectsState] = useState<BackgroundEffects>("calm");
   const [isMounted, setIsMounted] = useState(false);
   const backgroundRootRef = useRef<HTMLDivElement>(null);
   const spotlightRef = useRef<HTMLDivElement>(null);
@@ -250,10 +260,27 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       if (stored && BACKGROUND_THEMES.find((t) => t.id === stored)) {
         setThemeIdState(stored);
       }
+      const storedEffects = localStorage.getItem(EFFECTS_STORAGE_KEY);
+      if (storedEffects === "lively" || storedEffects === "calm") {
+        setEffectsState(storedEffects);
+      }
     });
     return () => {
       window.cancelAnimationFrame(rafId);
     };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.effects = effects;
+  }, [effects]);
+
+  const setEffects = useCallback((next: BackgroundEffects) => {
+    setEffectsState(next);
+    try {
+      localStorage.setItem(EFFECTS_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
   }, []);
 
   useEffect(() => {
@@ -270,7 +297,8 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const el = spotlightRef.current;
     const bg = backgroundRootRef.current;
-    if (!el || !bg) return;
+    // Mouse-follow effects repaint the page on every move; only in lively mode.
+    if (!el || !bg || effects !== "lively") return;
 
     document.documentElement.style.setProperty("--bj-parallax-x", "0px");
     document.documentElement.style.setProperty("--bj-parallax-y", "0px");
@@ -298,7 +326,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       bg.style.setProperty("--bj-mouse-x", "50%");
       bg.style.setProperty("--bj-mouse-y", "50%");
     };
-  }, []);
+  }, [effects]);
 
   useEffect(() => {
     moonPositionRef.current = moonPosition;
@@ -819,18 +847,22 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <BackgroundContext.Provider value={{ theme, setThemeId, themes: BACKGROUND_THEMES }}>
+    <BackgroundContext.Provider
+      value={{ theme, setThemeId, themes: BACKGROUND_THEMES, effects, setEffects }}
+    >
       {/* Fixed animated background — behind all content */}
       <div
         ref={backgroundRootRef}
         aria-hidden="true"
-        className="fixed inset-0 -z-10 overflow-hidden transition-[background,filter] duration-900 ease-out"
+        className="bj-bg-layer fixed inset-0 -z-10 overflow-hidden transition-[background] duration-900 ease-out"
         style={backgroundStyle}
       >
-        {/* Particle canvas — dancing nodes */}
-        <div className="hidden md:block">
-          <ParticleCanvas color={theme.orb1} isDark={isDark} />
-        </div>
+        {/* Particle canvas — dancing nodes (lively mode only) */}
+        {effects === "lively" ? (
+          <div className="hidden md:block">
+            <ParticleCanvas color={theme.orb1} isDark={isDark} />
+          </div>
+        ) : null}
 
         {/* Mobile simplification layer */}
         <div
@@ -1046,15 +1078,14 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
           className="absolute -left-32 -top-32 size-[460px] transition-opacity duration-700 md:-left-48 md:-top-48 md:size-[750px]"
           style={{
             opacity: orb1Opacity,
-            animation: "orb-breathe-1 7s ease-in-out infinite",
             transform:
               "translate3d(calc(var(--bj-parallax-x, 0px) * -0.18), calc(var(--bj-parallax-y, 0px) * -0.14), 0)",
           }}
         >
           <div
-            className="size-full rounded-full blur-[130px]"
+            className="size-full rounded-full"
             style={{
-              background: `radial-gradient(circle, ${theme.orb1}cc 0%, ${theme.orb1}44 55%, transparent 80%)`,
+              background: `radial-gradient(circle, ${theme.orb1}66 0%, ${theme.orb1}26 38%, transparent 68%)`,
               animation: "orb-drift-1 24s ease-in-out infinite",
             }}
           />
@@ -1065,15 +1096,14 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
           className="absolute -right-48 top-8 hidden size-[650px] transition-opacity duration-700 md:block"
           style={{
             opacity: orb2Opacity,
-            animation: "orb-breathe-2 9s ease-in-out infinite",
             transform:
               "translate3d(calc(var(--bj-parallax-x, 0px) * 0.2), calc(var(--bj-parallax-y, 0px) * -0.12), 0)",
           }}
         >
           <div
-            className="size-full rounded-full blur-[150px]"
+            className="size-full rounded-full"
             style={{
-              background: `radial-gradient(circle, ${theme.orb2}cc 0%, ${theme.orb2}44 55%, transparent 80%)`,
+              background: `radial-gradient(circle, ${theme.orb2}66 0%, ${theme.orb2}26 38%, transparent 68%)`,
               animation: "orb-drift-2 30s ease-in-out infinite",
             }}
           />
@@ -1084,15 +1114,14 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
           className="absolute bottom-0 left-1/2 hidden size-[700px] -translate-x-1/2 transition-opacity duration-700 md:block"
           style={{
             opacity: orb3Opacity,
-            animation: "orb-breathe-3 11s ease-in-out infinite",
             transform:
               "translate3d(calc(var(--bj-parallax-x, 0px) * -0.08), calc(var(--bj-parallax-y, 0px) * 0.18), 0)",
           }}
         >
           <div
-            className="size-full rounded-full blur-[160px]"
+            className="size-full rounded-full"
             style={{
-              background: `radial-gradient(circle, ${theme.orb3}cc 0%, ${theme.orb3}44 55%, transparent 80%)`,
+              background: `radial-gradient(circle, ${theme.orb3}66 0%, ${theme.orb3}26 38%, transparent 68%)`,
               animation: "orb-drift-3 38s ease-in-out infinite",
             }}
           />
@@ -1103,15 +1132,14 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
           className="absolute left-1/4 top-1/3 hidden size-[450px] transition-opacity duration-700 md:block"
           style={{
             opacity: orb4Opacity,
-            animation: "orb-breathe-4 13s ease-in-out infinite",
             transform:
               "translate3d(calc(var(--bj-parallax-x, 0px) * 0.14), calc(var(--bj-parallax-y, 0px) * 0.14), 0)",
           }}
         >
           <div
-            className="size-full rounded-full blur-[170px]"
+            className="size-full rounded-full"
             style={{
-              background: `radial-gradient(circle, ${theme.orb1}66 0%, ${theme.orb2}33 60%, transparent 80%)`,
+              background: `radial-gradient(circle, ${theme.orb1}40 0%, ${theme.orb2}1f 45%, transparent 70%)`,
               animation: "orb-drift-4 42s ease-in-out infinite",
             }}
           />
@@ -1126,7 +1154,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         {/* Dot grid */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 hidden md:block"
+          className="bj-follow-mouse pointer-events-none absolute inset-0 hidden md:block"
           style={{
             backgroundImage: `radial-gradient(circle, ${isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.022)"} 1px, transparent 1px)`,
             backgroundSize: "28px 28px",
@@ -1141,7 +1169,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         {/* Animated grain texture */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute hidden will-change-transform md:block"
+          className="bj-follow-mouse pointer-events-none absolute hidden will-change-transform md:block"
           style={{
             inset: "-150%",
             width: "400%",
@@ -1161,7 +1189,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         {/* Mouse spotlight */}
         <div
           ref={spotlightRef}
-          className="pointer-events-none absolute top-0 left-0 hidden size-[800px] rounded-full will-change-transform md:block"
+          className="bj-follow-mouse pointer-events-none absolute top-0 left-0 hidden size-[800px] rounded-full will-change-transform md:block"
           style={{
             background: `radial-gradient(circle, ${theme.orb1}${isDark ? "1c" : "14"} 0%, ${theme.orb1}08 50%, transparent 70%)`,
           }}
@@ -1169,7 +1197,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       </div>
 
       {isDark ? (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0">
+        <div aria-hidden="true" className="bj-bg-layer pointer-events-none fixed inset-0 z-0">
           <div
             data-celestial-handle="moon"
             className="pointer-events-auto absolute select-none"
@@ -1230,7 +1258,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
           </div>
         </div>
       ) : (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0">
+        <div aria-hidden="true" className="bj-bg-layer pointer-events-none fixed inset-0 z-0">
           <div
             data-celestial-handle="sun"
             className="pointer-events-auto absolute select-none"
@@ -1258,7 +1286,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
                   "radial-gradient(circle at 34% 32%, rgba(255,255,245,0.98), rgba(255,235,170,0.95) 46%, rgba(255,202,104,0.92) 72%, rgba(255,164,80,0.9) 100%)",
                 boxShadow:
                   "0 0 48px rgba(255,196,110,0.55), 0 0 120px rgba(255,162,87,0.32)",
-                animation: isSunDragging ? "none" : "sun-float 10s ease-in-out infinite, sun-glow 6s ease-in-out infinite",
+                animation: isSunDragging ? "none" : "sun-float 10s ease-in-out infinite",
               }}
             >
               <span

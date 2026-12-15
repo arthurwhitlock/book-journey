@@ -53,7 +53,7 @@ function CoverPreview({
         <p className="mt-1 line-clamp-1 text-sm text-white/80">
           {authorName ? `by ${authorName}` : "Open to see room details"}
         </p>
-        <p className="mt-3 text-[11px] font-medium uppercase tracking-[0.22em] text-white/62">
+        <p className="mt-3 text-xs font-medium uppercase tracking-[0.22em] text-white/62">
           Enter from cover
         </p>
       </div>
@@ -143,15 +143,15 @@ export function JoinedSessionsList() {
           <CardContent className="relative z-10 space-y-3 p-0">
             <div className="flex items-start justify-between gap-2">
               {session.status === "active" ? (
-                <Badge className="rounded-full border border-black/10 bg-white/48 px-2.5 text-[11px] text-foreground hover:bg-white/48 dark:border-white/12 dark:bg-white/10 dark:text-white">
+                <Badge className="rounded-full border border-black/10 bg-white/48 px-2.5 text-xs text-foreground hover:bg-white/48 dark:border-white/12 dark:bg-white/10 dark:text-white">
                   Active
                 </Badge>
               ) : (
-                <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+                <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
                   Ended
                 </Badge>
               )}
-              <span className="text-[11px] uppercase tracking-[0.18em] text-muted-foreground/72">
+              <span className="text-xs uppercase tracking-[0.18em] text-muted-foreground/72">
                 Joined {formatDateLabel(session.joinedAt)}
               </span>
             </div>

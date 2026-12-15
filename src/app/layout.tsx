@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConvexClientProvider } from "@/app/ConvexClientProvider";
+import { SkipToContent } from "@/components/SkipToContent";
 import {
   SITE_DESCRIPTION,
   SITE_URL,
@@ -65,10 +66,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-effects="calm" suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${spaceGrotesk.variable} antialiased`}
       >
+        <SkipToContent />
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
