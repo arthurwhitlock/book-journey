@@ -15,6 +15,12 @@ export default defineSchema({
     bio: v.optional(v.string()),
     image: v.optional(v.string()),
     isGuest: v.optional(v.boolean()),
+    /**
+     * Made when someone pressed "Join the queue" in Discord without a
+     * BookJourney account. Cleared the first time they sign in with that
+     * Discord account, which signs them in to this same profile.
+     */
+    discordGuest: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

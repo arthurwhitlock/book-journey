@@ -1,0 +1,232 @@
+import { v } from "convex/values";
+
+import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import { httpAction, internalMutation, type MutationCtx } from "./_generated/server";
+import { getProfileByAuthUserId } from "./lib/authProfile";
+import { appendToQueue } from "./voiceRoom";
+
+/**
+ * "Join the queue" from Discord, for people with no BookJourney account.
+ *
+ * The Aura bot's note in the voice channel's chat has a Join the queue button.
+ * When someone presses it, the bot checks they are in that voice channel and
+ * calls POST /bot/queue/join here with the shared bot secret
+ * (Authorization: Bearer AURA_BOT_SECRET).
+ *
+ * Someone with no account gets a BookJourney record under their Discord
+ * account straight away: an auth user, a Discord auth account with no secret,
+ * and a profile marked `discordGuest`. Their queue turns (and later XP, badges
+ * and saved words) attach to that profile. When they sign in with the same
+ * Discord account, Convex Auth finds the account by its Discord id and signs
+ * them in as that user, so everything is already theirs; the first sign-in
+ * clears `discordGuest`.
+ *
+ * Body: { sessionId, discordUserId, name, avatarUrl? }
+ * Answer: { status: "joined" | "already" | "host" | "ended" | "not_found", place?, reading? }
+ */
+
+const SNOWFLAKE = /^\d{17,20}$/;
+
+export type DiscordJoinResult =
+  | { status: "joined" | "already"; place: number; reading: boolean }
+  | { status: "host" | "ended" | "not_found" };
+
+/** Constant-time string compare, so the secret can't be guessed a character at a time. */
+export function sameSecret(given: string, expected: string): boolean {
+  const a = new TextEncoder().encode(given);
+  const b = new TextEncoder().encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+/** Checks the bot's request strictly; anything off is refused. */
+export function parseJoinRequest(
+  body: unknown,
+): { sessionId: string; discordUserId: string; name: string; avatarUrl?: string } | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.sessionId !== "string" || !/^[a-z0-9]{10,64}$/.test(b.sessionId)) return null;
+  if (typeof b.discordUserId !== "string" || !SNOWFLAKE.test(b.discordUserId)) return null;
+  const name =
+    typeof b.name === "string" && b.name.trim() ? [...b.name.trim()].slice(0, 100).join("") : "Discord member";
+  const avatarUrl =
+    typeof b.avatarUrl === "string" &&
+    b.avatarUrl.length <= 300 &&
+    b.avatarUrl.startsWith("https://cdn.discordapp.com/")
+      ? b.avatarUrl
+      : undefined;
+  return { sessionId: b.sessionId, discordUserId: b.discordUserId, name, avatarUrl };
+}
+
+/** The BookJourney profile behind a Discord account, made now if there is none. */
+async function profileForDiscord(
+  ctx: MutationCtx,
+  discordUserId: string,
+  name: string,
+  avatarUrl: string | undefined,
+): Promise<Doc<"profiles">> {
+  const now = Date.now();
+  const account = await ctx.db
+    .query("authAccounts")
+    .withIndex("providerAndAccountId", (q) =>
+      q.eq("provider", "discord").eq("providerAccountId", discordUserId),
+    )
+    .unique();
+
+  let authUserId: Id<"users">;
+  let neverSignedIn = false;
+  if (account) {
+    authUserId = account.userId;
+    const existing = await getProfileByAuthUserId(ctx, authUserId);
+    if (existing) {
+      // Keep a Discord guest's name and picture as Discord shows them now.
+      // People who signed in keep what they set in BookJourney.
+      await ctx.db.patch(existing._id, {
+        ...(existing.discordGuest ? { name, image: avatarUrl } : {}),
+        updatedAt: now,
+      });
+      return (await ctx.db.get(existing._id)) ?? existing;
+    }
+    neverSignedIn = (await ctx.db.query("authSessions").withIndex("userId", (q) => q.eq("userId", authUserId)).first()) === null;
+  } else {
+    authUserId = await ctx.db.insert("users", { name, ...(avatarUrl ? { image: avatarUrl } : {}) });
+    await ctx.db.insert("authAccounts", {
+      userId: authUserId,
+      provider: "discord",
+      providerAccountId: discordUserId,
+    });
+    neverSignedIn = true;
+  }
+
+  const profileId = await ctx.db.insert("profiles", {
+    authUserId,
+    // Replaced with the real token identifier on their first sign-in.
+    tokenIdentifier: `discord-guest|${discordUserId}`,
+    provider: "discord",
+    name,
+    image: avatarUrl,
+    ...(neverSignedIn ? { discordGuest: true } : {}),
+    createdAt: now,
+    updatedAt: now,
+  });
+  const profile = await ctx.db.get(profileId);
+  if (!profile) throw new Error("Failed to create Discord reader profile.");
+  return profile;
+}
+
+/** Their place among the people still to read, 1 for the one reading now. */
+async function placeInQueue(ctx: MutationCtx, sessionId: Id<"sessions">, profileId: Id<"profiles">) {
+  const queue = await ctx.db
+    .query("queueItems")
+    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
+    .order("asc")
+    .collect();
+  const open = queue.filter((item) => (item.status === "reading" || item.status === "waiting") && !item.awaySince);
+  const reading = open.filter((item) => item.status === "reading");
+  const ordered = [...reading, ...open.filter((item) => item.status !== "reading")];
+  const index = ordered.findIndex((item) => item.userId === profileId);
+  const mine = queue.find((item) => item.userId === profileId);
+  return { place: index >= 0 ? index + 1 : ordered.length, reading: mine?.status === "reading" };
+}
+
+export const joinFromDiscordInternal = internalMutation({
+  args: {
+    sessionId: v.string(),
+    discordUserId: v.string(),
+    name: v.string(),
+    avatarUrl: v.optional(v.string()),
+  },
+  returns: v.union(
+    v.object({
+      status: v.union(v.literal("joined"), v.literal("already")),
+      place: v.number(),
+      reading: v.boolean(),
+    }),
+    v.object({ status: v.union(v.literal("host"), v.literal("ended"), v.literal("not_found")) }),
+  ),
+  handler: async (ctx, args): Promise<DiscordJoinResult> => {
+    const sessionId = ctx.db.normalizeId("sessions", args.sessionId);
+    if (!sessionId) return { status: "not_found" };
+    const session = await ctx.db.get(sessionId);
+    if (!session) return { status: "not_found" };
+    if (session.status !== "active") return { status: "ended" };
+
+    const profile = await profileForDiscord(ctx, args.discordUserId, args.name, args.avatarUrl);
+    if (profile._id === session.createdBy) return { status: "host" };
+
+    const participant = await ctx.db
+      .query("participants")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+      .unique();
+    if (!participant) {
+      await ctx.db.insert("participants", {
+        sessionId,
+        userId: profile._id,
+        role: "reader",
+        joinedAt: Date.now(),
+      });
+    }
+
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+      .unique();
+    if (existing && existing.status !== "done") {
+      // Pressed again, or back after leaving the voice channel: they keep their place.
+      await ctx.db.patch(existing._id, { inVoiceAt: now, awaySince: undefined });
+    } else if (existing) {
+      // Already had their turn: go to the end of the queue for another.
+      const queue = await ctx.db
+        .query("queueItems")
+        .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
+        .order("asc")
+        .collect();
+      const someoneOpen = queue.some((item) => item.status === "reading" || item.status === "waiting");
+      await ctx.db.patch(existing._id, {
+        position: queue[queue.length - 1].position + 1,
+        status: someoneOpen ? "waiting" : "reading",
+        isSkipped: false,
+        skipReason: undefined,
+        inVoiceAt: now,
+        awaySince: undefined,
+      });
+    } else {
+      await appendToQueue(ctx, sessionId, profile._id);
+      const inserted = await ctx.db
+        .query("queueItems")
+        .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+        .unique();
+      if (inserted) await ctx.db.patch(inserted._id, { inVoiceAt: now });
+    }
+
+    // They are no longer someone in the channel who still has to sign in.
+    const guest = await ctx.db
+      .query("sessionVoiceGuests")
+      .withIndex("by_sessionId_discordUserId", (q) =>
+        q.eq("sessionId", sessionId).eq("discordUserId", args.discordUserId),
+      )
+      .first();
+    if (guest) await ctx.db.delete(guest._id);
+
+    const { place, reading } = await placeInQueue(ctx, sessionId, profile._id);
+    return { status: existing && existing.status !== "done" ? "already" : "joined", place, reading };
+  },
+});
+
+/** POST /bot/queue/join, called only by the Aura bot. */
+export const discordQueueJoin = httpAction(async (ctx, request) => {
+  const secret = process.env.AURA_BOT_SECRET?.trim();
+  const given = request.headers.get("authorization") ?? "";
+  if (!secret || !sameSecret(given, `Bearer ${secret}`)) {
+    return new Response("unauthorized", { status: 401 });
+  }
+  const input = parseJoinRequest(await request.json().catch(() => null));
+  if (!input) return Response.json({ error: "invalid" }, { status: 400 });
+  const result = await ctx.runMutation(internal.discordQueue.joinFromDiscordInternal, input);
+  return Response.json(result, { headers: { "cache-control": "no-store" } });
+});

@@ -150,7 +150,7 @@ export async function upsertViewerProfile(ctx: MutationCtx): Promise<Doc<"profil
 
   if (existing) {
     const updates: Partial<
-      Pick<Doc<"profiles">, "tokenIdentifier" | "provider" | "name" | "image" | "isGuest" | "updatedAt">
+      Pick<Doc<"profiles">, "tokenIdentifier" | "provider" | "name" | "image" | "isGuest" | "discordGuest" | "updatedAt">
     > = {};
 
     if (existing.tokenIdentifier !== identity.tokenIdentifier) {
@@ -171,6 +171,11 @@ export async function upsertViewerProfile(ctx: MutationCtx): Promise<Doc<"profil
 
     if ((existing.isGuest ?? undefined) !== isGuest) {
       updates.isGuest = isGuest;
+    }
+
+    // Joined from Discord before; this is their first sign-in.
+    if (existing.discordGuest) {
+      updates.discordGuest = undefined;
     }
 
     if (Object.keys(updates).length > 0) {
