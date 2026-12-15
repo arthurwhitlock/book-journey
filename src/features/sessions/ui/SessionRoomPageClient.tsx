@@ -18,6 +18,7 @@ import { ParticipantsList } from "@/features/participants/ui/ParticipantsList";
 import { buildPremidSessionState } from "@/features/presence/buildPremidSessionState";
 import type { PremidSessionState } from "@/features/presence/types";
 import { QueueList } from "@/features/queue/ui/QueueList";
+import { VoiceRoomPanel } from "@/features/queue/ui/VoiceRoomPanel";
 import { QueueStatusBar } from "@/features/queue/ui/QueueStatusBar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSessionToasts } from "@/hooks/useSessionToasts";
@@ -922,6 +923,9 @@ export function SessionRoomPageClient({
                             });
                           }}
                         />
+                        {details.isHost && !isSessionEnded ? (
+                          <VoiceRoomPanel sessionId={sessionIdAsConvex} />
+                        ) : null}
                         <SessionControlsCard
                           sessionId={sessionIdAsConvex}
                           isHost={details.isHost}

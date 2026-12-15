@@ -1,0 +1,88 @@
+"use client";
+
+import { useMutation, useQuery } from "convex/react";
+import { Headphones, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { getInitials } from "@/lib/formatters";
+
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
+
+const STATUS_TEXT: Record<string, string> = {
+  looking: "Looking at your Discord voice channel…",
+  not_in_voice: "You weren't in a Discord voice channel with the Aura bot. Join one, then add them.",
+  unavailable: "The Aura bot couldn't see voice channels just now. Try again in a minute.",
+};
+
+/**
+ * For hosts who signed in with Discord: the Aura bot adds the people in their
+ * voice channel to the queue when the session starts. This shows how that went,
+ * who still has to sign in, and lets the host ask again.
+ */
+export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
+  const voice = useQuery(api.voiceRoom.getVoiceRoomServer, { sessionId });
+  const refresh = useMutation(api.voiceRoom.refreshVoiceRoomServer);
+  const [isAsking, setIsAsking] = useState(false);
+
+  if (!voice?.hostHasDiscord) return null;
+
+  const status = voice.status;
+  const summary =
+    status?.status === "added"
+      ? `Added ${status.added} from your voice channel${status.notOnBookJourney ? `, ${status.notOnBookJourney} not on BookJourney yet` : ""}.`
+      : status
+        ? STATUS_TEXT[status.status]
+        : "Add the people in your Discord voice channel to the queue.";
+
+  return (
+    <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-sm">
+      <div className="flex items-start gap-3">
+        <Headphones className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="text-muted-foreground">{summary}</p>
+          {voice.guests.length > 0 ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                They join the queue once they sign in with Discord and open this session:
+              </p>
+              <ul className="flex flex-wrap gap-2">
+                {voice.guests.map((guest, index) => (
+                  <li key={`${guest.name}-${index}`} className="flex items-center gap-1.5 rounded-full bg-background/70 py-0.5 pl-0.5 pr-2.5">
+                    <Avatar className="size-5">
+                      {guest.avatarUrl ? <AvatarImage src={guest.avatarUrl} alt="" /> : null}
+                      <AvatarFallback className="text-[10px]">{getInitials(guest.name)}</AvatarFallback>
+                    </Avatar>
+                    <span className="text-xs">{guest.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={isAsking || status?.status === "looking"}
+          onClick={async () => {
+            setIsAsking(true);
+            try {
+              await refresh({ sessionId });
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Couldn't ask the Aura bot.");
+            } finally {
+              setIsAsking(false);
+            }
+          }}
+        >
+          <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+          Add from voice
+        </Button>
+      </div>
+    </div>
+  );
+}

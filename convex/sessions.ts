@@ -13,6 +13,8 @@ import {
 import { grantPasscodeAccess, hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { assertHost, assertHostOrModerator } from "./lib/permissions";
 import { deleteSharedBookFile } from "./lib/sharedBook";
+import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
+import { internal } from "./_generated/api";
 import {
   buildSessionInviteCodeFromSessionId,
   normalizeSessionInviteCode,
@@ -294,6 +296,12 @@ async function assertJoinAccessForViewer(
     return;
   }
 
+  // The host's voice channel brought this Discord account in.
+  const viewer = await ctx.db.get(viewerId);
+  if (viewer && (await isVoiceGuest(ctx, sessionId, viewer.authUserId))) {
+    return;
+  }
+
   const accessType = resolveSessionAccessType(session);
 
   if (accessType === "public") {
@@ -390,6 +398,10 @@ export const createSessionServer = mutation({
       joinedAt: Date.now(),
     });
 
+    // Hosts who signed in with Discord: the Aura bot adds the people in their
+    // voice channel to the queue (convex/voiceRoom.ts). Does nothing otherwise.
+    await ctx.scheduler.runAfter(0, internal.voiceRoom.fillFromVoiceRoom, { sessionId });
+
     return sessionId;
   },
 });
@@ -467,6 +479,8 @@ export const endSessionServer = mutation({
         ? { ...session.sharedBook, storageId: undefined }
         : undefined,
     });
+    // Voice guests only matter while the session runs.
+    await deleteVoiceGuests(ctx, args.sessionId);
 
     const queue = await getQueueItemsByPosition(ctx, args.sessionId);
 
@@ -558,8 +572,14 @@ export const getSessionByIdServer = query({
       accessType: sessionAccessType,
       isPasscodeProtected,
       hasPasscodeAccess,
+      // Someone the host's Discord voice channel brought in may join a private session.
       viewerJoinRequestStatus:
-        (viewerJoinRequest?.status as JoinRequestStatus | undefined) ?? null,
+        (viewerJoinRequest?.status as JoinRequestStatus | undefined) ??
+        (sessionAccessType === "private" &&
+        !viewerParticipant &&
+        (await isVoiceGuest(ctx, args.sessionId, viewerAuthUserId))
+          ? "approved"
+          : null),
     };
   },
 });
@@ -1032,6 +1052,7 @@ export const deleteSessionServer = mutation({
     }
 
     await deleteSharedBookFile(ctx, session);
+    await deleteVoiceGuests(ctx, args.sessionId);
     await ctx.db.delete(args.sessionId);
     return args.sessionId;
   },
@@ -1357,6 +1378,7 @@ export const cleanupExpiredSessions = internalMutation({
       }
 
       await deleteSharedBookFile(ctx, session);
+      await deleteVoiceGuests(ctx, session._id);
       await ctx.db.delete(session._id);
     }
 

@@ -20,6 +20,7 @@ import type * as lib_passage from "../lib/passage.js";
 import type * as lib_passcodeAccess from "../lib/passcodeAccess.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_sessionInvite from "../lib/sessionInvite.js";
+import type * as lib_voiceGuests from "../lib/voiceGuests.js";
 import type * as pushNotificationsAction from "../pushNotificationsAction.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
 import type * as queue from "../queue.js";
@@ -28,6 +29,7 @@ import type * as rooms from "../rooms.js";
 import type * as sessionWords from "../sessionWords.js";
 import type * as sessions from "../sessions.js";
 import type * as users from "../users.js";
+import type * as voiceRoom from "../voiceRoom.js";
 
 import type {
   ApiFromModules,
@@ -48,6 +50,7 @@ declare const fullApi: ApiFromModules<{
   "lib/passcodeAccess": typeof lib_passcodeAccess;
   "lib/permissions": typeof lib_permissions;
   "lib/sessionInvite": typeof lib_sessionInvite;
+  "lib/voiceGuests": typeof lib_voiceGuests;
   pushNotificationsAction: typeof pushNotificationsAction;
   pushSubscriptions: typeof pushSubscriptions;
   queue: typeof queue;
@@ -56,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   sessionWords: typeof sessionWords;
   sessions: typeof sessions;
   users: typeof users;
+  voiceRoom: typeof voiceRoom;
 }>;
 
 /**
