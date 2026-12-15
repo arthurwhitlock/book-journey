@@ -3,7 +3,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
-import { loadPosition, READER_THEME_COLORS, savePosition } from "../lib/readerStorage";
+import { highlightOutline, loadPosition, READER_THEME_COLORS, savePosition } from "../lib/readerStorage";
 import type { ReaderViewProps } from "./types";
 
 type PdfJs = typeof import("pdfjs-dist");
@@ -35,6 +35,8 @@ export function PdfView({
   controlRef,
   focus,
   blurOutside = false,
+  highlight = "yellow",
+  highlightStrength = "medium",
   jumpToken,
   onFocusNormalized,
 }: ReaderViewProps) {
@@ -289,10 +291,11 @@ export function PdfView({
         ref={canvasRef}
         className={
           "shrink-0 rounded-sm shadow-[0_2px_10px_rgba(0,0,0,0.25)] " +
-          (presenting ? "my-6" : "my-4") +
-          (inFocus ? " ring-4 ring-amber-400/70" : "")
+          (presenting ? "my-6" : "my-4")
         }
         style={{
+          // The page that holds the part gets a frame in the reader's own color.
+          outline: inFocus ? `4px solid ${highlightOutline(highlight, highlightStrength)}` : undefined,
           // One canvas, one filter: cheap. Pages outside the part are hazy.
           filter: dimPage ? "blur(6px)" : undefined,
           opacity: dimPage ? 0.45 : undefined,

@@ -44,6 +44,12 @@ import {
   clearLastBook,
   DEFAULT_PREFS,
   detectFormat,
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_STRENGTHS,
+  type HighlightColor,
+  type HighlightStrength,
+  highlightFill,
+  highlightOutline,
   loadLastBook,
   loadPrefs,
   MAX_BOOK_BYTES,
@@ -66,6 +72,8 @@ const EpubView = dynamic(() => import("./EpubView").then((m) => m.EpubView), {
 });
 
 const THEMES: ReaderTheme[] = ["paper", "night", "contrast"];
+const HIGHLIGHTS = Object.keys(HIGHLIGHT_COLORS) as HighlightColor[];
+const STRENGTHS = Object.keys(HIGHLIGHT_STRENGTHS) as HighlightStrength[];
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.4;
 
@@ -523,6 +531,64 @@ export function BookReader({
     </div>
   );
 
+  const highlightControls = (
+    <div className="space-y-2">
+      <div role="group" aria-label="Highlight color" className="flex items-center gap-1.5">
+        {HIGHLIGHTS.map((color) => {
+          const selected = prefs.highlight === color;
+          return (
+            <button
+              key={color}
+              type="button"
+              aria-label={HIGHLIGHT_COLORS[color].label}
+              aria-pressed={selected}
+              title={HIGHLIGHT_COLORS[color].label}
+              onClick={() => updatePrefs({ highlight: color })}
+              className={cn(
+                "grid size-8 place-items-center rounded-full border border-border outline-none transition-shadow",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+              )}
+              style={{ background: highlightOutline(color, "strong") }}
+            >
+              {selected ? <Check className="size-4 text-black" aria-hidden="true" /> : null}
+            </button>
+          );
+        })}
+      </div>
+      <div role="group" aria-label="Highlight strength" className="flex items-center gap-1">
+        {STRENGTHS.map((strength) => (
+          <Button
+            key={strength}
+            type="button"
+            size="sm"
+            variant={prefs.highlightStrength === strength ? "default" : "outline"}
+            aria-pressed={prefs.highlightStrength === strength}
+            onClick={() => updatePrefs({ highlightStrength: strength })}
+          >
+            {HIGHLIGHT_STRENGTHS[strength].label}
+          </Button>
+        ))}
+      </div>
+      {/* How the part will look on the page colors chosen above. */}
+      <p
+        className="rounded-md px-3 py-2 text-sm"
+        style={{ background: colors.background, color: colors.foreground }}
+        aria-hidden="true"
+      >
+        <span
+          className="rounded-[0.15em] px-0.5"
+          style={{
+            background: highlightFill(prefs.highlight, prefs.highlightStrength, prefs.theme),
+            boxShadow: `0 0 0 0.2em ${highlightFill(prefs.highlight, prefs.highlightStrength, prefs.theme)}`,
+          }}
+        >
+          This is the part being read.
+        </span>
+      </p>
+    </div>
+  );
+
   return (
     <section
       ref={rootRef}
@@ -621,6 +687,10 @@ export function BookReader({
                   </p>
                   {scaleButtons}
                 </div>
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
+                  {highlightControls}
+                </div>
               </PopoverContent>
             </Popover>
           </>
@@ -691,6 +761,8 @@ export function BookReader({
           bookKey={book.key}
           theme={prefs.theme}
           scale={prefs.scale}
+          highlight={prefs.highlight}
+          highlightStrength={prefs.highlightStrength}
           presenting={presenting}
           reducedMotion={reducedMotion}
           onStatus={setStatus}
