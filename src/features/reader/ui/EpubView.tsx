@@ -116,12 +116,24 @@ export function EpubView({
         if (cancelled) return;
 
         const saved = loadPosition(bookKey);
-        try {
-          await rendition.display(saved || undefined);
-        } catch {
-          await rendition.display();
-        }
+        const display = async () => {
+          try {
+            await rendition?.display(saved || undefined);
+          } catch {
+            await rendition?.display();
+          }
+        };
+        let timer: number | undefined;
+        const timedOut = new Promise<"timeout">((resolve) => {
+          timer = window.setTimeout(() => resolve("timeout"), 30000);
+        });
+        const outcome = await Promise.race([display().then(() => "ok" as const), timedOut]);
+        window.clearTimeout(timer);
         if (cancelled) return;
+        if (outcome === "timeout") {
+          onErrorRef.current("This EPUB took too long to open. Try again, or try another copy of the book.");
+          return;
+        }
         setIsReady(true);
 
         // Percentages need a pass over the whole book; do it when the browser is idle.
@@ -164,13 +176,23 @@ export function EpubView({
     const host = hostRef.current;
     if (!host) return;
     let timeout: number | undefined;
+    let last = { width: 0, height: 0 };
     const observer = new ResizeObserver(() => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
         const rendition = renditionRef.current;
-        if (rendition && host.clientWidth > 0 && host.clientHeight > 0) {
-          rendition.resize(host.clientWidth, host.clientHeight);
-        }
+        const style = window.getComputedStyle(host);
+        const width = Math.floor(
+          host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+        );
+        const height = Math.floor(
+          host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+        );
+        if (!rendition || width <= 0 || height <= 0) return;
+        // Only re-flow on a real change; tiny changes caused resize loops.
+        if (Math.abs(width - last.width) < 2 && Math.abs(height - last.height) < 2) return;
+        last = { width, height };
+        rendition.resize(width, height);
       }, 150);
     });
     observer.observe(host);
@@ -192,19 +214,26 @@ export function EpubView({
   const colors = READER_THEME_COLORS[theme];
 
   return (
-    <div className="relative size-full" style={{ background: colors.background }}>
+    <div className="relative size-full overflow-hidden" style={{ background: colors.background }}>
       {!isReady ? (
         <p
-          className="absolute inset-0 flex items-center justify-center text-base"
+          className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-base"
           style={{ color: colors.foreground }}
         >
           Opening EPUB…
         </p>
       ) : null}
-      <div
-        ref={hostRef}
-        className={presenting ? "mx-auto size-full max-w-4xl px-6 py-4" : "size-full px-3 py-2 sm:px-6"}
-      />
+      {/* Absolutely placed, so the frame's size never depends on the book's content. */}
+      <div className="absolute inset-0 overflow-hidden">
+        <div
+          ref={hostRef}
+          className={
+            presenting
+              ? "mx-auto h-full w-full max-w-4xl overflow-hidden px-6 py-4"
+              : "h-full w-full overflow-hidden px-3 py-2 sm:px-6"
+          }
+        />
+      </div>
     </div>
   );
 }
