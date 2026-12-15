@@ -68,6 +68,23 @@ export default defineSchema({
     passageSize: v.optional(v.number()),
     /** Blur everything except the current part. On unless the host turns it off. */
     focusBlur: v.optional(v.boolean()),
+    /**
+     * The last time the Aura bot was asked for the host's Discord voice
+     * channel, and what came of it. Only for hosts who signed in with Discord.
+     */
+    voiceRoom: v.optional(
+      v.object({
+        status: v.union(
+          v.literal("looking"),
+          v.literal("added"),
+          v.literal("not_in_voice"),
+          v.literal("unavailable"),
+        ),
+        added: v.number(),
+        notOnBookJourney: v.number(),
+        at: v.number(),
+      }),
+    ),
   })
     .index("by_createdBy_createdAt", ["createdBy", "createdAt"])
     .index("by_roomId_status", ["roomId", "status"]),
@@ -103,6 +120,21 @@ export default defineSchema({
     .index("by_sessionId_position", ["sessionId", "position"])
     .index("by_sessionId_userId", ["sessionId", "userId"])
     .index("by_userId", ["userId"]),
+
+  /**
+   * People in the host's Discord voice channel who have no BookJourney account
+   * yet, as the Aura bot reported them. They may join the session once they
+   * sign in with that Discord account. Deleted when the session ends.
+   */
+  sessionVoiceGuests: defineTable({
+    sessionId: v.id("sessions"),
+    discordUserId: v.string(),
+    name: v.string(),
+    avatarUrl: v.optional(v.string()),
+    addedAt: v.number(),
+  })
+    .index("by_sessionId", ["sessionId"])
+    .index("by_sessionId_discordUserId", ["sessionId", "discordUserId"]),
 
   sessionPasscodeGrants: defineTable({
     sessionId: v.id("sessions"),
