@@ -154,6 +154,10 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
     Discord({
       clientId: process.env.AUTH_DISCORD_ID,
       clientSecret: process.env.AUTH_DISCORD_SECRET,
+      // Discord now adds `iss=https://discord.com` to the OAuth callback
+      // (RFC 9207). Without a matching issuer, Convex Auth compares it with a
+      // placeholder and rejects every Discord sign-in.
+      issuer: "https://discord.com",
       authorization: {
         params: {
           scope: "identify",
