@@ -1,7 +1,7 @@
 import { httpRouter } from "convex/server";
 
 import { auth } from "./auth";
-import { discordQueueJoin } from "./discordQueue";
+import { discordQueueJoin, discordQueueLeave } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
 
 const http = httpRouter();
@@ -18,6 +18,12 @@ http.route({
   path: "/bot/queue/join",
   method: "POST",
   handler: discordQueueJoin,
+});
+// Its "Leave the queue" button.
+http.route({
+  path: "/bot/queue/leave",
+  method: "POST",
+  handler: discordQueueLeave,
 });
 
 export default http;

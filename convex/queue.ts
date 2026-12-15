@@ -224,7 +224,7 @@ export const joinQueueServer = mutation({
     if (existing) {
       // Someone marked away after leaving the voice channel says they are here again.
       if (existing.awaySince) {
-        await ctx.db.patch(existing._id, { awaySince: undefined, inVoiceAt: undefined });
+        await ctx.db.patch(existing._id, { awaySince: undefined, inVoiceAt: undefined, leftAt: undefined });
         await clearExtraReaders(ctx, args.sessionId);
         return (await ctx.db.get(existing._id)) ?? existing;
       }

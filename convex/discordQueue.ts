@@ -24,9 +24,18 @@ import { appendToQueue } from "./voiceRoom";
  *
  * Body: { sessionId, discordUserId, name, avatarUrl? }
  * Answer: { status: "joined" | "already" | "host" | "ended" | "not_found", place?, reading? }
+ *
+ * "Leave the queue" (POST /bot/queue/leave, body { sessionId, discordUserId })
+ * works like leaving the voice channel: the queue entry stays, so what they
+ * read stays on record, but they are hidden and skipped. If it was their turn,
+ * the turn passes on. Unlike leaving the channel, staying in the channel
+ * doesn't put them back; pressing Join the queue again does, at their old place.
+ * Answer: { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" }
  */
 
 const SNOWFLAKE = /^\d{17,20}$/;
+
+export type DiscordLeaveResult = { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" };
 
 export type DiscordJoinResult =
   | { status: "joined" | "already"; place: number; reading: boolean }
@@ -177,8 +186,8 @@ export const joinFromDiscordInternal = internalMutation({
       .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
       .unique();
     if (existing && existing.status !== "done") {
-      // Pressed again, or back after leaving the voice channel: they keep their place.
-      await ctx.db.patch(existing._id, { inVoiceAt: now, awaySince: undefined });
+      // Pressed again, or back after leaving: they keep their place.
+      await ctx.db.patch(existing._id, { inVoiceAt: now, awaySince: undefined, leftAt: undefined });
     } else if (existing) {
       // Already had their turn: go to the end of the queue for another.
       const queue = await ctx.db
@@ -194,6 +203,7 @@ export const joinFromDiscordInternal = internalMutation({
         skipReason: undefined,
         inVoiceAt: now,
         awaySince: undefined,
+        leftAt: undefined,
       });
     } else {
       await appendToQueue(ctx, sessionId, profile._id);
@@ -214,17 +224,105 @@ export const joinFromDiscordInternal = internalMutation({
     if (guest) await ctx.db.delete(guest._id);
 
     const { place, reading } = await placeInQueue(ctx, sessionId, profile._id);
-    return { status: existing && existing.status !== "done" ? "already" : "joined", place, reading };
+    // Someone who had left and pressed Join again is back in, not "already" in.
+    const wasIn = existing && existing.status !== "done" && !existing.leftAt && !existing.awaySince;
+    return { status: wasIn ? "already" : "joined", place, reading };
   },
+});
+
+export function parseLeaveRequest(body: unknown): { sessionId: string; discordUserId: string } | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.sessionId !== "string" || !/^[a-z0-9]{10,64}$/.test(b.sessionId)) return null;
+  if (typeof b.discordUserId !== "string" || !SNOWFLAKE.test(b.discordUserId)) return null;
+  return { sessionId: b.sessionId, discordUserId: b.discordUserId };
+}
+
+export const leaveFromDiscordInternal = internalMutation({
+  args: { sessionId: v.string(), discordUserId: v.string() },
+  returns: v.object({
+    status: v.union(
+      v.literal("left"),
+      v.literal("not_in_queue"),
+      v.literal("host"),
+      v.literal("ended"),
+      v.literal("not_found"),
+    ),
+  }),
+  handler: async (ctx, args): Promise<DiscordLeaveResult> => {
+    const sessionId = ctx.db.normalizeId("sessions", args.sessionId);
+    if (!sessionId) return { status: "not_found" };
+    const session = await ctx.db.get(sessionId);
+    if (!session) return { status: "not_found" };
+    if (session.status !== "active") return { status: "ended" };
+
+    // Leaving never makes a record: no Discord account here means nothing to leave.
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", "discord").eq("providerAccountId", args.discordUserId),
+      )
+      .unique();
+    const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
+    if (!profile) return { status: "not_in_queue" };
+    if (profile._id === session.createdBy) return { status: "host" };
+
+    const item = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+      .unique();
+    if (!item || item.status === "done" || item.leftAt) return { status: "not_in_queue" };
+
+    const now = Date.now();
+    const wasReading = item.status === "reading";
+    await ctx.db.patch(item._id, {
+      status: "waiting",
+      awaySince: item.awaySince ?? now,
+      leftAt: now,
+    });
+
+    if (wasReading) {
+      // Pass the turn on to the next person still here, as when a reader leaves the channel.
+      const queue = await ctx.db
+        .query("queueItems")
+        .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
+        .order("asc")
+        .collect();
+      if (!queue.some((q) => q.status === "reading")) {
+        const free = (q: (typeof queue)[number]) => q.status === "waiting" && !q.isSkipped && !q.awaySince;
+        const next = queue.find((q) => free(q) && q.position > item.position) ?? queue.find(free);
+        if (next) {
+          await ctx.db.patch(next._id, { status: "reading" });
+          await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
+            userId: next.userId,
+            bookTitle: session.bookTitle,
+            sessionId,
+          });
+        }
+      }
+    }
+    return { status: "left" };
+  },
+});
+
+function botAuthorized(request: Request): boolean {
+  const secret = process.env.AURA_BOT_SECRET?.trim();
+  const given = request.headers.get("authorization") ?? "";
+  return Boolean(secret) && sameSecret(given, `Bearer ${secret}`);
+}
+
+/** POST /bot/queue/leave, called only by the Aura bot. */
+export const discordQueueLeave = httpAction(async (ctx, request) => {
+  if (!botAuthorized(request)) return new Response("unauthorized", { status: 401 });
+  const input = parseLeaveRequest(await request.json().catch(() => null));
+  if (!input) return Response.json({ error: "invalid" }, { status: 400 });
+  const result = await ctx.runMutation(internal.discordQueue.leaveFromDiscordInternal, input);
+  return Response.json(result, { headers: { "cache-control": "no-store" } });
 });
 
 /** POST /bot/queue/join, called only by the Aura bot. */
 export const discordQueueJoin = httpAction(async (ctx, request) => {
-  const secret = process.env.AURA_BOT_SECRET?.trim();
-  const given = request.headers.get("authorization") ?? "";
-  if (!secret || !sameSecret(given, `Bearer ${secret}`)) {
-    return new Response("unauthorized", { status: 401 });
-  }
+  if (!botAuthorized(request)) return new Response("unauthorized", { status: 401 });
   const input = parseJoinRequest(await request.json().catch(() => null));
   if (!input) return Response.json({ error: "invalid" }, { status: 400 });
   const result = await ctx.runMutation(internal.discordQueue.joinFromDiscordInternal, input);
