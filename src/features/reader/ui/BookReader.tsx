@@ -470,7 +470,12 @@ export function BookReader({ currentReaderName, compact = false, className }: Bo
 
       {/* Page */}
       <div
-        className={cn("relative min-h-0 flex-1", presenting ? "" : "h-[min(78vh,960px)]")}
+        // A fixed height outside present mode: as a flex-1 child of a column with no set
+        // height, the page sized itself to the book and the EPUB frame grew forever.
+        className={cn(
+          "relative overflow-hidden",
+          presenting ? "min-h-0 flex-1" : "h-[min(78vh,960px)] shrink-0",
+        )}
         style={{ background: colors.frame }}
       >
         <View
