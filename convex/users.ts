@@ -2,6 +2,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { deleteSharedBookFile } from "./lib/sharedBook";
 import {
   getViewerProfile,
   upsertViewerProfile,
@@ -129,7 +130,12 @@ async function transferHostIfNeeded(
     await ctx.db.patch(newHost._id, { role: "host" });
   } else {
     // No one left — end the session
-    await ctx.db.patch(sessionId, { status: "ended", endedAt: Date.now() });
+    await deleteSharedBookFile(ctx, session);
+    await ctx.db.patch(sessionId, {
+      status: "ended",
+      endedAt: Date.now(),
+      sharedBook: session.sharedBook ? { ...session.sharedBook, storageId: undefined } : undefined,
+    });
     const queue = await ctx.db
       .query("queueItems")
       .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))

@@ -264,6 +264,8 @@ export function PdfView({
         first: () => setPageNumber(1),
         last: () => setPageNumber(count),
         goToPage: (page: number) => setPageNumber(clamp(Math.round(page))),
+        goToProgress: (progress: number) =>
+          setPageNumber(clamp(Math.max(1, Math.round(progress * count)))),
         getVisibleStart: async () => (doc ? { section: 0, start: pageNumber } : null),
       };
     },

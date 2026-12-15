@@ -10,7 +10,12 @@ export type ReaderStatus = {
   pageCount?: number;
   /** 0..1 when known */
   progress?: number;
+  /** EPUB: the chapter on screen, as named in the book's contents. */
+  chapterHref?: string;
 };
+
+/** One entry of an EPUB's table of contents. */
+export type ReaderChapter = { label: string; href: string; depth: number };
 
 export type ReaderViewHandle = {
   next: () => void;
@@ -18,6 +23,10 @@ export type ReaderViewHandle = {
   first?: () => void;
   last?: () => void;
   goToPage?: (page: number) => void;
+  /** EPUB: open a chapter from the table of contents. */
+  goToChapter?: (href: string) => void;
+  /** Jump to a point in the book, 0..1. */
+  goToProgress?: (progress: number) => void;
   /** Where the page on screen starts, for "Start the part here". */
   getVisibleStart?: () => Promise<PassageAnchor | null>;
 };
@@ -50,4 +59,6 @@ export type ReaderViewProps = {
   /** A part that runs past a chapter's end, moved to where it really is. */
   onFocusNormalized?: (passage: FocusPassage) => void;
   onWordSelected?: (selection: SelectedWord) => void;
+  /** EPUB: the table of contents, once the book has one. */
+  onChapters?: (chapters: ReaderChapter[]) => void;
 };

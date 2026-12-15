@@ -35,7 +35,7 @@ type SessionRoomPageClientProps = {
   sessionId: string;
 };
 
-type SessionPanel = "queue" | "words" | "people";
+type SessionPanel = "queue" | "words" | "people" | "session";
 
 function PremidStateScript({ state }: { state: PremidSessionState }) {
   const serializedState = JSON.stringify(state).replace(/</g, "\\u003c");
@@ -800,7 +800,7 @@ export function SessionRoomPageClient({
   }
 
   return renderWithPremid(
-    <main className="relative min-h-screen overflow-hidden">
+    <main className="relative min-h-screen lg:h-dvh lg:min-h-0 lg:overflow-hidden">
       <div
         className="pointer-events-none absolute inset-0 -z-20"
         style={shellBackdropStyle}
@@ -814,228 +814,219 @@ export function SessionRoomPageClient({
         initial="initial"
         animate="animate"
       />
-      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-4 sm:px-6 sm:py-5">
-        <section
-          className="rounded-[2rem] border border-black/8 bg-white/18 p-3 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-4"
-          style={shellStyle}
-        >
-          <motion.div
-            className="space-y-2.5"
-            variants={containerVariants}
-            initial="hidden"
-            animate="show"
+      <div className="relative z-10 mx-auto flex w-full max-w-[1680px] flex-col gap-2 px-2 py-2 sm:px-3 lg:h-dvh lg:min-h-0">
+        <motion.div className="shrink-0" variants={itemVariants} initial="hidden" animate="show">
+          <SessionTopBar
+            sessionId={sessionIdAsConvex}
+            isHost={details.isHost}
+            isParticipant={safeIsCurrentUserParticipant}
+            sessionAccessType={details.accessType}
+            isSessionEnded={isSessionEnded}
+            createdAt={details.session.createdAt}
+            endedAt={details.session.endedAt}
+            cardShadow={cardShadow}
+          />
+        </motion.div>
+
+        {/* One screen on wide displays: the book on the left, the queue on the right. */}
+        <div className="grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]">
+          <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto">
+            <SessionReader
+              className="h-full"
+              sessionId={sessionIdAsConvex}
+              viewerUserId={details.viewerUserId}
+              isHostOrMod={isHostOrMod}
+              isParticipant={safeIsCurrentUserParticipant}
+              isSessionEnded={isSessionEnded}
+              queue={safeQueue}
+            />
+          </div>
+
+          <aside
+            aria-label="Session panel"
+            className="flex min-h-0 flex-col rounded-[1.35rem] border border-black/8 bg-white/40 p-2 backdrop-blur-xl dark:border-white/12 dark:bg-white/6"
+            style={shellStyle}
           >
-            <motion.div variants={itemVariants}>
-              <SessionTopBar
-                sessionId={sessionIdAsConvex}
-                isHost={details.isHost}
-                isParticipant={safeIsCurrentUserParticipant}
-                sessionAccessType={details.accessType}
-                isSessionEnded={isSessionEnded}
-                createdAt={details.session.createdAt}
-                endedAt={details.session.endedAt}
-                cardShadow={cardShadow}
-              />
-            </motion.div>
-
-            <motion.div variants={itemVariants}>
-              <SessionReader
-                sessionId={sessionIdAsConvex}
-                viewerUserId={details.viewerUserId}
-                isHostOrMod={isHostOrMod}
-                isParticipant={safeIsCurrentUserParticipant}
-                isSessionEnded={isSessionEnded}
-                queue={safeQueue}
-              />
-            </motion.div>
-
-            <div className="grid gap-3 xl:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.15fr)] xl:items-start">
-              <motion.div
-                className="order-2 space-y-3 xl:order-1"
-                variants={itemVariants}
-              >
-                <motion.div
-                  variants={itemVariants}
-                  initial={
-                    prefersReducedMotion
-                      ? false
-                      : { opacity: 0, scale: 0.98, y: 20 }
-                  }
-                  animate={
-                    prefersReducedMotion ? {} : { opacity: 1, scale: 1, y: 0 }
-                  }
-                  transition={baseTransition}
-                >
-                  <SessionHeaderCard
-                    session={details.session}
-                    hostName={details.hostName}
-                    hostImage={details.hostImage}
-                    memberCount={safeParticipants.length}
-                    bookCoverUrl={details.session.bookCoverUrl}
-                    isHost={details.isHost}
-                    isModerator={details.isModerator}
-                    sessionId={sessionIdAsConvex}
-                    isSessionEnded={isSessionEnded}
-                  />
-                </motion.div>
-                <motion.div variants={itemVariants}>
-                  <SessionControlsCard
-                    sessionId={sessionIdAsConvex}
-                    isHost={details.isHost}
-                    isModerator={details.isModerator}
-                    isRepeatEnabled={Boolean(details.session.isRepeatEnabled)}
-                    viewerUserId={details.viewerUserId}
-                    safeIsCurrentUserParticipant={safeIsCurrentUserParticipant}
-                    safeQueue={safeQueue}
-                    safeParticipants={safeParticipants}
-                    canUseQueueControls={canUseQueueControls}
-                    isSessionEnded={isSessionEnded}
-                    showPasscodePrompt={showPasscodePrompt}
-                    onPasscodeVerified={() => setIsPasscodeVerified(true)}
-                    cardShadow={cardShadow}
-                  />
-                </motion.div>
-              </motion.div>
-
-              <motion.div
-                className="order-1 space-y-3 xl:order-2 xl:sticky xl:top-4"
-                variants={itemVariants}
-              >
-                <div className="rounded-[1.35rem] border border-black/8 bg-white/34 p-2 backdrop-blur-xl dark:border-white/12 dark:bg-white/6">
-                  <Tabs
-                    value={activePanel}
-                    onValueChange={(value) =>
-                      setActivePanel(value as SessionPanel)
-                    }
-                  >
-                    <TabsList className="mb-2.5 w-full rounded-xl border border-black/8 bg-white/52 p-1 dark:border-white/12 dark:bg-white/10">
-                      <TabsTrigger value="queue" className="flex-1">
-                        Queue
-                      </TabsTrigger>
-                      <TabsTrigger value="words" className="flex-1">
-                        Words
-                      </TabsTrigger>
-                      <TabsTrigger value="people" className="flex-1">
-                        People
-                      </TabsTrigger>
-                    </TabsList>
-                    <AnimatePresence mode="wait" initial={false}>
-                      {activePanel === "queue" ? (
-                        <TabsContent forceMount asChild value="queue">
-                          <motion.div
-                            key="queue-panel"
-                            className="mt-0 space-y-3"
-                            variants={panelVariants}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                          >
-                            <QueueStatusBar
-                              queue={safeQueue}
-                              viewerUserId={details.viewerUserId}
-                              isPasscodeProtected={details.isPasscodeProtected}
-                              canManageQueue={
-                                isHostOrMod && canUseQueueControls
-                              }
-                              onAdvance={handleAdvanceQueue}
-                            />
-                            <QueueList
-                              queue={safeQueue}
-                              isLoading={false}
-                              errorMessage={null}
-                              hideCompleted
-                              canManageQueue={isHostOrMod}
-                              canReorder={isHostOrMod && !isSessionEnded}
-                              addableParticipants={addableParticipants}
-                              onRemove={(userId) => {
-                                void removeFromQueue({
-                                  sessionId: sessionIdAsConvex,
-                                  targetUserId: userId as Id<"profiles">,
-                                });
-                              }}
-                              onReorder={(orderedUserIds) => {
-                                void reorderQueue({
-                                  sessionId: sessionIdAsConvex,
-                                  orderedUserIds: orderedUserIds.map(
-                                    (id) => id as Id<"profiles">,
-                                  ),
-                                });
-                              }}
-                              onAddParticipant={async (userId) => {
-                                await addUserToQueue({
-                                  sessionId: sessionIdAsConvex,
-                                  targetUserId: userId as Id<"profiles">,
-                                });
-                              }}
-                            />
-                          </motion.div>
-                        </TabsContent>
-                      ) : null}
-                      {activePanel === "words" ? (
-                        <TabsContent forceMount asChild value="words">
-                          <motion.div
-                            key="words-panel"
-                            className="mt-0"
-                            variants={panelVariants}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                          >
-                            <WordsList
-                              sessionId={sessionIdAsConvex}
-                              isParticipant={safeIsCurrentUserParticipant}
-                              isSessionEnded={isSessionEnded}
-                              viewerUserId={details.viewerUserId}
-                              isHost={details.isHost}
-                              bookTitle={details.session.bookTitle}
-                            />
-                          </motion.div>
-                        </TabsContent>
-                      ) : null}
-                      {activePanel === "people" ? (
-                        <TabsContent forceMount asChild value="people">
-                          <motion.div
-                            key="people-panel"
-                            className="mt-0"
-                            variants={panelVariants}
-                            initial="initial"
-                            animate="animate"
-                            exit="exit"
-                          >
-                            <ParticipantsList
-                              participants={safeParticipants}
-                              isLoading={false}
-                              errorMessage={null}
-                              isExpanded={isParticipantsExpanded}
-                              onExpandedChange={setIsParticipantsExpanded}
-                              isHost={details.isHost}
-                              isModerator={details.isModerator}
-                              viewerUserId={details.viewerUserId}
-                              isSessionEnded={isSessionEnded}
-                              onSetRole={(targetUserId, newRole) => {
-                                void setParticipantRole({
-                                  sessionId: sessionIdAsConvex,
-                                  targetUserId: targetUserId as Id<"profiles">,
-                                  newRole,
-                                });
-                              }}
-                              onKick={(targetUserId) => {
-                                void kickParticipant({
-                                  sessionId: sessionIdAsConvex,
-                                  targetUserId: targetUserId as Id<"profiles">,
-                                });
-                              }}
-                            />
-                          </motion.div>
-                        </TabsContent>
-                      ) : null}
-                    </AnimatePresence>
-                  </Tabs>
-                </div>
-              </motion.div>
-            </div>
-          </motion.div>
-        </section>
+            <Tabs
+              value={activePanel}
+              onValueChange={(value) => setActivePanel(value as SessionPanel)}
+              className="flex min-h-0 flex-1 flex-col"
+            >
+              <TabsList className="mb-2 w-full shrink-0 rounded-xl border border-black/8 bg-white/52 p-1 dark:border-white/12 dark:bg-white/10">
+                <TabsTrigger value="queue" className="flex-1">
+                  Queue
+                  {activeQueueCount > 0 ? (
+                    <span className="ml-1 rounded-full bg-primary/15 px-1.5 text-[11px] tabular-nums">
+                      {activeQueueCount}
+                    </span>
+                  ) : null}
+                </TabsTrigger>
+                <TabsTrigger value="words" className="flex-1">
+                  Words
+                </TabsTrigger>
+                <TabsTrigger value="people" className="flex-1">
+                  People
+                </TabsTrigger>
+                <TabsTrigger value="session" className="flex-1">
+                  Session
+                </TabsTrigger>
+              </TabsList>
+              {/* Only the panel scrolls, never the page. */}
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+                <AnimatePresence mode="wait" initial={false}>
+                  {activePanel === "queue" ? (
+                    <TabsContent forceMount asChild value="queue">
+                      <motion.div
+                        key="queue-panel"
+                        className="mt-0 space-y-2.5"
+                        variants={panelVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                      >
+                        <QueueStatusBar
+                          queue={safeQueue}
+                          viewerUserId={details.viewerUserId}
+                          isPasscodeProtected={details.isPasscodeProtected}
+                          canManageQueue={
+                            isHostOrMod && canUseQueueControls
+                          }
+                          onAdvance={handleAdvanceQueue}
+                        />
+                        <QueueList
+                          queue={safeQueue}
+                          isLoading={false}
+                          errorMessage={null}
+                          hideCompleted
+                          canManageQueue={isHostOrMod}
+                          canReorder={isHostOrMod && !isSessionEnded}
+                          addableParticipants={addableParticipants}
+                          onRemove={(userId) => {
+                            void removeFromQueue({
+                              sessionId: sessionIdAsConvex,
+                              targetUserId: userId as Id<"profiles">,
+                            });
+                          }}
+                          onReorder={(orderedUserIds) => {
+                            void reorderQueue({
+                              sessionId: sessionIdAsConvex,
+                              orderedUserIds: orderedUserIds.map(
+                                (id) => id as Id<"profiles">,
+                              ),
+                            });
+                          }}
+                          onAddParticipant={async (userId) => {
+                            await addUserToQueue({
+                              sessionId: sessionIdAsConvex,
+                              targetUserId: userId as Id<"profiles">,
+                            });
+                          }}
+                        />
+                        <SessionControlsCard
+                          sessionId={sessionIdAsConvex}
+                          isHost={details.isHost}
+                          isModerator={details.isModerator}
+                          isRepeatEnabled={Boolean(details.session.isRepeatEnabled)}
+                          viewerUserId={details.viewerUserId}
+                          safeIsCurrentUserParticipant={safeIsCurrentUserParticipant}
+                          safeQueue={safeQueue}
+                          safeParticipants={safeParticipants}
+                          canUseQueueControls={canUseQueueControls}
+                          isSessionEnded={isSessionEnded}
+                          showPasscodePrompt={showPasscodePrompt}
+                          onPasscodeVerified={() => setIsPasscodeVerified(true)}
+                          cardShadow={cardShadow}
+                        />
+                      </motion.div>
+                    </TabsContent>
+                  ) : null}
+                  {activePanel === "words" ? (
+                    <TabsContent forceMount asChild value="words">
+                      <motion.div
+                        key="words-panel"
+                        className="mt-0"
+                        variants={panelVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                      >
+                        <WordsList
+                          sessionId={sessionIdAsConvex}
+                          isParticipant={safeIsCurrentUserParticipant}
+                          isSessionEnded={isSessionEnded}
+                          viewerUserId={details.viewerUserId}
+                          isHost={details.isHost}
+                          bookTitle={details.session.bookTitle}
+                        />
+                      </motion.div>
+                    </TabsContent>
+                  ) : null}
+                  {activePanel === "people" ? (
+                    <TabsContent forceMount asChild value="people">
+                      <motion.div
+                        key="people-panel"
+                        className="mt-0"
+                        variants={panelVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                      >
+                        <ParticipantsList
+                          participants={safeParticipants}
+                          isLoading={false}
+                          errorMessage={null}
+                          isExpanded={isParticipantsExpanded}
+                          onExpandedChange={setIsParticipantsExpanded}
+                          isHost={details.isHost}
+                          isModerator={details.isModerator}
+                          viewerUserId={details.viewerUserId}
+                          isSessionEnded={isSessionEnded}
+                          onSetRole={(targetUserId, newRole) => {
+                            void setParticipantRole({
+                              sessionId: sessionIdAsConvex,
+                              targetUserId: targetUserId as Id<"profiles">,
+                              newRole,
+                            });
+                          }}
+                          onKick={(targetUserId) => {
+                            void kickParticipant({
+                              sessionId: sessionIdAsConvex,
+                              targetUserId: targetUserId as Id<"profiles">,
+                            });
+                          }}
+                        />
+                      </motion.div>
+                    </TabsContent>
+                  ) : null}
+                  {activePanel === "session" ? (
+                    <TabsContent forceMount asChild value="session">
+                      <motion.div
+                        key="session-panel"
+                        className="mt-0"
+                        variants={panelVariants}
+                        initial="initial"
+                        animate="animate"
+                        exit="exit"
+                      >
+                        <SessionHeaderCard
+                          session={details.session}
+                          hostName={details.hostName}
+                          hostImage={details.hostImage}
+                          memberCount={safeParticipants.length}
+                          bookCoverUrl={details.session.bookCoverUrl}
+                          isHost={details.isHost}
+                          isModerator={details.isModerator}
+                          sessionId={sessionIdAsConvex}
+                          isSessionEnded={isSessionEnded}
+                        />
+                      </motion.div>
+                    </TabsContent>
+                  ) : null}
+                </AnimatePresence>
+              </div>
+            </Tabs>
+          </aside>
+        </div>
       </div>
     </main>,
   );
