@@ -315,6 +315,15 @@ export function EpubView({
           return;
         }
 
+        // epub.js reads page numbers from that same contents file while it reports the reading
+        // position. When the file never loaded, give it an empty list so the position, the
+        // progress bar and the saved place still work.
+        await withTimeout(book.loaded.navigation, 3000);
+        if (cancelled) return;
+        if (!book.pageList) {
+          book.pageList = { pageFromCfi: () => -1 } as unknown as Book["pageList"];
+        }
+
         try {
           const metadata = await book.loaded.metadata;
           languageRef.current = (metadata as { language?: string })?.language || undefined;
