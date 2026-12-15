@@ -30,6 +30,10 @@ import { discordIdOfAuthUser } from "./lib/voiceGuests";
  * they sign in with Discord and open the session. The bot then posts who was
  * added in the voice channel's chat, signed "Provided by BookJourney".
  *
+ * While the session runs, the same channel is checked again every minute: people
+ * who left it are hidden from the queue (their place and what they read are kept)
+ * and come back when they rejoin the channel; new people are added.
+ *
  * Env (Convex): AURA_BOT_SECRET (same value as BOOKJOURNEY_BOT_SECRET on the
  * Aura site). Optional: AURA_BOT_URL (default https://aurafocus.life). The
  * session link in the Discord note uses SITE_URL. Without the secret nothing
@@ -37,6 +41,7 @@ import { discordIdOfAuthUser } from "./lib/voiceGuests";
  */
 
 const MAX_MEMBERS = 50;
+const SYNC_EVERY_MS = 60_000;
 const SNOWFLAKE = /^\d{17,20}$/;
 
 type VoiceMember = { discordUserId: string; name: string; avatarUrl?: string };
@@ -141,6 +146,56 @@ async function appendToQueue(ctx: MutationCtx, sessionId: Id<"sessions">, userId
 }
 
 /**
+ * Readers seen in the voice channel are marked present; readers who were seen there
+ * before and are gone now are marked away. Away readers keep their queue entry, so
+ * what they read stays recorded, but they are hidden and skipped. If the reader whose
+ * turn it is leaves, the turn passes on and the part stays where it was.
+ */
+async function markPresence(
+  ctx: MutationCtx,
+  sessionId: Id<"sessions">,
+  hostId: Id<"profiles">,
+  present: Set<Id<"profiles">>,
+  now: number,
+) {
+  const queue = await ctx.db
+    .query("queueItems")
+    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
+    .order("asc")
+    .collect();
+  let leftReader: (typeof queue)[number] | null = null;
+  for (const item of queue) {
+    if (item.userId === hostId) continue;
+    if (present.has(item.userId)) {
+      if (item.awaySince || !item.inVoiceAt || now - item.inVoiceAt > SYNC_EVERY_MS / 2) {
+        await ctx.db.patch(item._id, { inVoiceAt: now, awaySince: undefined });
+      }
+      continue;
+    }
+    // Only people the channel showed before can be said to have left it.
+    if (!item.inVoiceAt || item.awaySince) continue;
+    if (item.status === "reading") {
+      await ctx.db.patch(item._id, { status: "waiting", awaySince: now });
+      leftReader = item;
+    } else {
+      await ctx.db.patch(item._id, { awaySince: now });
+    }
+  }
+
+  const fresh = await ctx.db
+    .query("queueItems")
+    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
+    .order("asc")
+    .collect();
+  if (fresh.some((item) => item.status === "reading")) return;
+  const free = (item: (typeof fresh)[number]) =>
+    item.status === "waiting" && !item.isSkipped && !item.awaySince;
+  const after = leftReader ? leftReader.position : -1;
+  const next = fresh.find((item) => free(item) && item.position > after) ?? fresh.find(free);
+  if (next && leftReader) await ctx.db.patch(next._id, { status: "reading" });
+}
+
+/**
  * Adds the voice channel's people: BookJourney accounts become readers in the
  * queue, the rest are kept as voice guests. Returns who went where, by Discord id.
  */
@@ -150,15 +205,23 @@ export const applyVoiceRoomInternal = internalMutation({
     members: v.array(
       v.object({ discordUserId: v.string(), name: v.string(), avatarUrl: v.optional(v.string()) }),
     ),
+    syncToken: v.string(),
+    // A repeat check: only counts as current while its token is the session's.
+    isSync: v.optional(v.boolean()),
   },
   returns: v.object({ added: v.array(v.string()), notOnBookJourney: v.array(v.string()) }),
-  handler: async (ctx, { sessionId, members }) => {
+  handler: async (ctx, { sessionId, members, syncToken, isSync }) => {
     const session = await ctx.db.get(sessionId);
     if (!session || session.status !== "active") return { added: [], notOnBookJourney: [] };
+    if (isSync && session.voiceRoom?.syncToken !== syncToken) return { added: [], notOnBookJourney: [] };
+    const now = Date.now();
+    const presentProfiles = new Set<Id<"profiles">>();
+    const presentDiscordIds = new Set<string>();
 
     const added: string[] = [];
     const notOnBookJourney: string[] = [];
     for (const member of members.slice(0, MAX_MEMBERS)) {
+      presentDiscordIds.add(member.discordUserId);
       const account = await ctx.db
         .query("authAccounts")
         .withIndex("providerAndAccountId", (q) =>
@@ -168,6 +231,7 @@ export const applyVoiceRoomInternal = internalMutation({
       const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
 
       if (profile) {
+        presentProfiles.add(profile._id);
         if (profile._id === session.createdBy) continue;
         const participant = await ctx.db
           .query("participants")
@@ -181,8 +245,12 @@ export const applyVoiceRoomInternal = internalMutation({
             joinedAt: Date.now(),
           });
         }
+        const before = await ctx.db
+          .query("queueItems")
+          .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+          .unique();
         await appendToQueue(ctx, sessionId, profile._id);
-        added.push(member.discordUserId);
+        if (!before) added.push(member.discordUserId);
         continue;
       }
 
@@ -206,12 +274,24 @@ export const applyVoiceRoomInternal = internalMutation({
       notOnBookJourney.push(member.discordUserId);
     }
 
+    await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now);
+
+    // Voice guests who left the channel are no longer waiting to sign in.
+    const guests = await ctx.db
+      .query("sessionVoiceGuests")
+      .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
+      .collect();
+    for (const guest of guests) {
+      if (!presentDiscordIds.has(guest.discordUserId)) await ctx.db.delete(guest._id);
+    }
+
     await ctx.db.patch(sessionId, {
       voiceRoom: {
         status: "added",
-        added: added.length,
+        added: isSync ? (session.voiceRoom?.added ?? 0) + added.length : added.length,
         notOnBookJourney: notOnBookJourney.length,
-        at: Date.now(),
+        at: now,
+        syncToken,
       },
     });
     return { added, notOnBookJourney };
@@ -245,10 +325,13 @@ export const fillFromVoiceRoom = internalAction({
       return null;
     }
 
+    const syncToken = crypto.randomUUID();
     const result = await ctx.runMutation(internal.voiceRoom.applyVoiceRoomInternal, {
       sessionId,
       members: lookup.room.members,
+      syncToken,
     });
+    await ctx.scheduler.runAfter(SYNC_EVERY_MS, internal.voiceRoom.syncVoiceRoom, { sessionId, syncToken });
     if (result.added.length === 0 && result.notOnBookJourney.length === 0) return null;
 
     try {
@@ -263,6 +346,56 @@ export const fillFromVoiceRoom = internalAction({
       // The queue is filled either way; only the note in Discord is missing.
       console.warn("[voice-room] announce failed:", (error as Error).message);
     }
+    return null;
+  },
+});
+
+/** Whether the repeating voice check for this token should still run, and for whom. */
+export const getVoiceSyncInternal = internalQuery({
+  args: { sessionId: v.id("sessions"), syncToken: v.string() },
+  returns: v.union(v.null(), v.object({ discordUserId: v.string() })),
+  handler: async (ctx, { sessionId, syncToken }) => {
+    const session = await ctx.db.get(sessionId);
+    if (!session || session.status !== "active") return null;
+    if (session.voiceRoom?.syncToken !== syncToken) return null;
+    const host = await ctx.db.get(session.createdBy);
+    if (!host) return null;
+    const discordUserId = await discordIdOfAuthUser(ctx, host.authUserId);
+    return discordUserId ? { discordUserId } : null;
+  },
+});
+
+/**
+ * Checks the host's voice channel again, once a minute while the session runs.
+ * When the host is out of the channel or the bot can't be reached, nothing changes.
+ */
+export const syncVoiceRoom = internalAction({
+  args: { sessionId: v.id("sessions"), syncToken: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { sessionId, syncToken }): Promise<null> => {
+    const config = botConfig();
+    if (!config) return null;
+    const target = await ctx.runQuery(internal.voiceRoom.getVoiceSyncInternal, { sessionId, syncToken });
+    if (!target) return null;
+
+    try {
+      const lookup = parseLookup(
+        await callBot(`${config.base}/api/bookjourney/voice-room`, config.secret, {
+          discordUserId: target.discordUserId,
+        }),
+      );
+      if (lookup.status === "ok") {
+        await ctx.runMutation(internal.voiceRoom.applyVoiceRoomInternal, {
+          sessionId,
+          members: lookup.room.members,
+          syncToken,
+          isSync: true,
+        });
+      }
+    } catch (error) {
+      console.warn("[voice-room] sync failed:", (error as Error).message);
+    }
+    await ctx.scheduler.runAfter(SYNC_EVERY_MS, internal.voiceRoom.syncVoiceRoom, { sessionId, syncToken });
     return null;
   },
 });

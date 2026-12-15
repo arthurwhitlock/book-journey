@@ -528,6 +528,7 @@ export function BookReader({
       ref={rootRef}
       aria-label={`Book reader: ${book.name}`}
       data-present={presenting ? "true" : undefined}
+      data-reader-theme={prefs.theme}
       className={cn(
         "relative flex flex-col overflow-hidden",
         presenting
@@ -559,8 +560,9 @@ export function BookReader({
         </h2>
 
         {presenting && currentReaderName ? (
-          <p className="rounded-full bg-[#ffd24a] px-4 py-1.5 text-lg font-bold text-black">
-            Reading now: {currentReaderName}
+          <p className="flex items-center gap-2 rounded-full bg-[#ffd24a] px-4 py-1.5 text-black">
+            <span className="text-xs font-semibold uppercase tracking-wide text-black/70">Reading now</span>
+            <span className="text-lg font-bold">{currentReaderName}</span>
           </p>
         ) : null}
 

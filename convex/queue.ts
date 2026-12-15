@@ -16,8 +16,12 @@ import { stepPassageAfterTurn } from "./lib/passage";
 
 const SKIP_REASON_MAX_LENGTH = 240;
 
-function canBeSelectedAsReader(item: { status: "waiting" | "reading" | "done"; isSkipped?: boolean }) {
-  return item.status === "waiting" && !item.isSkipped;
+function canBeSelectedAsReader(item: {
+  status: "waiting" | "reading" | "done";
+  isSkipped?: boolean;
+  awaySince?: number;
+}) {
+  return item.status === "waiting" && !item.isSkipped && !item.awaySince;
 }
 
 async function getSessionByIdOrThrow(
@@ -218,6 +222,12 @@ export const joinQueueServer = mutation({
       .unique();
 
     if (existing) {
+      // Someone marked away after leaving the voice channel says they are here again.
+      if (existing.awaySince) {
+        await ctx.db.patch(existing._id, { awaySince: undefined, inVoiceAt: undefined });
+        await clearExtraReaders(ctx, args.sessionId);
+        return (await ctx.db.get(existing._id)) ?? existing;
+      }
       return existing;
     }
 
@@ -710,6 +720,7 @@ export const getQueueServer = query({
         isSkipped: Boolean(item.isSkipped),
         skipReason: item.skipReason,
         joinedAt: item.joinedAt,
+        isAway: Boolean(item.awaySince),
       };
     });
   },
@@ -737,7 +748,15 @@ export const reorderQueueServer = mutation({
 
     const queue = await getQueueItemsByPosition(ctx, args.sessionId);
 
-    if (args.orderedUserIds.length !== queue.length) {
+    // People who left the voice channel are hidden from the list; they keep their
+    // record and go after everyone the host ordered.
+    const listed = new Set(args.orderedUserIds.map((id) => id.toString()));
+    const orderedUserIds = [
+      ...args.orderedUserIds,
+      ...queue.filter((item) => item.awaySince && !listed.has(item.userId.toString())).map((item) => item.userId),
+    ];
+
+    if (orderedUserIds.length !== queue.length) {
       throw new Error("Reorder list must contain all queue members.");
     }
 
@@ -745,8 +764,8 @@ export const reorderQueueServer = mutation({
       queue.map((item) => [item.userId.toString(), item]),
     );
 
-    for (let i = 0; i < args.orderedUserIds.length; i++) {
-      const item = queueByUser.get(args.orderedUserIds[i].toString());
+    for (let i = 0; i < orderedUserIds.length; i++) {
+      const item = queueByUser.get(orderedUserIds[i].toString());
 
       if (!item) {
         throw new Error("User not found in queue.");

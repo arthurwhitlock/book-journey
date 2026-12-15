@@ -85,6 +85,8 @@ export default defineSchema({
         added: v.number(),
         notOnBookJourney: v.number(),
         at: v.number(),
+        // Ties the repeating voice check to the latest fill, so only one check runs.
+        syncToken: v.optional(v.string()),
       }),
     ),
   })
@@ -118,6 +120,11 @@ export default defineSchema({
     isSkipped: v.optional(v.boolean()),
     skipReason: v.optional(v.string()),
     joinedAt: v.number(),
+    // Last time the host's Discord voice channel showed this reader (voice-linked sessions).
+    inVoiceAt: v.optional(v.number()),
+    // Set while a reader who was in the voice channel has left it. They keep their place
+    // and what they read, but are hidden from the queue and skipped until they come back.
+    awaySince: v.optional(v.number()),
   })
     .index("by_sessionId_position", ["sessionId", "position"])
     .index("by_sessionId_userId", ["sessionId", "userId"])
