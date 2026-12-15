@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { saveGuestLinkToken } from "@/features/auth/lib/guestLinkToken";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { api } from "../../../convex/_generated/api";
@@ -58,6 +59,7 @@ export default function SettingsPageClient() {
   const profile = useQuery(api.users.getCurrentUser, isAuthenticated ? {} : "skip");
   const upsertCurrentUser = useMutation(api.users.upsertCurrentUser);
   const deleteAccount = useMutation(api.users.deleteMyAccountServer);
+  const startGuestLink = useMutation(api.guestLink.startGuestLink);
 
   const syncStartedRef = useRef(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -131,6 +133,10 @@ export default function SettingsPageClient() {
     setIsConnectingDiscord(true);
     setConnectionError(null);
     try {
+      const link = await startGuestLink({});
+      if (link) {
+        saveGuestLinkToken(link.token);
+      }
       await signIn("discord", { redirectTo: "/settings" });
     } catch (error) {
       setConnectionError(

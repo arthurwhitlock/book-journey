@@ -106,6 +106,15 @@ export default defineSchema({
     .index("by_sessionId_userId", ["sessionId", "userId"])
     .index("by_userId", ["userId"]),
 
+  guestLinkRequests: defineTable({
+    guestUserId: v.id("users"),
+    tokenHash: v.string(),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_guestUserId", ["guestUserId"]),
+
   feedback: defineTable({
     message: v.string(),
     name: v.optional(v.string()),

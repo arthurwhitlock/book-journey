@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { api } from "../../../../convex/_generated/api";
+import { useCompleteGuestLink } from "@/features/auth/hooks/useCompleteGuestLink";
 
 type AuthSessionGuardProps = {
   children: ReactNode;
@@ -21,6 +22,8 @@ export function AuthSessionGuard({ children }: AuthSessionGuardProps) {
     isAuthenticated ? {} : "skip",
   );
   const isValidSession = isAuthenticated && !isLoading && sessionState?.valid === true;
+
+  useCompleteGuestLink(isValidSession);
 
   useEffect(() => {
     if (!isAuthenticated) {

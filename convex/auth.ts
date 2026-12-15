@@ -2,8 +2,6 @@ import Discord from "@auth/core/providers/discord";
 import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import { convexAuth } from "@convex-dev/auth/server";
 
-import type { Id } from "./_generated/dataModel";
-
 const GUEST_ADJECTIVES = [
   "Amber",
   "Bright",
@@ -117,11 +115,6 @@ function buildGuestAvatarDataUrl(seed: string) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-function parseAuthUserId(subject: string): Id<"users"> | null {
-  const [userId] = subject.split("|");
-  return userId ? (userId as Id<"users">) : null;
-}
-
 function pickOptionalString(value: unknown) {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
@@ -179,43 +172,15 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
     }),
   ],
   callbacks: {
+    // Convex Auth runs this from the OAuth callback (an HTTP request with no
+    // signed-in user), so it cannot see a guest who started the Discord flow.
+    // Turning a guest into a Discord account is handled in convex/guestLink.ts.
     async createOrUpdateUser(ctx, args) {
-      const identity = await ctx.auth.getUserIdentity();
-      const currentAuthUserId =
-        identity !== null ? parseAuthUserId(identity.subject) : null;
       const isAnonymousProvider = args.provider.id === "anonymous";
       const nextUserPatch = buildAuthUserPatch(
         args.profile,
         isAnonymousProvider ? true : undefined,
       );
-
-      if (currentAuthUserId !== null) {
-        if (
-          args.existingUserId !== null &&
-          args.existingUserId !== currentAuthUserId
-        ) {
-          const currentAccounts = await ctx.db
-            .query("authAccounts")
-            .filter((q) => q.eq(q.field("userId"), currentAuthUserId))
-            .collect();
-
-          const isGuestOnlyAccount =
-            currentAccounts.length > 0 &&
-            currentAccounts.every((account) => account.provider === "anonymous");
-
-          if (isGuestOnlyAccount) {
-            throw new Error(
-              "This Discord account is already connected to another BookJourney account.",
-            );
-          }
-
-          await ctx.db.patch(args.existingUserId, nextUserPatch);
-          return args.existingUserId;
-        }
-
-        await ctx.db.patch(currentAuthUserId, nextUserPatch);
-        return currentAuthUserId;
-      }
 
       if (args.existingUserId !== null) {
         await ctx.db.patch(args.existingUserId, nextUserPatch);

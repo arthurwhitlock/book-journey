@@ -56,7 +56,7 @@ BookJourney lets reading groups hold structured, live sessions together. Anyone 
 
 ```bash
 # 1. Clone and install
-git clone https://github.com/quetrea/book-journey.git
+git clone https://github.com/arthurwhitlock/book-journey.git
 cd book-journey
 npm install
 
@@ -82,6 +82,7 @@ NEXT_PUBLIC_VAPID_PUBLIC_KEY=your_vapid_public_key
 
 **Convex environment (`npx convex env set KEY value`)**
 ```env
+SITE_URL=https://bookreading.space   # where users land after Discord sign-in, no trailing slash (http://localhost:3000 in dev)
 AUTH_DISCORD_ID=...
 AUTH_DISCORD_SECRET=...
 DISCORD_APPLICATION_PUBLIC_KEY=...
@@ -95,10 +96,17 @@ Generate VAPID keys:
 npx web-push generate-vapid-keys
 ```
 
-Discord OAuth redirect URI to add in the Discord Developer Portal:
+`JWT_PRIVATE_KEY` and `JWKS` must also be set on the deployment (`npx @convex-dev/auth` generates them).
+Set every variable separately on the dev and the production deployment.
+
+Discord OAuth redirect URI to add in the Discord Developer Portal (OAuth2 → Redirects):
 ```
 https://<your-convex-site-domain>/api/auth/callback/discord
 ```
+`<your-convex-site-domain>` is the deployment's **HTTP Actions URL** from the Convex dashboard
+(Settings → URL & Deploy Key). It ends in `.convex.site` and can include the region,
+e.g. `name-123.eu-west-1.convex.site`. It is **not** the website domain: Discord sends the
+user back to Convex, and Convex then redirects to `SITE_URL`. The URI must match exactly.
 
 Discord Event Webhook URL to add in the Discord Developer Portal:
 ```
