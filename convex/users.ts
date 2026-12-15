@@ -138,7 +138,7 @@ async function transferHostIfNeeded(
   }
 }
 
-async function deleteAuthUserAndRelatedData(
+export async function deleteAuthUserAndRelatedData(
   ctx: MutationCtx,
   authUserId: Id<"users">,
 ) {
@@ -178,7 +178,7 @@ async function deleteAuthUserAndRelatedData(
   }
 }
 
-async function isGuestOnlyAuthUser(ctx: MutationCtx, authUserId: Id<"users">) {
+export async function isGuestOnlyAuthUser(ctx: MutationCtx, authUserId: Id<"users">) {
   const authAccounts = await ctx.db
     .query("authAccounts")
     .withIndex("userIdAndProvider", (q) => q.eq("userId", authUserId))

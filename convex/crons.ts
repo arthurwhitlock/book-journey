@@ -16,4 +16,10 @@ crons.interval(
   internal.users.cleanupInactiveAccounts,
 );
 
+crons.interval(
+  "cleanup-expired-guest-links",
+  { hours: 24 },
+  internal.guestLink.cleanupExpiredGuestLinks,
+);
+
 export default crons;
