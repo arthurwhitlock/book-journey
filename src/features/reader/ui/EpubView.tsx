@@ -28,6 +28,17 @@ const STYLE_ID = "bj-focus-style";
 // Built at runtime: the project targets ES2017, which has no \p{} in regex literals.
 const EDGE_PUNCTUATION = new RegExp("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "gu");
 
+const OPEN_TIMEOUT_MS = 30000;
+
+// Resolves to the promise's value, or to "timeout" when it takes longer than `ms`.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
+  let timer: number | undefined;
+  const timedOut = new Promise<"timeout">((resolve) => {
+    timer = window.setTimeout(() => resolve("timeout"), ms);
+  });
+  return Promise.race([promise, timedOut]).finally(() => window.clearTimeout(timer));
+}
+
 function flattenToc(items: TocItem[]): TocItem[] {
   return items.flatMap((item) => [item, ...flattenToc(item.subitems ?? [])]);
 }
@@ -210,8 +221,17 @@ export function EpubView({
         const { default: ePub } = await import("epubjs");
         if (cancelled) return;
 
-        book = ePub(data.slice(0));
+        book = ePub(data.slice(0), { openAs: "binary" });
         bookRef.current = book;
+
+        // epub.js reports a broken file only through this event; its promises never settle.
+        let openFailed = false;
+        book.on("openFailed", () => {
+          openFailed = true;
+          if (!cancelled) {
+            onErrorRef.current("This EPUB couldn't be opened. The file may be damaged or DRM protected.");
+          }
+        });
         rendition = book.renderTo(host, {
           width: "100%",
           height: "100%",
@@ -279,8 +299,22 @@ export function EpubView({
           });
         });
 
-        const navigation = await book.loaded.navigation;
-        toc = flattenToc((navigation?.toc ?? []) as TocItem[]);
+        // The table of contents only names chapters in the status line. Many real books point
+        // to a contents file that is missing or misnamed, and then epub.js never settles this
+        // promise, so read it on the side instead of waiting for it.
+        void book.loaded.navigation
+          .then((navigation) => {
+            toc = flattenToc((navigation?.toc ?? []) as TocItem[]);
+          })
+          .catch(() => {});
+
+        const opened = await withTimeout(book.opened, OPEN_TIMEOUT_MS);
+        if (cancelled || openFailed) return;
+        if (opened === "timeout") {
+          onErrorRef.current("This EPUB took too long to open. Try again, or try another copy of the book.");
+          return;
+        }
+
         try {
           const metadata = await book.loaded.metadata;
           languageRef.current = (metadata as { language?: string })?.language || undefined;
@@ -297,12 +331,7 @@ export function EpubView({
             await rendition?.display();
           }
         };
-        let timer: number | undefined;
-        const timedOut = new Promise<"timeout">((resolve) => {
-          timer = window.setTimeout(() => resolve("timeout"), 30000);
-        });
-        const outcome = await Promise.race([display().then(() => "ok" as const), timedOut]);
-        window.clearTimeout(timer);
+        const outcome = await withTimeout(display(), OPEN_TIMEOUT_MS);
         if (cancelled) return;
         if (outcome === "timeout") {
           onErrorRef.current("This EPUB took too long to open. Try again, or try another copy of the book.");
