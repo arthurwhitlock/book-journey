@@ -207,7 +207,9 @@ async function ensureSingleReader(
   const readers = queue.filter((item) => item.status === "reading");
 
   if (readers.length === 0) {
-    const nextWaiting = queue.find((item) => item.status === "waiting");
+    const nextWaiting = queue.find(
+      (item) => item.status === "waiting" && !item.isSkipped && !item.awaySince,
+    );
 
     if (nextWaiting) {
       await ctx.db.patch(nextWaiting._id, {

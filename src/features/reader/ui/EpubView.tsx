@@ -43,24 +43,34 @@ function flattenToc(items: TocItem[], depth = 0): (TocItem & { depth: number })[
   return items.flatMap((item) => [{ ...item, depth }, ...flattenToc(item.subitems ?? [], depth + 1)]);
 }
 
-function themeRules(theme: keyof typeof READER_THEME_COLORS) {
+const THEME_STYLE_KEY = "bj-theme";
+
+/**
+ * The page colours as one stylesheet. Each chapter gets a single style element that is
+ * replaced on every change. epub.js themes add one sheet per theme and never remove the
+ * old one, so switching back and forth left an earlier theme in charge.
+ */
+function themeCss(theme: ReaderTheme) {
   const colors = READER_THEME_COLORS[theme];
-  return {
-    "html, body": {
-      background: `${colors.background} !important`,
-      color: `${colors.foreground} !important`,
-    },
-    body: {
-      "line-height": "1.65 !important",
-      "font-family": "Georgia, 'Iowan Old Style', 'Times New Roman', serif",
-      padding: "0 0.5em !important",
-    },
-    "p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6": {
-      color: `${colors.foreground} !important`,
-    },
-    a: { color: `${colors.link} !important` },
-    "::selection": { background: theme === "contrast" ? "#ffff00" : "#b4c6ff", color: "#000" },
-  };
+  const selection = theme === "contrast" ? "#ffff00" : "#b4c6ff";
+  return `
+html, body { background: ${colors.background} !important; color: ${colors.foreground} !important; }
+body {
+  line-height: 1.65 !important;
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  padding: 0 0.5em !important;
+}
+p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption, small, em, strong, b, i {
+  color: ${colors.foreground} !important;
+  background-color: transparent !important;
+}
+a, a * { color: ${colors.link} !important; }
+::selection { background: ${selection}; color: #000; }
+`;
+}
+
+function applyThemeTo(contents: Contents, theme: ReaderTheme) {
+  contents.addStylesheetCss(themeCss(theme), THEME_STYLE_KEY);
 }
 
 /**
@@ -245,14 +255,11 @@ export function EpubView({
         });
         renditionRef.current = rendition;
 
-        rendition.themes.register("paper", themeRules("paper"));
-        rendition.themes.register("night", themeRules("night"));
-        rendition.themes.register("contrast", themeRules("contrast"));
-        rendition.themes.select(themeRef.current);
         rendition.themes.fontSize(`${Math.round(scaleRef.current * 112)}%`);
 
         // Number the paragraphs of every chapter as it is drawn, and mark the current part.
         rendition.hooks.content.register((contents: Contents) => {
+          applyThemeTo(contents, themeRef.current);
           applyFocus(contents);
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
@@ -394,7 +401,11 @@ export function EpubView({
 
   useEffect(() => {
     themeRef.current = theme;
-    renditionRef.current?.themes.select(theme);
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+    for (const contents of rendition.getContents() as unknown as Contents[]) {
+      applyThemeTo(contents, theme);
+    }
   }, [theme]);
 
   useEffect(() => {

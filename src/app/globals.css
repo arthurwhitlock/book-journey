@@ -142,6 +142,80 @@
   color: var(--card-foreground);
 }
 
+/* The reader's own colours. The whole reader (bars, buttons, page) follows the page
+   colour the reader picked, so every label stays readable in Paper, Night and High contrast. */
+[data-reader-theme] {
+  background-color: var(--reader-frame);
+  color: var(--foreground);
+}
+[data-reader-theme="paper"] {
+  --reader-frame: #e9e4d8;
+  --background: #fbf8f1;
+  --foreground: #1d1b16;
+  --card: #f3eee3;
+  --card-foreground: #1d1b16;
+  --popover: #fbf8f1;
+  --popover-foreground: #1d1b16;
+  --primary: #1d1b16;
+  --primary-foreground: #fbf8f1;
+  --secondary: #ddd6c6;
+  --secondary-foreground: #1d1b16;
+  --muted: #ddd6c6;
+  --muted-foreground: #4f4a3f;
+  --accent: #d6cebc;
+  --accent-foreground: #1d1b16;
+  --border: rgb(29 27 22 / 22%);
+  --input: rgb(29 27 22 / 28%);
+  --ring: #1d4ed8;
+  --focus: #1d4ed8;
+}
+[data-reader-theme="night"] {
+  --reader-frame: #0b0c0f;
+  --background: #15171c;
+  --foreground: #ece9e2;
+  --card: #111318;
+  --card-foreground: #ece9e2;
+  --popover: #15171c;
+  --popover-foreground: #ece9e2;
+  --primary: #ece9e2;
+  --primary-foreground: #15171c;
+  --secondary: #262932;
+  --secondary-foreground: #ece9e2;
+  --muted: #262932;
+  --muted-foreground: #b9b5ab;
+  --accent: #2d313b;
+  --accent-foreground: #ece9e2;
+  --border: rgb(236 233 226 / 16%);
+  --input: rgb(236 233 226 / 22%);
+  --ring: #93b4ff;
+  --focus: #ffd24a;
+}
+[data-reader-theme="contrast"] {
+  --reader-frame: #000000;
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #000000;
+  --card-foreground: #ffffff;
+  --popover: #000000;
+  --popover-foreground: #ffffff;
+  --primary: #ffff00;
+  --primary-foreground: #000000;
+  --secondary: #000000;
+  --secondary-foreground: #ffffff;
+  --muted: #000000;
+  --muted-foreground: #ffffff;
+  --accent: #ffff00;
+  --accent-foreground: #000000;
+  --border: #ffffff;
+  --input: #ffffff;
+  --ring: #ffff00;
+  --focus: #ffff00;
+}
+[data-reader-theme="contrast"] .bj-surface,
+[data-reader-theme].bj-surface {
+  background-color: var(--reader-frame);
+}
+
 /* Respect the system "reduce motion" setting everywhere. */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -5,20 +5,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   BookCheck,
+  Check,
   CloudDownload,
   Crosshair,
-  Eye,
-  EyeOff,
-  Flag,
   Loader2,
   Minus,
+  MoveDown,
   Plus,
   RotateCcw,
+  Settings2,
   SkipForward,
   TriangleAlert,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -32,6 +41,7 @@ type QueueEntry = {
   name: string;
   status: "waiting" | "reading" | "done";
   isSkipped: boolean;
+  isAway?: boolean;
   position: number;
 };
 
@@ -102,6 +112,8 @@ export function SessionReader({
   );
   const [roomBookState, setRoomBookState] = useState<"idle" | "loading" | "error">("idle");
   const autoOpenedRef = useRef<string | null>(null);
+  // The book the host's device already tried to upload, so it is uploaded once.
+  const autoSharedRef = useRef<string | null>(null);
   const passage = reading?.passage ?? null;
   const focus: FocusPassage | null =
     bookMatches && passage ? { section: passage.section, start: passage.start, end: passage.end } : null;
@@ -112,7 +124,7 @@ export function SessionReader({
   const currentReader = queue.find((item) => item.status === "reading") ?? null;
   const nextReader = useMemo(() => {
     const waiting = queue
-      .filter((item) => item.status === "waiting" && !item.isSkipped)
+      .filter((item) => item.status === "waiting" && !item.isSkipped && !item.isAway)
       .sort((a, b) => a.position - b.position);
     const after = currentReader ? waiting.find((item) => item.position > currentReader.position) : null;
     return after ?? waiting[0] ?? null;
@@ -175,6 +187,7 @@ export function SessionReader({
   const shareOpenedBook = useCallback(async () => {
     const book = readerRef.current?.getOpenBook();
     if (!book) return;
+    autoSharedRef.current = bookId(book);
     setBusy("share");
     let shared = false;
     try {
@@ -192,7 +205,7 @@ export function SessionReader({
       });
       shared = true;
       autoOpenedRef.current = bookId(book);
-      toast.success("The room can read this book now.");
+      toast.success("Everyone in the room can open this book now.");
     } catch (error) {
       toast.error(errorText(error, "The book couldn't be shared with the room. Try again."));
     } finally {
@@ -246,6 +259,22 @@ export function SessionReader({
     void openRoomBook();
   }, [bookMatches, openRoomBook, roomBookUrl, sharedId]);
 
+  // The host's book goes to the room by itself: when no book is shared yet, or the
+  // shared book is this one but its file isn't uploaded. A different book is only
+  // switched when the host asks, from the settings menu.
+  const openedId = openedBook ? bookId(openedBook) : null;
+  const needsUpload =
+    isHostOrMod &&
+    !isSessionEnded &&
+    reading !== undefined &&
+    Boolean(openedBook) &&
+    (!sharedBook || (bookMatches && !sharedBook.hasFile));
+  useEffect(() => {
+    if (!needsUpload || !openedId || busy !== null) return;
+    if (autoSharedRef.current === openedId) return;
+    void shareOpenedBook();
+  }, [busy, needsUpload, openedId, shareOpenedBook]);
+
   const saveWord = useCallback(
     async (selection: SelectedWord) => {
       await addWord({ sessionId, word: selection.word, context: selection.context || undefined });
@@ -267,158 +296,219 @@ export function SessionReader({
       : `${focus.end - focus.start + 1} ${focus.end === focus.start ? "paragraph" : "paragraphs"}`
     : null;
 
-  const turnLine = currentReader
-    ? viewerIsReading
-      ? "Your turn to read"
-      : `${currentReader.name} is reading`
-    : "No one is reading yet";
-
   const canShare = isHostOrMod && !isSessionEnded && Boolean(openedBook);
   const shareLabel = !sharedBook
-    ? "Share with the room"
+    ? "Share the book with the room"
     : !bookMatches
       ? "Switch the room to this book"
       : !sharedBook.hasFile
-        ? "Share the file with the room"
+        ? "Upload the book for the room"
         : null;
+
+  // One clear action: the reader says they are done; otherwise the host moves the turn on.
+  const primaryAction =
+    isSessionEnded
+      ? null
+      : viewerIsReading
+        ? {
+            label: "Done reading",
+            busyKey: "finish",
+            icon: <Check aria-hidden="true" />,
+            disabled: false,
+            onClick: () =>
+              void run("finish", () => finishMyTurn({ sessionId }), "Your turn couldn't be finished."),
+          }
+        : isHostOrMod
+          ? {
+              label: currentReader ? "Next reader" : "Start reading",
+              busyKey: "next",
+              icon: <SkipForward aria-hidden="true" />,
+              disabled: !currentReader && !nextReader,
+              onClick: () =>
+                void run("next", () => advanceQueue({ sessionId }), "The queue couldn't move on."),
+            }
+          : null;
+
+  const showSettings = !isSessionEnded && (isHostOrMod || (canMovePart && bookMatches));
+  const keepOpen = (event: Event) => event.preventDefault();
 
   const sessionBar = (
     <div className="flex flex-col gap-1.5 px-2 py-1.5 text-sm">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <p
+      <div className="flex flex-wrap items-center gap-2">
+        <div
           className={cn(
-            "rounded-full px-2.5 py-0.5 text-xs font-semibold",
+            "flex min-w-0 items-center gap-2.5 rounded-xl px-3 py-1.5",
             viewerIsReading ? "bg-[#ffd24a] text-black" : "bg-muted text-foreground",
           )}
           aria-live="polite"
         >
-          {turnLine}
-        </p>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-2.5 shrink-0 rounded-full",
+              currentReader
+                ? viewerIsReading
+                  ? "bg-black"
+                  : "bg-primary motion-safe:animate-pulse"
+                : "bg-muted-foreground/50",
+            )}
+          />
+          <div className="min-w-0 leading-tight">
+            <p
+              className={cn(
+                "text-[11px] font-semibold uppercase tracking-wide",
+                viewerIsReading ? "text-black/70" : "text-muted-foreground",
+              )}
+            >
+              {currentReader ? (viewerIsReading ? "Your turn" : "Reading now") : "Waiting to start"}
+            </p>
+            <p className="truncate text-base font-bold">
+              {currentReader ? (viewerIsReading ? "Read the highlighted part" : currentReader.name) : "No one is reading yet"}
+            </p>
+          </div>
+          {partLabel ? (
+            <span
+              className={cn(
+                "hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium sm:inline",
+                viewerIsReading ? "bg-black/10" : "bg-background/70",
+              )}
+            >
+              {partLabel}
+            </span>
+          ) : null}
+        </div>
+
         {nextReader ? (
-          <p className="text-xs text-muted-foreground">
-            Next: <span className="font-medium text-foreground">{viewerIsNext ? "you" : nextReader.name}</span>
+          <p className="min-w-0 truncate text-xs text-muted-foreground">
+            Up next:{" "}
+            <span className="font-semibold text-foreground">{viewerIsNext ? "you" : nextReader.name}</span>
           </p>
         ) : null}
-        {partLabel ? <p className="text-xs text-muted-foreground">· {partLabel}</p> : null}
 
-        <div className="ml-auto flex flex-wrap items-center gap-1">
+        <div className="ml-auto flex items-center gap-1">
           {focus ? (
-            <Button type="button" size="sm" variant="outline" onClick={() => setJumpToken((t) => t + 1)}>
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              aria-label="Go to the part"
+              title="Go to the part"
+              onClick={() => setJumpToken((t) => t + 1)}
+            >
               <Crosshair aria-hidden="true" />
-              Go to the part
             </Button>
           ) : null}
 
-          {canMovePart && bookMatches ? (
+          {primaryAction ? (
             <Button
               type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => void startHere()}
+              disabled={busy !== null || primaryAction.disabled}
+              onClick={primaryAction.onClick}
             >
-              {focus ? "Move the part here" : "Start the part here"}
-            </Button>
-          ) : null}
-
-          {viewerIsReading && !isSessionEnded ? (
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy !== null}
-              onClick={() => void run("finish", () => finishMyTurn({ sessionId }), "Your turn couldn't be finished.")}
-            >
-              <Flag aria-hidden="true" />
-              Finish my part
-            </Button>
-          ) : null}
-
-          {isHostOrMod && !isSessionEnded ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={viewerIsReading ? "outline" : "default"}
-              disabled={busy !== null || (!currentReader && !nextReader)}
-              onClick={() => void run("next", () => advanceQueue({ sessionId }), "The queue couldn't move on.")}
-            >
-              <SkipForward aria-hidden="true" />
-              {currentReader ? "Next reader" : "Start reading"}
-            </Button>
-          ) : null}
-
-          {canShare && shareLabel ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy !== null}
-              onClick={() => void shareOpenedBook()}
-            >
-              {busy === "share" ? (
+              {busy === primaryAction.busyKey ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />
               ) : (
-                <BookCheck aria-hidden="true" />
+                primaryAction.icon
               )}
-              {busy === "share" ? "Sharing…" : shareLabel}
+              {primaryAction.label}
             </Button>
           ) : null}
 
-          {isHostOrMod && !isSessionEnded && sharedBook ? (
-            <>
-              <div role="group" aria-label={`${formatLabel}s per turn`} className="flex items-center">
+          {showSettings ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`One ${formatLabel} less per turn`}
-                  disabled={busy !== null || passageSize <= 1}
-                  onClick={() =>
-                    void run("size", () => setSettings({ sessionId, passageSize: passageSize - 1 }), "The part size couldn't change.")
-                  }
+                  size="icon"
+                  variant="outline"
+                  aria-label="Reading settings"
+                  title="Reading settings"
                 >
-                  <Minus aria-hidden="true" />
+                  {busy === "share" ? (
+                    <Loader2 className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Settings2 aria-hidden="true" />
+                  )}
                 </Button>
-                <span
-                  className="min-w-[3.25rem] text-center text-xs tabular-nums"
-                  title={`${passageSize} ${passageSize === 1 ? formatLabel : `${formatLabel}s`} a turn`}
-                >
-                  {passageSize} / turn
-                </span>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label={`One ${formatLabel} more per turn`}
-                  disabled={busy !== null || passageSize >= 20}
-                  onClick={() =>
-                    void run("size", () => setSettings({ sessionId, passageSize: passageSize + 1 }), "The part size couldn't change.")
-                  }
-                >
-                  <Plus aria-hidden="true" />
-                </Button>
-              </div>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-pressed={Boolean(reading?.focusBlur)}
-                aria-label={reading?.focusBlur ? "Blur is on: turn it off" : "Blur is off: turn it on"}
-                title={reading?.focusBlur ? "Blur on" : "Blur off"}
-                disabled={busy !== null}
-                onClick={() =>
-                  void run("blur", () => setSettings({ sessionId, focusBlur: !reading?.focusBlur }), "The setting couldn't change.")
-                }
-              >
-                {reading?.focusBlur ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-              </Button>
-            </>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {canMovePart && bookMatches ? (
+                  <DropdownMenuItem disabled={busy !== null} onSelect={() => void startHere()}>
+                    <MoveDown aria-hidden="true" />
+                    {focus ? "Move the part to this page" : "Start the part on this page"}
+                  </DropdownMenuItem>
+                ) : null}
+
+                {canShare && shareLabel ? (
+                  <DropdownMenuItem disabled={busy !== null} onSelect={() => void shareOpenedBook()}>
+                    <BookCheck aria-hidden="true" />
+                    {busy === "share" ? "Uploading…" : shareLabel}
+                  </DropdownMenuItem>
+                ) : null}
+
+                {isHostOrMod && sharedBook ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>
+                      {passageSize} {passageSize === 1 ? formatLabel : `${formatLabel}s`} per turn
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem
+                      disabled={busy !== null || passageSize <= 1}
+                      onSelect={(event) => {
+                        keepOpen(event);
+                        void run(
+                          "size",
+                          () => setSettings({ sessionId, passageSize: passageSize - 1 }),
+                          "The part size couldn't change.",
+                        );
+                      }}
+                    >
+                      <Minus aria-hidden="true" />
+                      One {formatLabel} less
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={busy !== null || passageSize >= 20}
+                      onSelect={(event) => {
+                        keepOpen(event);
+                        void run(
+                          "size",
+                          () => setSettings({ sessionId, passageSize: passageSize + 1 }),
+                          "The part size couldn't change.",
+                        );
+                      }}
+                    >
+                      <Plus aria-hidden="true" />
+                      One {formatLabel} more
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuCheckboxItem
+                      checked={Boolean(reading?.focusBlur)}
+                      disabled={busy !== null}
+                      onSelect={keepOpen}
+                      onCheckedChange={(checked) =>
+                        void run(
+                          "blur",
+                          () => setSettings({ sessionId, focusBlur: checked }),
+                          "The setting couldn't change.",
+                        )
+                      }
+                    >
+                      Blur outside the part
+                    </DropdownMenuCheckboxItem>
+                  </>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
       </div>
 
       {sharedBook && openedBook && !bookMatches ? (
-        <p role="status" className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
-          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 py-1.5 text-xs text-foreground"
+        >
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
           The room is reading “{sharedBook.name}”.
           {roomBookUrl ? (
             <button
@@ -428,6 +518,8 @@ export function SessionReader({
             >
               Open the room&apos;s book
             </button>
+          ) : isHostOrMod ? (
+            " Switch the room to this book from the settings menu."
           ) : (
             " Open the same file to follow the part."
           )}
@@ -458,7 +550,7 @@ export function SessionReader({
         ? "Join the session to open the room's book here."
         : `Open your own copy of that ${sharedBook.format.toUpperCase()} file to follow the part.`
       : isHostOrMod
-        ? "Open a PDF or EPUB, then choose “Share with the room”. Everyone in the session can then read it here, and the file is deleted when the session ends."
+        ? "Open a PDF or EPUB. It is uploaded once, so everyone in the session can read it here without their own copy. The file is deleted when the session ends."
         : "You can still open one of your own and read along.";
   const emptyAction = canOpenRoomBook ? (
     <Button

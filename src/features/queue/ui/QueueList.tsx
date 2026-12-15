@@ -142,7 +142,7 @@ function SortableQueueItem({
             </button>
           )}
           <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-xs font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
-            {item.position}
+            {item.position + 1}
           </div>
           <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
             <AvatarImage src={item.image ?? undefined} alt={item.name} />

@@ -38,22 +38,39 @@ export const QueueStatusBar = memo(function QueueStatusBar({
     }
   }
 
-  const { currentReader, nextReader, viewerQueueItem, totalInQueue, isViewerReading } =
+  const { currentReader, nextReader, viewerQueueItem, totalInQueue, isViewerReading, viewerPlace } =
     useMemo(() => {
       const cr = queue.find((item) => item.status === "reading");
-      const nr = queue.find((item) => item.status === "waiting" && !item.isSkipped);
+      // Turns go round in queue order, starting after whoever is reading now.
+      const waiting = queue
+        .filter((item) => item.status === "waiting" && !item.isSkipped)
+        .sort((a, b) => a.position - b.position);
+      const pivot = cr?.position ?? -1;
+      const lineUp = [
+        ...waiting.filter((item) => item.position > pivot),
+        ...waiting.filter((item) => item.position <= pivot),
+      ];
       const vqi = viewerUserId
         ? queue.find((item) => item.userId === viewerUserId)
         : undefined;
+      const place = vqi ? lineUp.findIndex((item) => item.userId === vqi.userId) : -1;
       const total = queue.filter((item) => item.status !== "done").length;
       return {
         currentReader: cr,
-        nextReader: nr,
+        nextReader: lineUp[0],
         viewerQueueItem: vqi,
         totalInQueue: total,
         isViewerReading: vqi?.status === "reading",
+        viewerPlace: place,
       };
     }, [queue, viewerUserId]);
+
+  const placeText =
+    viewerPlace < 0
+      ? null
+      : viewerPlace === 0
+        ? "You're next."
+        : `${viewerPlace} ${viewerPlace === 1 ? "reader" : "readers"} before you.`;
 
   if (!currentReader) {
     return (
@@ -94,12 +111,9 @@ export const QueueStatusBar = memo(function QueueStatusBar({
               Skip tag active
               {viewerQueueItem.skipReason ? `: ${viewerQueueItem.skipReason}` : ""}
             </div>
-          ) : !isViewerReading && viewerQueueItem?.status === "waiting" ? (
-            <div className="rounded-xl border border-black/8 bg-black/3 px-3 py-2 text-xs text-muted-foreground dark:border-white/10 dark:bg-white/5">
-              Your position:{" "}
-              <span className="font-semibold text-foreground">
-                #{viewerQueueItem.position}
-              </span>
+          ) : !isViewerReading && viewerQueueItem?.status === "waiting" && placeText ? (
+            <div className="rounded-xl border border-black/8 bg-black/3 px-3 py-2 text-sm font-medium text-foreground dark:border-white/10 dark:bg-white/5">
+              {placeText}
             </div>
           ) : null}
 
@@ -112,7 +126,7 @@ export const QueueStatusBar = memo(function QueueStatusBar({
                 disabled={isAdvancing}
                 className="h-8 text-xs"
               >
-                {isAdvancing ? "Starting..." : "Start queue"}
+                {isAdvancing ? "Starting..." : "Start reading"}
               </Button>
             ) : null}
           </div>
@@ -135,10 +149,7 @@ export const QueueStatusBar = memo(function QueueStatusBar({
         <div className="mb-3 flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-xs font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
             <Mic2 className="size-3 text-indigo-500" />
-            Now reading
-            {isViewerReading ? (
-              <span className="ml-1 font-semibold text-indigo-500">. You</span>
-            ) : null}
+            {isViewerReading ? "Your turn" : "Reading now"}
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span>{totalInQueue} in queue</span>
@@ -168,8 +179,8 @@ export const QueueStatusBar = memo(function QueueStatusBar({
               {currentReader.name}
             </p>
             {isViewerReading ? (
-              <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                It&apos;s your turn to read.
+              <p className="mt-0.5 inline-block rounded-full bg-[#ffd24a] px-2 py-0.5 text-xs font-semibold text-black">
+                Read the highlighted part, then press Done reading.
               </p>
             ) : null}
           </div>
@@ -181,12 +192,9 @@ export const QueueStatusBar = memo(function QueueStatusBar({
             Skip tag active
             {viewerQueueItem.skipReason ? `: ${viewerQueueItem.skipReason}` : ""}
           </div>
-        ) : !isViewerReading && viewerQueueItem?.status === "waiting" ? (
-          <div className="mt-3 rounded-xl border border-black/8 bg-black/3 px-3 py-2 text-xs text-muted-foreground dark:border-white/10 dark:bg-white/5">
-            Your position:{" "}
-            <span className="font-semibold text-foreground">
-              #{viewerQueueItem.position}
-            </span>
+        ) : !isViewerReading && viewerQueueItem?.status === "waiting" && placeText ? (
+          <div className="mt-3 rounded-xl border border-black/8 bg-black/3 px-3 py-2 text-sm font-medium text-foreground dark:border-white/10 dark:bg-white/5">
+            {placeText}
           </div>
         ) : null}
 
@@ -220,7 +228,7 @@ export const QueueStatusBar = memo(function QueueStatusBar({
               disabled={isAdvancing}
               className="h-8 text-xs"
             >
-              {isAdvancing ? "Advancing..." : "Advance queue"}
+              {isAdvancing ? "Moving on..." : "Next reader"}
             </Button>
           </div>
         ) : null}

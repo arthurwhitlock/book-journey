@@ -65,7 +65,6 @@ export function SessionRoomPageClient({
   const requestPrivateJoin = useMutation(
     api.sessions.requestPrivateSessionJoinServer,
   );
-  const advanceQueue = useMutation(api.queue.advanceQueueServer);
   const addUserToQueue = useMutation(api.queue.addUserToQueueServer);
   const removeFromQueue = useMutation(api.queue.removeFromQueueServer);
   const reorderQueue = useMutation(api.queue.reorderQueueServer);
@@ -184,16 +183,17 @@ export function SessionRoomPageClient({
       queue === undefined);
 
   const safeParticipants = useMemo(() => participants ?? [], [participants]);
-  const safeQueue = useMemo(() => queue ?? [], [queue]);
+  // People who left the voice channel stay on record but are not shown in the queue.
+  const safeQueue = useMemo(() => (queue ?? []).filter((item) => !item.isAway), [queue]);
   const addableParticipants = useMemo(
     () =>
       safeParticipants.filter(
         (participant) =>
-          !safeQueue.some(
+          !(queue ?? []).some(
             (queueItem) => queueItem.userId === participant.userId,
           ),
       ),
-    [safeParticipants, safeQueue],
+    [safeParticipants, queue],
   );
   const safeIsCurrentUserParticipant = Boolean(isCurrentUserParticipant);
   const premidState = useMemo(
@@ -421,10 +421,6 @@ export function SessionRoomPageClient({
     } finally {
       setIsJoiningAsGuest(false);
     }
-  }
-
-  async function handleAdvanceQueue() {
-    await advanceQueue({ sessionId: sessionIdAsConvex });
   }
 
   async function handleJoinFromEntryLayer() {
@@ -889,10 +885,6 @@ export function SessionRoomPageClient({
                           queue={safeQueue}
                           viewerUserId={details.viewerUserId}
                           isPasscodeProtected={details.isPasscodeProtected}
-                          canManageQueue={
-                            isHostOrMod && canUseQueueControls
-                          }
-                          onAdvance={handleAdvanceQueue}
                         />
                         <QueueList
                           queue={safeQueue}
