@@ -1,14 +1,13 @@
 "use client";
 
-import { Lock, Mic2 } from "lucide-react";
-import { memo, useMemo, useState, type CSSProperties } from "react";
+import { Lock } from "lucide-react";
+import { memo, useMemo, useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { PanelSection, PanelSectionHeader, PanelSectionTitle } from "@/components/ui/panel-section";
 import { getInitials } from "@/lib/formatters";
 import type { QueueItem } from "@/features/queue/types";
-import { useThemeGlow } from "@/hooks/useThemeGlow";
 
 type QueueStatusBarProps = {
   queue: QueueItem[];
@@ -25,7 +24,6 @@ export const QueueStatusBar = memo(function QueueStatusBar({
   canManageQueue,
   onAdvance,
 }: QueueStatusBarProps) {
-  const { cardShadow, orb } = useThemeGlow();
   const [isAdvancing, setIsAdvancing] = useState(false);
 
   async function handleAdvance() {
@@ -72,167 +70,101 @@ export const QueueStatusBar = memo(function QueueStatusBar({
         ? "You're next."
         : `${viewerPlace} ${viewerPlace === 1 ? "reader" : "readers"} before you.`;
 
+  const viewerNote =
+    !isViewerReading && viewerQueueItem?.isSkipped ? (
+      <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+        You&apos;re marked as skipped{viewerQueueItem.skipReason ? `: ${viewerQueueItem.skipReason}` : "."}
+      </p>
+    ) : !isViewerReading && viewerQueueItem?.status === "waiting" && placeText ? (
+      <p className="mt-2 text-sm font-medium text-foreground">{placeText}</p>
+    ) : null;
+
   if (!currentReader) {
     return (
-      <Card
-        className="border-white/45 bg-white/66 backdrop-blur-md dark:border-white/15 dark:bg-white/7"
-        style={{ boxShadow: cardShadow }}
-      >
-        <CardContent className="space-y-3 px-4 py-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-xs font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
-                <Mic2 className="size-3 text-indigo-500" />
-                Queue ready
-              </div>
-              <p className="text-base font-semibold text-foreground">No active reader</p>
-              <p className="text-sm text-muted-foreground">
-                {totalInQueue > 0
-                  ? `${totalInQueue} reader${totalInQueue === 1 ? "" : "s"} waiting for the next turn.`
-                  : "No one is waiting yet. Join the queue to start the room flow."}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="rounded-full border border-black/8 bg-white/75 px-2.5 py-1 dark:border-white/12 dark:bg-white/10">
-                {totalInQueue} active
-              </span>
-              {isPasscodeProtected ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-black/8 bg-white/75 px-2.5 py-1 dark:border-white/12 dark:bg-white/10">
-                  <Lock className="size-3.5" />
-                  Protected
-                </span>
-              ) : null}
-            </div>
-          </div>
-
-          {!isViewerReading && viewerQueueItem?.isSkipped ? (
-            <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300">
-              <span className="font-semibold">Your queue status:</span>{" "}
-              Skip tag active
-              {viewerQueueItem.skipReason ? `: ${viewerQueueItem.skipReason}` : ""}
-            </div>
-          ) : !isViewerReading && viewerQueueItem?.status === "waiting" && placeText ? (
-            <div className="rounded-xl border border-black/8 bg-black/3 px-3 py-2 text-sm font-medium text-foreground dark:border-white/10 dark:bg-white/5">
-              {placeText}
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {canManageQueue && totalInQueue > 0 && onAdvance ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void handleAdvance()}
-                disabled={isAdvancing}
-                className="h-8 text-xs"
-              >
-                {isAdvancing ? "Starting..." : "Start reading"}
-              </Button>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
+      <PanelSection>
+        <PanelSectionHeader>
+          <PanelSectionTitle>Reading now</PanelSectionTitle>
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            {totalInQueue} in queue
+            {isPasscodeProtected ? <Lock className="size-3" aria-label="Protected" /> : null}
+          </span>
+        </PanelSectionHeader>
+        <p className="text-sm text-muted-foreground">
+          {totalInQueue > 0
+            ? `No one is reading yet. ${totalInQueue} ${totalInQueue === 1 ? "reader is" : "readers are"} waiting.`
+            : "No one is reading yet. Join the queue to start."}
+        </p>
+        {viewerNote}
+        {canManageQueue && totalInQueue > 0 && onAdvance ? (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void handleAdvance()}
+            disabled={isAdvancing}
+            className="mt-2.5 h-8 w-full text-xs"
+          >
+            {isAdvancing ? "Starting..." : "Start reading"}
+          </Button>
+        ) : null}
+      </PanelSection>
     );
   }
 
   return (
-    <Card
-      className="relative overflow-hidden border-white/45 bg-white/66 backdrop-blur-md dark:border-white/15 dark:bg-white/7"
-      style={{ boxShadow: cardShadow }}
-    >
-      <div
-        className="pointer-events-none absolute -top-8 left-1/2 size-40 -translate-x-1/2 rounded-full opacity-25 blur-3xl"
-        style={{ background: orb }}
-      />
+    <PanelSection>
+      <PanelSectionHeader>
+        <PanelSectionTitle>{isViewerReading ? "Your turn" : "Reading now"}</PanelSectionTitle>
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          {totalInQueue} in queue
+          {isPasscodeProtected ? <Lock className="size-3" aria-label="Protected" /> : null}
+        </span>
+      </PanelSectionHeader>
 
-      <CardContent className="relative px-4 py-3.5">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/55 bg-white/70 px-2.5 py-1 text-xs font-medium text-muted-foreground dark:border-white/15 dark:bg-white/10">
-            <Mic2 className="size-3 text-indigo-500" />
-            {isViewerReading ? "Your turn" : "Reading now"}
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>{totalInQueue} in queue</span>
-            {isPasscodeProtected ? <Lock className="size-3" /> : null}
-          </div>
+      <div className="flex items-center gap-2.5">
+        <div className="relative shrink-0">
+          <Avatar className="size-9">
+            <AvatarImage src={currentReader.image ?? undefined} alt={currentReader.name} />
+            <AvatarFallback className="text-sm font-semibold">{getInitials(currentReader.name)}</AvatarFallback>
+          </Avatar>
+          <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card" />
         </div>
-
-        <div className="flex items-center gap-3">
-          <div className="relative shrink-0">
-            <Avatar
-              className="size-11 ring-2"
-              style={{ "--tw-ring-color": `${orb}55` } as CSSProperties}
-            >
-              <AvatarImage src={currentReader.image ?? undefined} alt={currentReader.name} />
-              <AvatarFallback className="text-base font-semibold">
-                {getInitials(currentReader.name)}
-              </AvatarFallback>
-            </Avatar>
-            <span className="absolute bottom-0 right-0 flex size-3">
-              <span className="absolute inline-flex size-3 animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-1 ring-white dark:ring-black/40" />
-            </span>
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-base font-semibold text-foreground">
-              {currentReader.name}
-            </p>
-            {isViewerReading ? (
-              <p className="mt-0.5 inline-block rounded-full bg-[#ffd24a] px-2 py-0.5 text-xs font-semibold text-black">
-                Read the highlighted part, then press Done reading.
-              </p>
-            ) : null}
-          </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-foreground">{currentReader.name}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {isViewerReading ? "Read the highlighted part, then press Done reading." : "is reading aloud"}
+          </p>
         </div>
+      </div>
 
-        {!isViewerReading && viewerQueueItem?.isSkipped ? (
-          <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300">
-            <span className="font-semibold">Your queue status:</span>{" "}
-            Skip tag active
-            {viewerQueueItem.skipReason ? `: ${viewerQueueItem.skipReason}` : ""}
-          </div>
-        ) : !isViewerReading && viewerQueueItem?.status === "waiting" && placeText ? (
-          <div className="mt-3 rounded-xl border border-black/8 bg-black/3 px-3 py-2 text-sm font-medium text-foreground dark:border-white/10 dark:bg-white/5">
-            {placeText}
-          </div>
-        ) : null}
+      {viewerNote}
 
-        {nextReader ? (
-          <div className="mt-3 flex items-center gap-2 border-t border-black/6 pt-2.5 dark:border-white/8">
-            <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground/55">
-              Next up
+      {nextReader || (canManageQueue && onAdvance) ? (
+        <div className="mt-2.5 flex items-center gap-2">
+          {nextReader ? (
+            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="shrink-0">Next:</span>
+              <Avatar size="sm" className="size-5 shrink-0">
+                <AvatarImage src={nextReader.image ?? undefined} alt="" />
+                <AvatarFallback className="text-[10px]">{getInitials(nextReader.name)}</AvatarFallback>
+              </Avatar>
+              <span className="truncate font-medium text-foreground/80">{nextReader.name}</span>
             </span>
-            <Avatar size="sm" className="ring-1 ring-black/10 dark:ring-white/15">
-              <AvatarImage src={nextReader.image ?? undefined} alt={nextReader.name} />
-              <AvatarFallback className="text-xs">
-                {getInitials(nextReader.name)}
-              </AvatarFallback>
-            </Avatar>
-            <span className="truncate text-xs font-medium text-foreground/80">
-              {nextReader.name}
-            </span>
-          </div>
-        ) : null}
-
-        {canManageQueue && onAdvance ? (
-          <div
-            className={`flex justify-end ${
-              nextReader ? "mt-2.5" : "mt-3 border-t border-black/6 pt-2.5 dark:border-white/8"
-            }`}
-          >
+          ) : (
+            <span className="flex-1" />
+          )}
+          {canManageQueue && onAdvance ? (
             <Button
               type="button"
               size="sm"
               onClick={() => void handleAdvance()}
               disabled={isAdvancing}
-              className="h-8 text-xs"
+              className="h-7 shrink-0 text-xs"
             >
               {isAdvancing ? "Moving on..." : "Next reader"}
             </Button>
-          </div>
-        ) : null}
-      </CardContent>
-    </Card>
+          ) : null}
+        </div>
+      ) : null}
+    </PanelSection>
   );
 });

@@ -2,10 +2,9 @@
 
 import { useMutation } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
-import { BookOpenText } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PanelSection, PanelSectionHeader, PanelSectionTitle } from "@/components/ui/panel-section";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { JoinSessionButton } from "@/features/participants/ui/JoinSessionButton";
@@ -29,13 +28,14 @@ type SessionControlsCardProps = {
   isSessionEnded: boolean;
   showPasscodePrompt: boolean;
   onPasscodeVerified: () => void;
-  cardShadow: string;
+  /** No longer used: the panel draws its own frame. */
+  cardShadow?: string;
 };
 
 export function SessionControlsCard({
   sessionId,
   isHost,
-  isModerator,
+
   isRepeatEnabled,
   viewerUserId,
   safeIsCurrentUserParticipant,
@@ -45,7 +45,6 @@ export function SessionControlsCard({
   isSessionEnded,
   showPasscodePrompt,
   onPasscodeVerified,
-  cardShadow,
 }: SessionControlsCardProps) {
   const joinSession = useMutation(api.sessions.joinSessionServer);
   const verifySessionPasscode = useMutation(
@@ -180,17 +179,11 @@ export function SessionControlsCard({
   }
 
   return (
-    <Card
-      className="border-white/45 bg-white/68 backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-500 dark:border-white/15 dark:bg-white/8"
-      style={{ boxShadow: cardShadow }}
-    >
-      <CardHeader className="pb-2">
-        <CardTitle className="inline-flex items-center gap-2 text-base">
-          <BookOpenText className="size-4 text-indigo-500" />
-          Your actions
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2.5">
+    <PanelSection>
+      <PanelSectionHeader>
+        <PanelSectionTitle>Your actions</PanelSectionTitle>
+      </PanelSectionHeader>
+      <div className="space-y-3">
         <JoinSessionButton
           isParticipant={safeIsCurrentUserParticipant}
           isSessionEnded={isSessionEnded}
@@ -198,7 +191,7 @@ export function SessionControlsCard({
         />
 
         {showPasscodePrompt ? (
-          <div className="space-y-2.5 rounded-xl border border-white/40 bg-white/60 p-3 dark:border-white/[0.14] dark:bg-white/6">
+          <div className="space-y-2">
             <p className="text-sm font-medium text-foreground">
               Session Passcode
             </p>
@@ -224,11 +217,7 @@ export function SessionControlsCard({
         ) : null}
 
         {canUseQueueControls ? (
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Queue tools
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
               <JoinQueueButton
                 isParticipant={safeIsCurrentUserParticipant}
                 isInQueue={Boolean(viewerQueueItem)}
@@ -240,19 +229,18 @@ export function SessionControlsCard({
                 canSkip={viewerQueueItem?.status === "reading"}
                 onSkip={handleSkipTurn}
               />
-            </div>
           </div>
         ) : null}
 
         {canUseQueueControls &&
         safeIsCurrentUserParticipant &&
         viewerQueueItem ? (
-          <div className="space-y-2.5 rounded-xl border border-white/40 bg-white/60 p-3 dark:border-white/[0.14] dark:bg-white/6">
+          <div className="space-y-2 border-t border-border pt-3">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-medium text-foreground">Skip tag</p>
+                <p className="text-sm font-medium text-foreground">Skip me for now</p>
                 <p className="text-xs text-muted-foreground">
-                  Mark yourself as temporarily skipped in the queue.
+                  Stay in the queue, but your turns pass by.
                 </p>
               </div>
               <Switch
@@ -293,55 +281,28 @@ export function SessionControlsCard({
           </div>
         ) : null}
 
-        {(isHost || isModerator) && canUseQueueControls ? (
-          <details className="group open:space-y-2.5 xl:[open]" open>
-            <summary className="cursor-pointer list-none text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground transition-colors hover:text-foreground xl:hidden [&::-webkit-details-marker]:hidden">
-              <span className="inline-flex items-center gap-1">
-                Host tools
-                <span className="text-xs transition-transform group-open:rotate-180">
-                  &#9660;
-                </span>
-              </span>
-            </summary>
-            <div className="mt-2 space-y-2.5 xl:mt-0">
-              <p className="hidden text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground xl:block">
-                Host tools
-              </p>
-              {isHost && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-white/40 bg-white/60 px-3 py-2.5 dark:border-white/[0.14] dark:bg-white/6">
-                  <div>
-                    <p className="text-xs font-medium text-foreground">
-                      Repeat queue
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Automatically restart when everyone is done
-                    </p>
-                  </div>
-                  <Switch
-                    size="default"
-                    checked={Boolean(isRepeatEnabled)}
-                    onCheckedChange={() => {
-                      void toggleRepeatMode({ sessionId });
-                    }}
-                  />
-                </div>
-              )}
-
+        {isHost && canUseQueueControls ? (
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">Repeat queue</p>
+              <p className="text-xs text-muted-foreground">Start again when everyone has read.</p>
             </div>
-          </details>
+            <Switch
+              size="default"
+              checked={Boolean(isRepeatEnabled)}
+              onCheckedChange={() => {
+                void toggleRepeatMode({ sessionId });
+              }}
+            />
+          </div>
         ) : null}
 
         {isSessionEnded ? (
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">
-              Queue controls are disabled for ended sessions.
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Auto-deletes in 7 days.
-            </p>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            This session has ended, so the queue is closed. It deletes itself in 7 days.
+          </p>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </PanelSection>
   );
 }
