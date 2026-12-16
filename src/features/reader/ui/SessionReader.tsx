@@ -434,15 +434,17 @@ export function SessionReader({
       <div className="flex flex-wrap items-center gap-2">
         <div
           className={cn(
-            "flex min-w-0 items-center gap-2.5 rounded-xl px-3 py-1.5",
-            viewerIsReading ? "bg-[#ffd24a] text-black" : "bg-muted text-foreground",
+            "flex min-w-0 items-center gap-2.5 rounded-md border-l-4 px-3 py-1.5",
+            viewerIsReading
+              ? "border-[#c99700] bg-[#ffd24a] text-black"
+              : "border-primary/50 bg-muted/70 text-foreground",
           )}
           aria-live="polite"
         >
           <span
             aria-hidden="true"
             className={cn(
-              "size-2.5 shrink-0 rounded-full",
+              "size-2 shrink-0 rounded-full",
               currentReader
                 ? viewerIsReading
                   ? "bg-black"
@@ -466,7 +468,7 @@ export function SessionReader({
           {partLabel ? (
             <span
               className={cn(
-                "hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium sm:inline",
+                "hidden shrink-0 rounded-sm px-2 py-0.5 text-xs font-medium sm:inline",
                 viewerIsReading ? "bg-black/10" : "bg-background/70",
               )}
             >
@@ -487,7 +489,7 @@ export function SessionReader({
             <Button
               type="button"
               size="icon"
-              variant="outline"
+              variant="ghost"
               aria-label="Go to the part"
               title="Go to the part"
               onClick={() => setJumpToken((t) => t + 1)}
@@ -499,7 +501,7 @@ export function SessionReader({
           {canPick ? (
             <Button
               type="button"
-              variant={picking ? "secondary" : "outline"}
+              variant={picking ? "secondary" : "ghost"}
               aria-pressed={picking}
               title="Pick where reading starts"
               disabled={busy !== null}
@@ -514,7 +516,7 @@ export function SessionReader({
             <Button
               type="button"
               size="icon"
-              variant="outline"
+              variant="ghost"
               aria-label="Show my part full screen"
               title="Show my part full screen"
               onClick={() => setClosedTurnKey(null)}
@@ -547,7 +549,7 @@ export function SessionReader({
                 <Button
                   type="button"
                   size="icon"
-                  variant="outline"
+                  variant="ghost"
                   aria-label="Reading settings"
                   title="Reading settings"
                 >
@@ -744,7 +746,7 @@ export function SessionReader({
         picking ? (
           <div
             role="status"
-            className="flex items-center gap-2 rounded-md border border-[#e0a800]/70 bg-[#fff4cc] py-1.5 pl-3 pr-1.5 text-sm text-[#3d2f00] shadow-lg"
+            className="flex items-center gap-2 rounded-md border border-[#e0a800]/70 bg-[#fff4cc] py-1.5 pl-3 pr-1.5 text-sm text-[#3d2f00] shadow-md"
           >
             <MousePointerClick className="size-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0">

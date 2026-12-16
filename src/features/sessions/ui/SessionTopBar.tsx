@@ -3,7 +3,7 @@
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock3, Radio } from "lucide-react";
+import { ArrowLeft, Clock3 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -29,7 +29,7 @@ type SessionTopBarProps = {
   isSessionEnded: boolean;
   createdAt: number;
   endedAt?: number;
-  cardShadow: string;
+  cardShadow?: string;
 };
 
 function formatStartedAt(timestamp: number) {
@@ -66,7 +66,6 @@ export function SessionTopBar({
   isSessionEnded,
   createdAt,
   endedAt,
-  cardShadow,
 }: SessionTopBarProps) {
   const router = useRouter();
   const endSession = useMutation(api.sessions.endSessionServer);
@@ -128,27 +127,28 @@ export function SessionTopBar({
 
   return (
     <div className="animate-in fade-in slide-in-from-top-1 duration-500">
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-[1.35rem] border border-white/45 bg-white/62 px-2 py-1.5 backdrop-blur-md dark:border-white/15 dark:bg-white/8"
-        style={{ boxShadow: cardShadow }}
-      >
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card/92 px-2 py-1.5 shadow-sm backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             onClick={() => { router.push("/dashboard"); }}
-            className="w-fit"
+            className="w-fit text-muted-foreground hover:text-foreground"
           >
             <ArrowLeft className="mr-1.5 size-4" />
-            Back to Dashboard
+            Dashboard
           </Button>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/75 px-3 py-1 text-xs font-medium text-muted-foreground dark:border-white/12 dark:bg-white/10">
-            <Clock3 className="size-3.5 text-indigo-500" />
+          <span aria-hidden className="hidden h-4 w-px bg-border sm:block" />
+          <span className="inline-flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+            <Clock3 className="size-3.5" />
             Started {formatStartedAt(createdAt)}
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/75 px-3 py-1 text-xs font-medium text-foreground dark:border-white/12 dark:bg-white/10">
-            <Radio className={`size-3.5 ${isSessionEnded ? "text-slate-600" : "text-emerald-500"}`} />
+          <span className="inline-flex items-center gap-1.5 rounded-sm bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-foreground">
+            <span
+              aria-hidden
+              className={`size-1.5 rounded-full ${isSessionEnded ? "bg-muted-foreground" : "bg-emerald-600 motion-safe:animate-pulse"}`}
+            />
             {isSessionEnded ? "Ended" : "Live"} {elapsedLabel}
           </span>
         </div>
@@ -164,8 +164,9 @@ export function SessionTopBar({
           {!isHost && isParticipant && !isSessionEnded ? (
             <Button
               type="button"
-              variant="destructive"
+              variant="outline"
               size="sm"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => { void handleLeaveSession(); }}
               disabled={isLeavingSession}
             >
@@ -177,9 +178,10 @@ export function SessionTopBar({
               <AlertDialogTrigger asChild>
                 <Button
                   type="button"
-                  variant="destructive"
+                  variant="outline"
+                  size="sm"
                   disabled={isEndingSession}
-                  className="shadow-sm"
+                  className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
                 >
                   End session
                 </Button>
@@ -210,7 +212,7 @@ export function SessionTopBar({
         </div>
       </div>
       {endSessionErrorMessage || leaveSessionErrorMessage ? (
-        <p className="mt-2 text-xs text-red-500">
+        <p className="mt-2 text-xs text-destructive">
           {endSessionErrorMessage ?? leaveSessionErrorMessage}
         </p>
       ) : null}

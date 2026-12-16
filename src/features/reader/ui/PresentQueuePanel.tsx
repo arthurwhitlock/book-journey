@@ -41,7 +41,7 @@ export function PresentQueuePanel({
       <section aria-label="Reading now">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide opacity-70">Reading now</p>
         {current ? (
-          <p className="flex items-center gap-2 rounded-xl bg-[#ffd24a] px-3 py-2.5 text-lg font-bold text-black">
+          <p className="flex items-center gap-2 rounded-md bg-[#ffd24a] px-3 py-2.5 text-lg font-bold text-black">
             <BookOpen className="size-5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate">{current.name}</span>
             {current.userId === viewerUserId ? (
@@ -49,7 +49,7 @@ export function PresentQueuePanel({
             ) : null}
           </p>
         ) : (
-          <p className="rounded-xl border border-current/20 px-3 py-2.5 text-base opacity-80">No one is reading yet</p>
+          <p className="rounded-md border border-current/20 px-3 py-2.5 text-base opacity-80">No one is reading yet</p>
         )}
       </section>
 
@@ -65,7 +65,7 @@ export function PresentQueuePanel({
               <li
                 key={item.userId}
                 className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2 text-base",
+                  "flex items-center gap-3 rounded-md px-3 py-2 text-base",
                   index === 0 ? "bg-current/15 font-semibold" : "bg-current/5",
                 )}
               >

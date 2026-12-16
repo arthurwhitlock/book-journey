@@ -132,8 +132,8 @@ export function TurnFocusView({
       )}
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-6">
-        <span className="rounded-full bg-[#ffd24a] px-3 py-1 text-sm font-bold text-black">Your turn</span>
-        <h2 id={titleId} className="text-base font-semibold sm:text-lg">
+        <span className="rounded-sm bg-[#ffd24a] px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-black">Your turn</span>
+        <h2 id={titleId} className="font-display text-lg font-medium sm:text-xl">
           Read this part out loud
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -152,7 +152,7 @@ export function TurnFocusView({
       <footer className="shrink-0 border-t border-border px-4 py-3 sm:px-6">
         {requiredMs > 0 ? (
           <div
-            className="mb-3 h-1.5 overflow-hidden rounded-full bg-muted"
+            className="mb-3 h-1 overflow-hidden rounded-sm bg-muted"
             role="progressbar"
             aria-label="Reading time"
             aria-valuemin={0}
@@ -160,7 +160,7 @@ export function TurnFocusView({
             aria-valuenow={Math.round(progress * 100)}
           >
             <div
-              className="h-full rounded-full bg-[#ffd24a]"
+              className="h-full bg-[#e0a800]"
               style={{
                 width: `${progress * 100}%`,
                 transition: reducedMotion ? undefined : "width 500ms linear",

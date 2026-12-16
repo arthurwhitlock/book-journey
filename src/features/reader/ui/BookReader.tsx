@@ -499,7 +499,7 @@ export function BookReader({
       <section
         aria-label="Book reader"
         className={cn(
-          "bj-surface rounded-2xl border-2 border-dashed p-4 transition-colors duration-200 sm:p-5",
+          "bj-surface rounded-md border-2 border-dashed p-4 transition-colors duration-200 sm:p-5",
           isDragging ? "border-primary bg-primary/10" : "border-border",
           fill && "flex h-full min-h-0 flex-col items-center justify-center text-center",
           className,
@@ -520,7 +520,7 @@ export function BookReader({
           )}
         >
           <div className={cn("flex items-start gap-3", fill && "flex-col items-center")}>
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <BookOpen className="size-5" aria-hidden="true" />
             </span>
             <div>
@@ -758,7 +758,7 @@ export function BookReader({
         "relative flex flex-col overflow-hidden",
         presenting
           ? "fixed inset-0 z-[70] h-dvh w-screen"
-          : "bj-surface rounded-2xl border border-border",
+          : "bj-surface rounded-md border border-border shadow-sm",
         fill && !presenting && "h-full min-h-0",
         className,
       )}
@@ -785,7 +785,7 @@ export function BookReader({
         </h2>
 
         {presenting && currentReaderName ? (
-          <p className="flex items-center gap-2 rounded-full bg-[#ffd24a] px-4 py-1.5 text-black">
+          <p className="flex items-center gap-2 rounded-sm bg-[#ffd24a] px-3 py-1.5 text-black">
             <span className="text-xs font-semibold uppercase tracking-wide text-black/70">Reading now</span>
             <span className="text-lg font-bold">{currentReaderName}</span>
           </p>
@@ -802,7 +802,7 @@ export function BookReader({
             {chapters.length > 0 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" size="sm" variant="outline" aria-label="Chapters">
+                  <Button type="button" size="sm" variant="ghost" aria-label="Chapters">
                     <ListTree aria-hidden="true" />
                     <span className="hidden sm:inline">Chapters</span>
                   </Button>
@@ -831,7 +831,7 @@ export function BookReader({
 
             <Popover>
               <PopoverTrigger asChild>
-                <Button type="button" size="sm" variant="outline" aria-label="Page look">
+                <Button type="button" size="sm" variant="ghost" aria-label="Page look">
                   <Type aria-hidden="true" />
                   <span className="tabular-nums">{Math.round(prefs.scale * 100)}%</span>
                 </Button>
@@ -876,7 +876,7 @@ export function BookReader({
             <ListOrdered aria-hidden="true" />
             {sidePanelLabel}
             {sidePanelCount ? (
-              <span className="rounded-full bg-[#ffd24a] px-1.5 text-xs font-bold tabular-nums text-black">
+              <span className="rounded-sm bg-[#ffd24a] px-1.5 text-xs font-bold tabular-nums text-black">
                 {sidePanelCount}
               </span>
             ) : null}
@@ -886,7 +886,7 @@ export function BookReader({
         <Button
           type="button"
           size={presenting ? "default" : "icon-sm"}
-          variant={presenting ? "secondary" : "outline"}
+          variant={presenting ? "secondary" : "ghost"}
           onClick={togglePresent}
           aria-pressed={presenting}
           aria-label={presenting ? "Exit screen share view" : "Screen share view"}
@@ -1028,7 +1028,7 @@ export function BookReader({
         <Button
           type="button"
           size={presenting ? "lg" : "sm"}
-          variant="outline"
+          variant={presenting ? "outline" : "ghost"}
           onClick={() => viewRef.current?.prev()}
           className={presenting ? "bg-transparent text-inherit" : undefined}
         >
@@ -1084,7 +1084,7 @@ export function BookReader({
               }
               className={cn(
                 "w-full max-w-md overflow-hidden rounded-full",
-                presenting ? "h-1.5 bg-white/20" : "h-2 cursor-pointer bg-muted",
+                presenting ? "h-1.5 bg-white/20" : "h-1.5 cursor-pointer bg-muted",
               )}
             >
               <div
@@ -1126,7 +1126,7 @@ export function BookReader({
         <Button
           type="button"
           size={presenting ? "lg" : "sm"}
-          variant="outline"
+          variant={presenting ? "outline" : "ghost"}
           onClick={() => viewRef.current?.next()}
           className={presenting ? "bg-transparent text-inherit" : undefined}
         >
