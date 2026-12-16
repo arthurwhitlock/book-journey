@@ -43,7 +43,7 @@ function CoverPreview({
         "relative aspect-[8/4.7] overflow-hidden rounded-[24px] border border-black/8 bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:border-white/10 dark:from-white/12 dark:via-white/6 dark:to-black/30",
         coverUrl ? "bg-cover bg-center" : "",
       )}
-      style={coverUrl ? { backgroundImage: `url(${coverUrl})` } : undefined}
+      style={coverUrl ? { backgroundImage: `url(${JSON.stringify(coverUrl)})` } : undefined}
     >
       <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/24 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 p-4">

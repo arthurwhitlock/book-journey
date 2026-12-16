@@ -718,6 +718,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                             {normalizedEditBookCoverUrl || bookCoverUrl ? (
                               <img
                                 src={normalizedEditBookCoverUrl || bookCoverUrl}
+                                referrerPolicy="no-referrer"
                                 alt={
                                   normalizedEditBookTitle || session.bookTitle
                                 }
@@ -835,6 +836,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     {bookCoverUrl ? (
                       <img
                         src={bookCoverUrl}
+                        referrerPolicy="no-referrer"
                         alt={session.bookTitle}
                         className="h-24 w-16 shrink-0 rounded-md object-cover shadow-md ring-1 ring-black/10 dark:ring-white/10"
                       />
@@ -966,6 +968,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
           {bookCoverUrl ? (
             <img
               src={bookCoverUrl}
+              referrerPolicy="no-referrer"
               alt={session.bookTitle}
               className="h-16 w-11 shrink-0 rounded-md object-cover shadow-md ring-1 ring-black/10 sm:h-20 sm:w-14 dark:ring-white/10"
             />
