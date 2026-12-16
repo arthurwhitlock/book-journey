@@ -13,7 +13,7 @@ import {
 import { grantPasscodeAccess, hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { assertHost, assertHostOrModerator } from "./lib/permissions";
 import { deleteSharedBookFile } from "./lib/sharedBook";
-import { scheduleBoardRefresh } from "./lib/queueBoard";
+import { RECEIPT_AFTER_MS, scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
 import { internal } from "./_generated/api";
 import {
@@ -484,15 +484,24 @@ export const endSessionServer = mutation({
     });
     // Voice guests only matter while the session runs.
     await deleteVoiceGuests(ctx, args.sessionId);
-    // The Discord queue message says the session has ended and loses its buttons.
+    // The Discord queue message thanks everyone who read and loses its buttons; a little
+    // later the receipt goes to the server's log channel.
     await scheduleBoardRefresh(ctx, args.sessionId);
+    await ctx.scheduler.runAfter(RECEIPT_AFTER_MS, internal.discordBoard.postReceipt, {
+      sessionId: args.sessionId,
+    });
 
     const queue = await getQueueItemsByPosition(ctx, args.sessionId);
 
+    // Whoever is reading when the host ends the session gets that turn counted too.
+    const read = session.passage ? Math.max(0, session.passage.end - session.passage.start + 1) : 0;
     await Promise.all(
       queue.map((item) =>
         ctx.db.patch(item._id, {
           status: "done",
+          ...(item.status === "reading"
+            ? { turnsRead: (item.turnsRead ?? 0) + 1, paragraphsRead: (item.paragraphsRead ?? 0) + read }
+            : {}),
         }),
       ),
     );

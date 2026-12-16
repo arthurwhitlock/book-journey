@@ -143,6 +143,10 @@ export default defineSchema({
     leftAt: v.optional(v.number()),
     // Where they joined from. The Discord queue message shows "(from website)" for the site.
     joinedVia: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
+    // What they read in this session: finished turns, and paragraphs (EPUB) or pages (PDF)
+    // in them. The session receipt in Discord shows these as points.
+    turnsRead: v.optional(v.number()),
+    paragraphsRead: v.optional(v.number()),
   })
     .index("by_sessionId_position", ["sessionId", "position"])
     .index("by_sessionId_userId", ["sessionId", "userId"])
@@ -176,6 +180,8 @@ export default defineSchema({
     // Last time a post was tried, and why it failed, so page visits don't retry too often.
     triedAt: v.number(),
     error: v.optional(v.string()),
+    // After the session ended: when the receipt went to the server's log channel.
+    receiptAt: v.optional(v.number()),
   }).index("by_sessionId", ["sessionId"]),
 
   sessionPasscodeGrants: defineTable({

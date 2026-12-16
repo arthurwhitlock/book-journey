@@ -17,6 +17,9 @@ import { discordIdOfAuthUser } from "./voiceGuests";
  */
 
 const MAX_NAMES = 50;
+
+/** How long the thank-you message stays in the voice channel before the receipt replaces it. */
+export const RECEIPT_AFTER_MS = 2 * 60_000;
 const REFRESH_DELAY_MS = 1_000;
 
 export const queueBoardValidator = v.object({
@@ -36,6 +39,26 @@ export const queueBoardValidator = v.object({
   ),
   // People in the voice channel who aren't in the queue.
   notInQueue: v.array(v.object({ name: v.string(), discordId: v.optional(v.string()) })),
+  // Once the session has ended: who read and what they earned, for the thank-you
+  // message and the receipt in the server's log channel.
+  credits: v.optional(
+    v.object({
+      host: v.object({ name: v.string(), discordId: v.optional(v.string()) }),
+      readers: v.array(
+        v.object({
+          name: v.string(),
+          discordId: v.optional(v.string()),
+          turns: v.number(),
+          // One point per paragraph (EPUB) or page (PDF) read in a finished turn.
+          points: v.number(),
+        }),
+      ),
+      totalPoints: v.number(),
+      unit: v.union(v.literal("paragraph"), v.literal("page")),
+      startedAt: v.number(),
+      endedAt: v.number(),
+    }),
+  ),
 });
 
 export type QueueBoard = Infer<typeof queueBoardValidator>;
@@ -56,7 +79,7 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
     sessionUrl: `${siteUrl()}/s/${session._id}`,
     ended,
   };
-  if (ended) return { ...base, entries: [], notInQueue: [] };
+  if (ended) return { ...base, entries: [], notInQueue: [], credits: await creditsOf(ctx, session) };
 
   const queue = await ctx.db
     .query("queueItems")
@@ -100,6 +123,35 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
     }
   }
   return { ...base, entries, notInQueue: notInQueue.slice(0, MAX_NAMES) };
+}
+
+/** Everyone who joined the queue, with what they read, most first. */
+async function creditsOf(ctx: QueryCtx | MutationCtx, session: Doc<"sessions">): Promise<QueueBoard["credits"]> {
+  const queue = await ctx.db
+    .query("queueItems")
+    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", session._id))
+    .order("asc")
+    .collect();
+  const readers: NonNullable<QueueBoard["credits"]>["readers"] = [];
+  for (const item of queue) {
+    const profile = await ctx.db.get(item.userId);
+    readers.push({
+      name: nameOf(profile),
+      discordId: await discordIdOf(ctx, profile),
+      turns: item.turnsRead ?? 0,
+      points: item.paragraphsRead ?? 0,
+    });
+  }
+  readers.sort((a, b) => b.points - a.points || b.turns - a.turns);
+  const host = await ctx.db.get(session.createdBy);
+  return {
+    host: { name: nameOf(host), discordId: await discordIdOf(ctx, host) },
+    readers: readers.slice(0, MAX_NAMES),
+    totalPoints: readers.reduce((sum, reader) => sum + reader.points, 0),
+    unit: session.sharedBook?.format === "pdf" ? "page" : "paragraph",
+    startedAt: session.createdAt,
+    endedAt: session.endedAt ?? Date.now(),
+  };
 }
 
 export async function boardRowOf(ctx: QueryCtx | MutationCtx, sessionId: Id<"sessions">) {

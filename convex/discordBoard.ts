@@ -30,6 +30,7 @@ export const boardInternal = internalQuery({
       json: v.string(),
       existing: v.union(v.null(), v.object({ channelId: v.string(), messageId: v.string() })),
       lastBoard: v.union(v.null(), v.string()),
+      receiptAt: v.union(v.null(), v.number()),
     }),
   ),
   handler: async (ctx, args) => {
@@ -44,6 +45,7 @@ export const boardInternal = internalQuery({
       json: JSON.stringify(board),
       existing: row?.channelId && row.messageId ? { channelId: row.channelId, messageId: row.messageId } : null,
       lastBoard: row?.lastBoard ?? null,
+      receiptAt: row?.receiptAt ?? null,
     };
   },
 });
@@ -99,6 +101,58 @@ export const forgetBoardInternal = internalMutation({
     const row = await boardRowOf(ctx, args.sessionId);
     if (row && row.messageId === args.messageId) {
       await ctx.db.patch(row._id, { channelId: undefined, messageId: undefined, lastBoard: undefined });
+    }
+    return null;
+  },
+});
+
+/** The receipt is in the log channel; the queue message was deleted when the bot says so. */
+export const saveReceiptInternal = internalMutation({
+  args: { sessionId: v.id("sessions"), messageId: v.string(), deleted: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const row = await boardRowOf(ctx, args.sessionId);
+    if (!row) return null;
+    await ctx.db.patch(row._id, {
+      receiptAt: Date.now(),
+      ...(args.deleted && row.messageId === args.messageId
+        ? { channelId: undefined, messageId: undefined, lastBoard: undefined }
+        : {}),
+    });
+    return null;
+  },
+});
+
+/**
+ * After the session ends and the thank-you message has been up for a while,
+ * the bot posts the session's receipt (who read, points, total) in the
+ * server's log channel and deletes the message from the voice channel chat.
+ * If the bot can't (older bot, no log channel), the thank-you message stays.
+ */
+export const postReceipt = internalAction({
+  args: { sessionId: v.id("sessions") },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }): Promise<null> => {
+    const config = botConfig();
+    if (!config) return null;
+    const target = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
+    if (!target?.existing || !target.board.ended || !target.board.credits || target.receiptAt) return null;
+    let answer: { ok?: unknown; deleted?: unknown } | null;
+    try {
+      answer = (await callBot(`${config.base}/api/bookjourney/voice-room/receipt`, config.secret, {
+        ...target.existing,
+        board: target.board,
+      })) as { ok?: unknown; deleted?: unknown } | null;
+    } catch (error) {
+      console.warn("[discord-board] receipt failed:", (error as Error).message);
+      return null;
+    }
+    if (answer?.ok === true) {
+      await ctx.runMutation(internal.discordBoard.saveReceiptInternal, {
+        sessionId,
+        messageId: target.existing.messageId,
+        deleted: answer.deleted === true,
+      });
     }
     return null;
   },
