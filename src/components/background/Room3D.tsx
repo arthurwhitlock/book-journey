@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 
 import type { RoomPalette } from "./themes";
@@ -31,10 +31,11 @@ function seeded(seed: number) {
 type Book = { position: [number, number, number]; size: [number, number, number]; tilt: number; color: number };
 
 /** Books for one bookcase, standing on its shelves; positions are local to the case. */
-function fillCase(width: number, height: number, rows: number, rand: () => number): Book[] {
+function fillCase(width: number, height: number, rows: number, rand: () => number, skipRows: readonly number[] = []): Book[] {
   const books: Book[] = [];
   const rowH = height / rows;
   for (let row = 0; row < rows; row += 1) {
+    if (skipRows.includes(row)) continue;
     const floor = row * rowH + 0.04;
     let x = -width / 2 + 0.06;
     const end = width / 2 - 0.06;
@@ -68,6 +69,7 @@ function Bookcase({
   rows,
   seed,
   palette,
+  skipRows,
 }: {
   position: [number, number, number];
   rotationY?: number;
@@ -76,8 +78,14 @@ function Bookcase({
   rows: number;
   seed: number;
   palette: RoomPalette;
+  /** Shelves left empty for a page's own books. */
+  skipRows?: readonly number[];
 }) {
-  const books = useMemo(() => fillCase(width, height, rows, seeded(seed)), [width, height, rows, seed]);
+  const books = useMemo(
+    () => fillCase(width, height, rows, seeded(seed), skipRows),
+    // skipRows is one of two fixed arrays, so its identity is stable.
+    [width, height, rows, seed, skipRows],
+  );
   const instanced = useRef<THREE.InstancedMesh>(null);
 
   useEffect(() => {
@@ -324,7 +332,22 @@ function CameraDrift({ lively }: { lively: boolean }) {
   return null;
 }
 
-function Scene({ palette, isDark, lively }: { palette: RoomPalette; isDark: boolean; lively: boolean }) {
+/** The shelves of the two back bookcases that a page's stage fills (see ShelfStage). */
+export const STAGE_ROWS = [1, 2, 3] as const;
+const NO_ROWS: readonly number[] = [];
+
+function Scene({
+  palette,
+  isDark,
+  lively,
+  stage,
+}: {
+  palette: RoomPalette;
+  isDark: boolean;
+  lively: boolean;
+  stage?: ReactNode;
+}) {
+  const reserved = stage ? STAGE_ROWS : NO_ROWS;
   const { scene, gl, invalidate } = useThree();
   useEffect(() => {
     scene.fog = new THREE.Fog(palette.wall, 7, 15);
@@ -382,8 +405,8 @@ function Scene({ palette, isDark, lively }: { palette: RoomPalette; isDark: bool
       ))}
 
       {/* bookcases: two on the back wall around the window, one along each side */}
-      <Bookcase position={[-3.4, 0, -ROOM_D / 2 + 0.05]} width={3.6} height={3.9} rows={6} seed={11} palette={palette} />
-      <Bookcase position={[3.4, 0, -ROOM_D / 2 + 0.05]} width={3.6} height={3.9} rows={6} seed={23} palette={palette} />
+      <Bookcase position={[-3.4, 0, -ROOM_D / 2 + 0.05]} width={3.6} height={3.9} rows={6} seed={11} palette={palette} skipRows={reserved} />
+      <Bookcase position={[3.4, 0, -ROOM_D / 2 + 0.05]} width={3.6} height={3.9} rows={6} seed={23} palette={palette} skipRows={reserved} />
       <Bookcase position={[-ROOM_W / 2 + 0.05, 0, -1.2]} rotationY={Math.PI / 2} width={4} height={3.9} rows={6} seed={37} palette={palette} />
       <Bookcase position={[ROOM_W / 2 - 0.05, 0, -1.2]} rotationY={-Math.PI / 2} width={4} height={3.9} rows={6} seed={51} palette={palette} />
 
@@ -414,7 +437,7 @@ function Scene({ palette, isDark, lively }: { palette: RoomPalette; isDark: bool
       <FloorLamp position={[3.0, 0, -2.4]} color={palette.lamp} isDark={isDark} />
 
       <Dust color={palette.lamp} lively={lively} />
-      <CameraDrift lively={lively} />
+      {stage ? stage : <CameraDrift lively={lively} />}
     </>
   );
 }
@@ -425,12 +448,15 @@ export default function Room3D({
   lively,
   onReady,
   onFail,
+  stage,
 }: {
   palette: RoomPalette;
   isDark: boolean;
   lively: boolean;
   onReady?: () => void;
   onFail?: () => void;
+  /** A page's own things in the room; it then steers the camera itself. */
+  stage?: ReactNode;
 }) {
   return (
     <Canvas
@@ -445,7 +471,7 @@ export default function Room3D({
         window.requestAnimationFrame(() => onReady?.());
       }}
     >
-      <Scene palette={palette} isDark={isDark} lively={lively} />
+      <Scene palette={palette} isDark={isDark} lively={lively} stage={stage} />
     </Canvas>
   );
 }

@@ -10,7 +10,7 @@ type SupportBookJourneyCardProps = {
   compact?: boolean;
 };
 
-const SUPPORT_URL = "https://buymeacoffee.com/codewithilb";
+export const SUPPORT_URL = "https://buymeacoffee.com/codewithilb";
 
 export function SupportBookJourneyCard({
   compact = false,

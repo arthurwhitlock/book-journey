@@ -2,7 +2,7 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
-import { BookOpen } from "lucide-react";
+import { BookOpen, Library, LayoutList } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -16,14 +16,41 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ThemePicker } from "@/components/background/ThemePicker";
+import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
 import { SupportBookJourneyCard } from "@/components/support/SupportBookJourneyCard";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ThemeToggle } from "@/features/dashboard/ui/ThemeToggle";
+import { ShelfDashboard } from "@/features/dashboard/ui/ShelfDashboard";
 import { SessionsDashboardSection } from "@/features/sessions/ui/SessionsDashboardSection";
 import { Separator } from "@/components/ui/separator";
 import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
+import { cn } from "@/lib/utils";
 import { api } from "../../../convex/_generated/api";
+
+type DashboardLayout = "shelves" | "list";
+const LAYOUT_STORAGE_KEY = "bj-dashboard-layout";
+
+/**
+ * The shelves need a wide screen, motion and the 3D room. Phones, reduced
+ * motion and browsers without WebGL keep the plain list.
+ */
+function useShelvesFit() {
+  const [fits, setFits] = useState(false);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 900px)");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setFits(wide.matches && !reduced.matches);
+    update();
+    wide.addEventListener("change", update);
+    reduced.addEventListener("change", update);
+    return () => {
+      wide.removeEventListener("change", update);
+      reduced.removeEventListener("change", update);
+    };
+  }, []);
+  return fits;
+}
 
 export default function DashboardPage() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -37,6 +64,30 @@ export default function DashboardPage() {
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const syncStartedRef = useRef(false);
+  const { can3D, show3D, view, setView } = useBackgroundTheme();
+  const shelvesFit = useShelvesFit();
+  const [layout, setLayout] = useState<DashboardLayout>("shelves");
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(LAYOUT_STORAGE_KEY) === "list") setLayout("list");
+    } catch {
+      // Storage can be blocked; the default stays.
+    }
+  }, []);
+
+  function chooseLayout(next: DashboardLayout) {
+    setLayout(next);
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // Storage can be blocked; the choice lasts for this visit.
+    }
+    if (next === "shelves" && view !== "3d") setView("3d");
+  }
+
+  const canShelves = can3D && shelvesFit;
+  const shelfMode = canShelves && layout === "shelves" && show3D;
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -108,9 +159,15 @@ export default function DashboardPage() {
   const initials = userName.slice(0, 1).toUpperCase();
 
   return (
-    <main className="relative min-h-screen">
+    <main className={cn("relative min-h-screen", shelfMode && "pointer-events-none")}>
       <div className="relative z-10 mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-10">
-        <header className="flex flex-col gap-4 animate-in fade-in duration-500 sm:flex-row sm:items-end sm:justify-between">
+        <header
+          className={cn(
+            "flex flex-col gap-4 animate-in fade-in duration-500 sm:flex-row sm:items-end sm:justify-between",
+            shelfMode &&
+              "pointer-events-auto rounded-md border border-border bg-card/90 px-4 py-3 shadow-sm backdrop-blur-sm sm:items-center",
+          )}
+        >
           <div>
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
               BookJourney
@@ -118,9 +175,26 @@ export default function DashboardPage() {
             <h1 className="font-display text-4xl font-medium tracking-tight text-foreground">
               Welcome back, {userName}
             </h1>
+            {shelfMode && profileSyncError ? (
+              <p className="text-xs text-muted-foreground">Profile sync warning: {profileSyncError}</p>
+            ) : null}
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+            {canShelves ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => chooseLayout(shelfMode ? "list" : "shelves")}
+              >
+                {shelfMode ? (
+                  <LayoutList className="size-4" aria-hidden="true" />
+                ) : (
+                  <Library className="size-4" aria-hidden="true" />
+                )}
+                {shelfMode ? "List view" : "Shelf view"}
+              </Button>
+            ) : null}
             <Button asChild variant="outline">
               <Link href="/read">
                 <BookOpen className="size-4" aria-hidden="true" />
@@ -158,6 +232,13 @@ export default function DashboardPage() {
           </div>
         </header>
 
+        {shelfMode ? (
+          <ShelfDashboard
+            isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)}
+            onUseList={() => chooseLayout("list")}
+          />
+        ) : (
+        <>
         <Separator className="my-6 bg-border" />
 
         {/* Sessions take the full width; the side column holds tips and support. */}
@@ -191,6 +272,8 @@ export default function DashboardPage() {
             <SupportBookJourneyCard compact />
           </div>
         </div>
+        </>
+        )}
       </div>
     </main>
   );
