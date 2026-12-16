@@ -131,6 +131,9 @@ export default defineSchema({
     // Set while a reader who was in the voice channel has left it. They keep their place
     // and what they read, but are hidden from the queue and skipped until they come back.
     awaySince: v.optional(v.number()),
+    // Set when the reader pressed Leave the queue in Discord. Like awaySince, but the
+    // voice channel doesn't bring them back; only joining again does.
+    leftAt: v.optional(v.number()),
   })
     .index("by_sessionId_position", ["sessionId", "position"])
     .index("by_sessionId_userId", ["sessionId", "userId"])

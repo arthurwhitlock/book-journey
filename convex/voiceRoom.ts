@@ -166,6 +166,8 @@ async function markPresence(
   let leftReader: (typeof queue)[number] | null = null;
   for (const item of queue) {
     if (item.userId === hostId) continue;
+    // Left with the Discord button: staying in the channel doesn't put them back.
+    if (item.leftAt) continue;
     if (present.has(item.userId)) {
       if (item.awaySince || !item.inVoiceAt || now - item.inVoiceAt > SYNC_EVERY_MS / 2) {
         await ctx.db.patch(item._id, { inVoiceAt: now, awaySince: undefined });
