@@ -213,6 +213,9 @@ export function EpubView({
 
   // The part after moving it past chapter ends; this is what the page shows.
   const [resolvedFocus, setResolvedFocus] = useState<FocusPassage | null>(null);
+  // Which requested part resolvedFocus was worked out from. Resolving is async, so for a
+  // moment after the part moves resolvedFocus still holds the old one.
+  const [resolvedFromKey, setResolvedFromKey] = useState<string | null>(null);
   const focusStateRef = useRef({ focus: null as FocusPassage | null, blur: false, css: "" });
   const pendingJumpRef = useRef<FocusPassage | null>(null);
   const lastJumpTokenRef = useRef<number | undefined>(undefined);
@@ -585,18 +588,25 @@ export function EpubView({
   const focusSection = focus?.section;
   const focusStart = focus?.start;
   const focusEnd = focus?.end;
+  const requestedKey =
+    focusSection === undefined || focusStart === undefined || focusEnd === undefined
+      ? null
+      : `${focusSection}:${focusStart}:${focusEnd}`;
 
   useEffect(() => {
     if (!isReady) return;
     if (focusSection === undefined || focusStart === undefined || focusEnd === undefined) {
       setResolvedFocus(null);
+      setResolvedFromKey(null);
       return;
     }
     const requested = { section: focusSection, start: focusStart, end: focusEnd };
+    const key = `${focusSection}:${focusStart}:${focusEnd}`;
     let cancelled = false;
     void normalizePassage(requested).then((normalized) => {
       if (cancelled) return;
       setResolvedFocus((current) => (samePassage(current, normalized) ? current : normalized));
+      setResolvedFromKey(key);
       if (!samePassage(normalized, requested)) onFocusNormalizedRef.current?.(normalized);
     });
     return () => {
@@ -653,6 +663,9 @@ export function EpubView({
   // Turn to the part when asked (a new turn, or "Go to the part").
   useEffect(() => {
     if (!isReady || !resolvedFocus || jumpToken === undefined) return;
+    // Wait until the new part is worked out, or the jump goes to the old one
+    // (after a pick, that was often the start of the book).
+    if (resolvedFromKey !== requestedKey) return;
     if (lastJumpTokenRef.current === jumpToken) return;
     lastJumpTokenRef.current = jumpToken;
     const rendition = renditionRef.current;
@@ -674,7 +687,7 @@ export function EpubView({
     if (!section) return;
     pendingJumpRef.current = resolvedFocus;
     void rendition.display(section.href);
-  }, [isReady, resolvedFocus, jumpToken]);
+  }, [isReady, resolvedFocus, jumpToken, resolvedFromKey, requestedKey]);
 
   // Re-flow when the frame size changes (present mode, window resize)
   useEffect(() => {
