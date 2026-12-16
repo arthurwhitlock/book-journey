@@ -368,6 +368,7 @@ export function CreateSessionModal() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={importedCoverUrl}
+                  referrerPolicy="no-referrer"
                   alt=""
                   className="h-36 w-24 shrink-0 rounded-md object-cover shadow-md"
                 />

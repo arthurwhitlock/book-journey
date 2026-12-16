@@ -118,6 +118,8 @@ type BookReaderProps = {
   onBookChange?: (book: OpenedBook | null) => void;
   /** Session controls shown above the page, also in screen share view. */
   sessionBar?: ReactNode;
+  /** Floats over the top of the page without moving the text, such as a short hint. */
+  pageOverlay?: ReactNode;
   /** Extra line under the "Open a book" box, such as which book the room reads. */
   emptyHint?: ReactNode;
   /** Replace the "Open a book" box's heading and line, for a session's own wording. */
@@ -170,6 +172,7 @@ export function BookReader({
   onFocusNormalized,
   onBookChange,
   sessionBar,
+  pageOverlay,
   emptyHint,
   emptyTitle,
   emptyDescription,
@@ -940,6 +943,11 @@ export function BookReader({
         )}
         style={{ background: colors.frame }}
       >
+        {pageOverlay ? (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
+            <div className="pointer-events-auto max-w-full">{pageOverlay}</div>
+          </div>
+        ) : null}
         <div
           className="absolute inset-0"
           style={

@@ -655,22 +655,6 @@ export function SessionReader({
         </div>
       </div>
 
-      {picking ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2 rounded-lg border-2 border-dashed border-[#e0a800] bg-[#ffd24a]/15 px-3 py-2 text-sm text-foreground"
-        >
-          <MousePointerClick className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            {sharedBook?.format === "pdf"
-              ? "Click or tap the page where reading should start. Turn pages to find it."
-              : "Click or tap the paragraph where reading should start. Turn pages to find it."}
-          </span>
-          <Button type="button" size="sm" variant="outline" onClick={cancelPick}>
-            Cancel
-          </Button>
-        </div>
-      ) : null}
 
       {sharedBook && openedBook && !bookMatches ? (
         <p
@@ -756,6 +740,30 @@ export function SessionReader({
       onFocusNormalized={handleNormalized}
       onBookChange={setOpenedBook}
       sessionBar={sessionBar}
+      pageOverlay={
+        picking ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-md border border-[#e0a800]/70 bg-[#fff4cc] py-1.5 pl-3 pr-1.5 text-sm text-[#3d2f00] shadow-lg"
+          >
+            <MousePointerClick className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0">
+              {sharedBook?.format === "pdf"
+                ? "Tap the page where reading starts"
+                : "Tap the paragraph where reading starts"}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-[#3d2f00] hover:bg-[#3d2f00]/10"
+              onClick={cancelPick}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : null
+      }
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
       emptyAction={emptyAction}
