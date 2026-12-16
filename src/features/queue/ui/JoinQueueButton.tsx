@@ -53,27 +53,28 @@ export function JoinQueueButton({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {isInQueue ? (
         <Button
           type="button"
-          variant="destructive"
+          variant="outline"
+          size="sm"
           disabled={isSubmitting}
           onClick={() => {
             void callQueueMutation("leave");
           }}
-          className="w-full sm:w-auto"
+          className="text-muted-foreground hover:text-destructive"
         >
           {isSubmitting ? "Leaving..." : "Leave queue"}
         </Button>
       ) : (
         <Button
           type="button"
+          size="sm"
           disabled={isSubmitting}
           onClick={() => {
             void callQueueMutation("join");
           }}
-          className="w-full sm:w-auto"
         >
           {isSubmitting ? "Joining..." : "Join queue"}
         </Button>

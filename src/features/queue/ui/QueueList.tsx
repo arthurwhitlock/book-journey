@@ -2,16 +2,10 @@
 
 import { memo, useEffect, useState } from "react";
 import {
-  CircleCheckBig,
-  CircleDot,
-  Clock3,
   GripVertical,
   ListEnd,
   Plus,
-  Radio,
   SkipForward,
-  Tag,
-  UserRoundCheck,
   X,
 } from "lucide-react";
 import {
@@ -32,9 +26,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PanelSection, PanelSectionHeader, PanelSectionTitle } from "@/components/ui/panel-section";
 import {
   Popover,
   PopoverContent,
@@ -51,7 +44,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatTimeAgo, getInitials } from "@/lib/formatters";
 import type { ParticipantListItem } from "@/features/participants/types";
 import type { QueueItem } from "@/features/queue/types";
-import { useThemeGlow } from "@/hooks/useThemeGlow";
 
 type QueueListProps = {
   queue: QueueItem[];
@@ -122,30 +114,6 @@ function formatJoinedAgo(joinedAt: number) {
   return `Queued ${formatTimeAgo(joinedAt)}`;
 }
 
-function QueueStatusBadge({ status }: { status: QueueItem["status"] }) {
-  if (status === "reading") {
-    return (
-      <Badge className="rounded-full bg-emerald-600/90 px-2.5 text-xs text-white hover:bg-emerald-600/90">
-        Reading
-      </Badge>
-    );
-  }
-
-  if (status === "waiting") {
-    return (
-      <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
-        Waiting
-      </Badge>
-    );
-  }
-
-  return (
-    <Badge className="rounded-full bg-slate-500/90 px-2.5 text-xs text-white hover:bg-slate-500/90">
-      Done
-    </Badge>
-  );
-}
-
 function SortableQueueItem({
   item,
   place,
@@ -180,121 +148,100 @@ function SortableQueueItem({
     zIndex: isDragging ? 10 : undefined,
   };
 
+  const meta = [
+    item.status === "reading" ? "Reading now" : item.status === "done" ? "Done" : formatJoinedAgo(item.joinedAt),
+    joinedViaText(item.joinedVia),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div
       ref={setNodeRef}
       style={style}
       data-queue-user={item.userId}
-      className={`rounded-xl border px-3 py-2 shadow-sm transition-shadow ${
-        item.status === "reading"
-          ? "border-emerald-300/70 bg-emerald-50/80 dark:border-emerald-400/35 dark:bg-emerald-500/14"
-          : "border-white/35 bg-white/70 dark:border-white/12 dark:bg-white/6"
-      } ${isDragging ? "shadow-lg ring-2 ring-indigo-400/30" : ""}`}
+      className={`group/row flex items-center gap-2 rounded-md px-1.5 py-1.5 transition-colors ${
+        item.status === "reading" ? "bg-primary/10" : "hover:bg-muted/60"
+      } ${isDragging ? "bg-card shadow-lg ring-1 ring-border" : ""}`}
     >
-      <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {canReorder && (
-            <button
-              type="button"
-              className="cursor-grab touch-none text-muted-foreground/40 transition-colors hover:text-muted-foreground active:cursor-grabbing"
-              {...attributes}
-              {...listeners}
-            >
-              <GripVertical className="size-4" />
-            </button>
-          )}
-          <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-xs font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
-            {place}
-          </div>
-          <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
-            <AvatarImage src={item.image ?? undefined} alt={item.name} />
-            <AvatarFallback>{getInitials(item.name)}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <p
-              className={`truncate text-sm text-foreground ${
-                item.status === "reading" ? "font-semibold" : "font-medium"
-              }`}
-            >
-              {item.name}
-            </p>
-            <div className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground">
-              {item.status === "reading" ? (
-                <>
-                  <UserRoundCheck className="size-3.5 shrink-0 text-emerald-600" />
-                  <span className="truncate">Current reader</span>
-                </>
-              ) : (
-                <>
-                  <Clock3 className="size-3.5 shrink-0" />
-                  <span className="truncate">{formatJoinedAgo(item.joinedAt)}</span>
-                </>
-              )}
-              {joinedViaText(item.joinedVia) ? (
-                <span className="shrink-0 text-muted-foreground/80">· {joinedViaText(item.joinedVia)}</span>
-              ) : null}
-            </div>
-            {item.isSkipped ? (
-              <p className="mt-0.5 line-clamp-2 text-xs text-amber-700 dark:text-amber-400">
-                {item.skipReason ? `Skip reason: ${item.skipReason}` : "Skip tagged"}
-              </p>
-            ) : null}
-          </div>
-        </div>
+      {canReorder ? (
+        <button
+          type="button"
+          aria-label={`Drag ${item.name} to reorder`}
+          className="-mx-0.5 shrink-0 cursor-grab touch-none text-muted-foreground/40 transition-colors hover:text-muted-foreground active:cursor-grabbing"
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical className="size-3.5" />
+        </button>
+      ) : null}
+      <span className="w-4 shrink-0 text-center text-xs font-semibold tabular-nums text-muted-foreground">{place}</span>
+      <Avatar className="size-7 shrink-0">
+        <AvatarImage src={item.image ?? undefined} alt={item.name} />
+        <AvatarFallback className="text-[11px]">{getInitials(item.name)}</AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <p
+          className={`truncate text-sm leading-tight text-foreground ${
+            item.status === "reading" ? "font-semibold" : "font-medium"
+          }`}
+          title={item.name}
+        >
+          {item.name}
+        </p>
+        <p className="truncate text-xs leading-tight text-muted-foreground" title={meta}>
+          {item.status === "reading" ? <span className="text-emerald-600 dark:text-emerald-400">{meta}</span> : meta}
+        </p>
+        {item.isSkipped ? (
+          <p className="truncate text-xs leading-tight text-amber-700 dark:text-amber-400">
+            {item.skipReason ? `Skipped: ${item.skipReason}` : "Skipped for now"}
+          </p>
+        ) : null}
+      </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 sm:max-w-[46%] sm:justify-end">
-          {item.status === "reading" ? (
-            <CircleDot className="size-4 shrink-0 text-emerald-600" />
-          ) : null}
-          {item.status === "done" ? (
-            <CircleCheckBig className="size-4 shrink-0 text-slate-600" />
-          ) : null}
-          {item.isSkipped ? (
-            <Badge className="rounded-full bg-amber-500/90 px-2.5 text-xs text-white hover:bg-amber-500/90">
-              <Tag className="mr-1 size-3" />
-              Skip
-            </Badge>
-          ) : null}
-          <QueueStatusBadge status={item.status} />
-          {canManageQueue && onPostpone && item.status !== "done" ? (
+      {canManageQueue ? (
+        <div className="flex shrink-0 items-center">
+          {onPostpone && item.status !== "done" ? (
             <Button
               type="button"
               variant="ghost"
               size="icon"
               title="Move back one place (Shift+P)"
               aria-label={`Move ${item.name} back one place`}
-              className="size-6 shrink-0 rounded-full text-muted-foreground hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/10"
+              className="size-7 rounded-md text-muted-foreground hover:text-foreground"
               onClick={() => onPostpone(item.userId)}
             >
               <ListEnd className="size-3.5" />
             </Button>
           ) : null}
-          {canManageQueue && onSkipTurn && item.status !== "done" ? (
+          {onSkipTurn && item.status !== "done" ? (
             <Button
               type="button"
               variant="ghost"
               size="icon"
               title="Skip this turn (Shift+S)"
               aria-label={`Skip ${item.name}'s turn`}
-              className="size-6 shrink-0 rounded-full text-muted-foreground hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-500/10"
+              className="size-7 rounded-md text-muted-foreground hover:text-foreground"
               onClick={() => onSkipTurn(item.userId)}
             >
               <SkipForward className="size-3.5" />
             </Button>
           ) : null}
-          {canManageQueue && onRemove ? (
+          {onRemove ? (
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="size-6 shrink-0 rounded-full text-muted-foreground hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+              title="Remove from queue"
+              aria-label={`Remove ${item.name} from the queue`}
+              className="size-7 rounded-md text-muted-foreground hover:text-destructive"
               onClick={() => onRemove(item.userId)}
             >
               <X className="size-3.5" />
             </Button>
           ) : null}
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }
@@ -313,7 +260,6 @@ export const QueueList = memo(function QueueList({
   onSkipTurn,
   onPostpone,
 }: QueueListProps) {
-  const { cardShadow } = useThemeGlow();
   const hostShortcuts = canManageQueue && (onSkipTurn || onPostpone);
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [isAddPopoverOpen, setIsAddPopoverOpen] = useState(false);
@@ -389,72 +335,54 @@ export const QueueList = memo(function QueueList({
     }
   }
 
-  const cardClass =
-    "border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8";
-
   if (isLoading) {
     return (
-      <Card className={cardClass} style={{ boxShadow: cardShadow }}>
-        <CardHeader>
-          <CardTitle className="inline-flex items-center gap-2">
-            <Radio className="size-4 text-emerald-600" />
-            Queue
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Skeleton className="h-14 rounded-xl" />
-          <Skeleton className="h-14 rounded-xl" />
-          <Skeleton className="h-14 rounded-xl" />
-        </CardContent>
-      </Card>
+      <PanelSection>
+        <PanelSectionHeader>
+          <PanelSectionTitle>Turn order</PanelSectionTitle>
+        </PanelSectionHeader>
+        <div className="space-y-2">
+          <Skeleton className="h-9 rounded-md" />
+          <Skeleton className="h-9 rounded-md" />
+          <Skeleton className="h-9 rounded-md" />
+        </div>
+      </PanelSection>
     );
   }
 
   if (errorMessage) {
     return (
-      <Card className={cardClass} style={{ boxShadow: cardShadow }}>
-        <CardHeader>
-          <CardTitle className="inline-flex items-center gap-2">
-            <Radio className="size-4 text-emerald-600" />
-            Queue
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      <PanelSection>
+        <PanelSectionHeader>
+          <PanelSectionTitle>Turn order</PanelSectionTitle>
+        </PanelSectionHeader>
+        <div className="space-y-2">
           <p className="text-sm text-red-500">{errorMessage}</p>
-        </CardContent>
-      </Card>
+        </div>
+      </PanelSection>
     );
   }
 
   if (queue.length === 0) {
     return (
-      <Card className={cardClass} style={{ boxShadow: cardShadow }}>
-        <CardHeader>
-          <CardTitle className="inline-flex items-center gap-2">
-            <Radio className="size-4 text-emerald-600" />
-            Queue
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      <PanelSection>
+        <PanelSectionHeader>
+          <PanelSectionTitle>Turn order</PanelSectionTitle>
+        </PanelSectionHeader>
+        <div className="space-y-2">
           <p className="text-sm text-muted-foreground">No one in queue yet.</p>
-        </CardContent>
-      </Card>
+        </div>
+      </PanelSection>
     );
   }
 
   if (displayQueue.length === 0) {
     return (
-      <Card className={cardClass} style={{ boxShadow: cardShadow }}>
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle className="inline-flex items-center gap-2">
-              <Radio className="size-4 text-emerald-600" />
-              Queue
-            </CardTitle>
+      <PanelSection>
+        <PanelSectionHeader>
+          <div className="flex w-full items-center justify-between gap-2">
+            <PanelSectionTitle>Turn order</PanelSectionTitle>
             <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
-                0 active
-              </Badge>
               {canAddParticipant ? (
                 <Popover open={isAddPopoverOpen} onOpenChange={setIsAddPopoverOpen}>
                   <PopoverTrigger asChild>
@@ -462,14 +390,14 @@ export const QueueList = memo(function QueueList({
                       type="button"
                       variant="outline"
                       size="icon"
-                      className="size-7 rounded-full"
+                      className="size-7 rounded-md" aria-label="Add someone to the queue"
                     >
                       <Plus className="size-3.5" />
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent
                     align="end"
-                    className="w-72 space-y-3 border-white/30 bg-white/92 p-3 backdrop-blur-xl dark:border-white/12 dark:bg-[#0d1222]/92"
+                    className="w-72 space-y-3 p-3"
                   >
                     <div>
                       <p className="text-sm font-medium text-foreground">
@@ -528,18 +456,18 @@ export const QueueList = memo(function QueueList({
               ) : null}
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="pt-0">
+        </PanelSectionHeader>
+        <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
             No active readers or waiting turns right now.
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </PanelSection>
     );
   }
 
   const queueContent = (
-    <div className="space-y-2">
+    <div className="-mx-1.5 space-y-0.5">
       {displayQueue.map((item, index) => (
         <SortableQueueItem
           key={item.userId}
@@ -553,23 +481,17 @@ export const QueueList = memo(function QueueList({
         />
       ))}
       {hostShortcuts ? (
-        <p className="pt-1 text-[11px] text-muted-foreground/80">{SHORTCUT_HINT}</p>
+        <p className="px-1.5 pt-1.5 text-[11px] text-muted-foreground/70">{SHORTCUT_HINT}</p>
       ) : null}
     </div>
   );
 
   return (
-    <Card className={cardClass} style={{ boxShadow: cardShadow }}>
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between gap-2">
-          <CardTitle className="inline-flex items-center gap-2">
-            <Radio className="size-4 text-emerald-600" />
-            Queue
-          </CardTitle>
+    <PanelSection>
+      <PanelSectionHeader>
+        <div className="flex w-full items-center justify-between gap-2">
+          <PanelSectionTitle>Turn order</PanelSectionTitle>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
-              {displayQueue.length} active
-            </Badge>
             {canAddParticipant ? (
               <Popover open={isAddPopoverOpen} onOpenChange={setIsAddPopoverOpen}>
                 <PopoverTrigger asChild>
@@ -577,14 +499,14 @@ export const QueueList = memo(function QueueList({
                     type="button"
                     variant="outline"
                     size="icon"
-                    className="size-7 rounded-full"
+                    className="size-7 rounded-md" aria-label="Add someone to the queue"
                   >
                     <Plus className="size-3.5" />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
-                  className="w-72 space-y-3 border-white/30 bg-white/92 p-3 backdrop-blur-xl dark:border-white/12 dark:bg-[#0d1222]/92"
+                  className="w-72 space-y-3 p-3"
                 >
                   <div>
                     <p className="text-sm font-medium text-foreground">
@@ -643,8 +565,8 @@ export const QueueList = memo(function QueueList({
             ) : null}
           </div>
         </div>
-      </CardHeader>
-      <CardContent className="pt-0">
+      </PanelSectionHeader>
+      <div className="space-y-2">
         {canReorder && onReorder ? (
           <DndContext
             sensors={sensors}
@@ -661,7 +583,7 @@ export const QueueList = memo(function QueueList({
         ) : (
           queueContent
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </PanelSection>
   );
 });
