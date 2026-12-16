@@ -275,7 +275,7 @@ function SessionCover({
           )}
           style={
             hasCover
-              ? { backgroundImage: `url(${session.bookCoverUrl})` }
+              ? { backgroundImage: `url(${JSON.stringify(session.bookCoverUrl)})` }
               : undefined
           }
         >
@@ -309,7 +309,7 @@ function SessionCover({
       )}
       style={
         hasCover
-          ? { backgroundImage: `url(${session.bookCoverUrl})` }
+          ? { backgroundImage: `url(${JSON.stringify(session.bookCoverUrl)})` }
           : undefined
       }
     >
