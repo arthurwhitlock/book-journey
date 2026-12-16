@@ -32,9 +32,13 @@ import { boardRowOf, scheduleBoardRefresh } from "./lib/queueBoard";
  * they sign in with Discord and open the session. The bot then posts who was
  * added in the voice channel's chat, signed "Provided by BookJourney".
  *
- * While the session runs, the same channel is checked again every minute: people
- * who left it are hidden from the queue (their place and what they read are kept)
- * and come back when they rejoin the channel; new people are added.
+ * While the session runs, the same channel is checked again every 20 seconds.
+ * Someone who leaves it is hidden at once, and taken out of the queue (as if they
+ * pressed Leave the queue) when they are still gone 45 seconds later; what they
+ * read stays recorded. A reader with a Discord account who never shows up in the
+ * channel is taken out two minutes after joining. New people are added. When the
+ * host steps out, the channel the queue message is in is checked instead, so the
+ * message and the queue stay as they are.
  *
  * Env (Convex): AURA_BOT_SECRET (same value as BOOKJOURNEY_BOT_SECRET on the
  * Aura site). Optional: AURA_BOT_URL (default https://aurafocus.life). The
@@ -43,7 +47,13 @@ import { boardRowOf, scheduleBoardRefresh } from "./lib/queueBoard";
  */
 
 const MAX_MEMBERS = 50;
-const SYNC_EVERY_MS = 60_000;
+const SYNC_EVERY_MS = 20_000;
+// How often "still here" is written down for someone who stays in the channel.
+const SEEN_WRITE_MS = 30_000;
+// Out of the channel this long: out of the queue, as with Leave the queue.
+const LEAVE_AFTER_MS = 45_000;
+// A reader with a Discord account who never came into the channel, this long after joining.
+const NEVER_CAME_MS = 2 * 60_000;
 const SNOWFLAKE = /^\d{17,20}$/;
 
 type VoiceMember = { discordUserId: string; name: string; avatarUrl?: string };
@@ -159,19 +169,39 @@ async function markPresence(
     // Whether they are still in it is kept, so the Discord queue can say "not in the queue".
     if (item.leftAt) {
       const seen = present.has(item.userId);
-      if (seen ? !item.inVoiceAt || now - item.inVoiceAt > SYNC_EVERY_MS / 2 : item.inVoiceAt) {
+      if (seen ? !item.inVoiceAt || now - item.inVoiceAt > SEEN_WRITE_MS : item.inVoiceAt) {
         await ctx.db.patch(item._id, { inVoiceAt: seen ? now : undefined });
       }
       continue;
     }
     if (present.has(item.userId)) {
-      if (item.awaySince || !item.inVoiceAt || now - item.inVoiceAt > SYNC_EVERY_MS / 2) {
+      if (item.awaySince || !item.inVoiceAt || now - item.inVoiceAt > SEEN_WRITE_MS) {
         await ctx.db.patch(item._id, { inVoiceAt: now, awaySince: undefined });
       }
       continue;
     }
-    // Only people the channel showed before can be said to have left it.
-    if (!item.inVoiceAt || item.awaySince) continue;
+    if (item.status === "done") continue;
+    // Gone for a while: out of the queue, as if they pressed Leave the queue.
+    if (item.awaySince) {
+      if (now - item.awaySince >= LEAVE_AFTER_MS) {
+        await ctx.db.patch(item._id, { leftAt: now, inVoiceAt: undefined });
+      }
+      continue;
+    }
+    if (!item.inVoiceAt) {
+      // Never seen in the channel. Being in the room is the rule, but only readers with a
+      // Discord account can be checked, and they get a little time to come in.
+      if (now - item.joinedAt < NEVER_CAME_MS) continue;
+      const profile = await ctx.db.get(item.userId);
+      if (!profile || !(await discordIdOfAuthUser(ctx, profile.authUserId))) continue;
+      await ctx.db.patch(item._id, {
+        status: "waiting",
+        awaySince: item.awaySince ?? now,
+        leftAt: now,
+      });
+      if (item.status === "reading") leftReader = item;
+      continue;
+    }
     if (item.status === "reading") {
       await ctx.db.patch(item._id, { status: "waiting", awaySince: now });
       leftReader = item;
@@ -369,7 +399,7 @@ export const fillFromVoiceRoom = internalAction({
 /** Whether the repeating voice check for this token should still run, and for whom. */
 export const getVoiceSyncInternal = internalQuery({
   args: { sessionId: v.id("sessions"), syncToken: v.string() },
-  returns: v.union(v.null(), v.object({ discordUserId: v.string() })),
+  returns: v.union(v.null(), v.object({ discordUserId: v.string(), channelId: v.optional(v.string()) })),
   handler: async (ctx, { sessionId, syncToken }) => {
     const session = await ctx.db.get(sessionId);
     if (!session || session.status !== "active") return null;
@@ -377,13 +407,17 @@ export const getVoiceSyncInternal = internalQuery({
     const host = await ctx.db.get(session.createdBy);
     if (!host) return null;
     const discordUserId = await discordIdOfAuthUser(ctx, host.authUserId);
-    return discordUserId ? { discordUserId } : null;
+    if (!discordUserId) return null;
+    // The voice channel the queue message is in: checked when the host steps out of it.
+    const board = await boardRowOf(ctx, sessionId);
+    return { discordUserId, channelId: board?.messageId ? board.channelId : undefined };
   },
 });
 
 /**
- * Checks the host's voice channel again, once a minute while the session runs.
- * When the host is out of the channel or the bot can't be reached, nothing changes.
+ * Checks the host's voice channel again, every 20 seconds while the session runs.
+ * When the host is out of voice, the channel the queue message is in is checked
+ * instead. When neither can be read, or the bot can't be reached, nothing changes.
  */
 export const syncVoiceRoom = internalAction({
   args: { sessionId: v.id("sessions"), syncToken: v.string() },
@@ -398,6 +432,7 @@ export const syncVoiceRoom = internalAction({
       const lookup = parseLookup(
         await callBot(`${config.base}/api/bookjourney/voice-room`, config.secret, {
           discordUserId: target.discordUserId,
+          ...(target.channelId ? { channelId: target.channelId } : {}),
         }),
       );
       if (lookup.status === "ok") {

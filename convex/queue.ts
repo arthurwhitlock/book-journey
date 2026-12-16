@@ -227,7 +227,13 @@ export const joinQueueServer = mutation({
     if (existing) {
       // Someone marked away after leaving the voice channel says they are here again.
       if (existing.awaySince) {
-        await ctx.db.patch(existing._id, { awaySince: undefined, inVoiceAt: undefined, leftAt: undefined });
+        // A fresh join time gives them the same couple of minutes to come into the voice channel.
+        await ctx.db.patch(existing._id, {
+          awaySince: undefined,
+          inVoiceAt: undefined,
+          leftAt: undefined,
+          joinedAt: Date.now(),
+        });
         await clearExtraReaders(ctx, args.sessionId);
         return (await ctx.db.get(existing._id)) ?? existing;
       }
@@ -395,8 +401,12 @@ async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
   const currentReader = queue.find((item) => item.status === "reading");
 
   if (currentReader) {
+    // The finished turn counts for the reader: one point per paragraph (EPUB) or page (PDF).
+    const read = session.passage ? Math.max(0, session.passage.end - session.passage.start + 1) : 0;
     await ctx.db.patch(currentReader._id, {
       status: "done",
+      turnsRead: (currentReader.turnsRead ?? 0) + 1,
+      paragraphsRead: (currentReader.paragraphsRead ?? 0) + read,
     });
     await stepPassageAfterTurn(ctx, session);
   }
