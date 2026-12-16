@@ -18,6 +18,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  File as FileIcon,
   ListTree,
   Maximize2,
   Minimize2,
@@ -26,6 +27,8 @@ import {
   RotateCcw,
   Type,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 
@@ -38,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import {
   bookKeyFor,
@@ -53,6 +57,7 @@ import {
   loadLastBook,
   loadPrefs,
   MAX_BOOK_BYTES,
+  type PageLayout,
   READER_THEME_COLORS,
   type ReaderPrefs,
   type ReaderTheme,
@@ -61,6 +66,7 @@ import {
   type StoredBook,
 } from "../lib/readerStorage";
 import type { FocusPassage } from "../lib/passage";
+import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { WordPopup } from "./WordPopup";
 
@@ -74,6 +80,10 @@ const EpubView = dynamic(() => import("./EpubView").then((m) => m.EpubView), {
 const THEMES: ReaderTheme[] = ["paper", "night", "contrast"];
 const HIGHLIGHTS = Object.keys(HIGHLIGHT_COLORS) as HighlightColor[];
 const STRENGTHS = Object.keys(HIGHLIGHT_STRENGTHS) as HighlightStrength[];
+const LAYOUTS: { value: PageLayout; label: string; Icon: typeof FileIcon }[] = [
+  { value: "single", label: "One page", Icon: FileIcon },
+  { value: "spread", label: "Two pages", Icon: BookOpen },
+];
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.4;
 
@@ -167,6 +177,8 @@ export function BookReader({
   const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
+  const animationSwitchId = useId();
+  const soundSwitchId = useId();
   const bookRef = useRef<StoredBook | null>(null);
   useEffect(() => {
     bookRef.current = book;
@@ -224,6 +236,29 @@ export function BookReader({
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    setReaderSoundsEnabled(prefs.sounds);
+  }, [prefs.sounds]);
+
+  const soundsOn = prefs.sounds;
+  /** A setting changed: save it and give a short click. */
+  const changePref = useCallback(
+    (patch: Partial<ReaderPrefs>) => {
+      updatePrefs(patch);
+      if (soundsOn) playReaderSound(patch.layout ? "layout" : "toggle");
+    },
+    [updatePrefs, soundsOn],
+  );
+
+  const setSounds = useCallback(
+    (on: boolean) => {
+      updatePrefs({ sounds: on });
+      // Turning sounds on plays one, so the reader hears what they switched on.
+      if (on) playReaderSound("toggle", { force: true });
+    },
+    [updatePrefs],
+  );
 
   const openFile = useCallback(async (file: File) => {
     setError(null);
@@ -492,7 +527,7 @@ export function BookReader({
           size={presenting ? "default" : "sm"}
           variant={prefs.theme === theme ? "default" : "outline"}
           aria-pressed={prefs.theme === theme}
-          onClick={() => updatePrefs({ theme })}
+          onClick={() => changePref({ theme })}
           className={presenting && prefs.theme !== theme ? "bg-transparent text-inherit" : undefined}
         >
           {READER_THEME_COLORS[theme].label}
@@ -543,7 +578,7 @@ export function BookReader({
               aria-label={HIGHLIGHT_COLORS[color].label}
               aria-pressed={selected}
               title={HIGHLIGHT_COLORS[color].label}
-              onClick={() => updatePrefs({ highlight: color })}
+              onClick={() => changePref({ highlight: color })}
               className={cn(
                 "grid size-8 place-items-center rounded-full border border-border outline-none transition-shadow",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
@@ -564,7 +599,7 @@ export function BookReader({
             size="sm"
             variant={prefs.highlightStrength === strength ? "default" : "outline"}
             aria-pressed={prefs.highlightStrength === strength}
-            onClick={() => updatePrefs({ highlightStrength: strength })}
+            onClick={() => changePref({ highlightStrength: strength })}
           >
             {HIGHLIGHT_STRENGTHS[strength].label}
           </Button>
@@ -586,6 +621,56 @@ export function BookReader({
           This is the part being read.
         </span>
       </p>
+    </div>
+  );
+
+  const layoutButtons = (
+    <div role="group" aria-label="Pages on screen" className="flex items-center gap-1">
+      {LAYOUTS.map(({ value, label, Icon }) => (
+        <Button
+          key={value}
+          type="button"
+          size={presenting ? "default" : "sm"}
+          variant={prefs.layout === value ? "default" : "outline"}
+          aria-pressed={prefs.layout === value}
+          onClick={() => {
+            if (prefs.layout !== value) changePref({ layout: value });
+          }}
+          className={presenting && prefs.layout !== value ? "bg-transparent text-inherit" : undefined}
+        >
+          <Icon aria-hidden="true" />
+          {label}
+        </Button>
+      ))}
+    </div>
+  );
+
+  const motionAndSound = (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-4">
+        <label htmlFor={animationSwitchId} className="text-sm">
+          Page turn animation
+          {reducedMotion ? (
+            <span className="block text-xs text-muted-foreground">Off while your device asks for less motion</span>
+          ) : null}
+        </label>
+        <Switch
+          id={animationSwitchId}
+          checked={prefs.pageAnimation}
+          onCheckedChange={(on) => changePref({ pageAnimation: on })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <label htmlFor={soundSwitchId} className="flex items-center gap-1.5 text-sm">
+          {prefs.sounds ? (
+            <Volume2 className="size-4" aria-hidden="true" />
+          ) : (
+            <VolumeX className="size-4" aria-hidden="true" />
+          )}
+          Sounds
+        </label>
+        <Switch id={soundSwitchId} checked={prefs.sounds} onCheckedChange={setSounds} />
+      </div>
     </div>
   );
 
@@ -635,6 +720,7 @@ export function BookReader({
         {presenting ? (
           <>
             {themeButtons}
+            {layoutButtons}
             {scaleButtons}
           </>
         ) : (
@@ -688,9 +774,15 @@ export function BookReader({
                   {scaleButtons}
                 </div>
                 <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Pages</p>
+                  {layoutButtons}
+                  <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
+                </div>
+                <div className="space-y-1.5">
                   <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
                   {highlightControls}
                 </div>
+                <div className="space-y-1.5 border-t border-border pt-3">{motionAndSound}</div>
               </PopoverContent>
             </Popover>
           </>
@@ -763,6 +855,8 @@ export function BookReader({
           scale={prefs.scale}
           highlight={prefs.highlight}
           highlightStrength={prefs.highlightStrength}
+          layout={prefs.layout}
+          pageAnimation={prefs.pageAnimation}
           presenting={presenting}
           reducedMotion={reducedMotion}
           onStatus={setStatus}

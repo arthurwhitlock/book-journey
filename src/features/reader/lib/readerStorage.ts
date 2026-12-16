@@ -124,6 +124,8 @@ export type ReaderTheme = "paper" | "night" | "contrast";
 
 export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "orange";
 export type HighlightStrength = "light" | "medium" | "strong";
+/** One page at a time, or two side by side like an open book. */
+export type PageLayout = "single" | "spread";
 
 export type ReaderPrefs = {
   theme: ReaderTheme;
@@ -132,6 +134,12 @@ export type ReaderPrefs = {
   /** Color behind the part being read. Each reader picks their own. */
   highlight: HighlightColor;
   highlightStrength: HighlightStrength;
+  /** Two pages side by side on wide screens. */
+  layout: PageLayout;
+  /** Slide the page when it turns. */
+  pageAnimation: boolean;
+  /** Short sounds when a page turns or a setting changes. */
+  sounds: boolean;
 };
 
 export const DEFAULT_PREFS: ReaderPrefs = {
@@ -139,7 +147,13 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   scale: 1,
   highlight: "yellow",
   highlightStrength: "medium",
+  layout: "single",
+  pageAnimation: true,
+  sounds: true,
 };
+
+/** Narrower than this, two pages are too small to read, so one page is shown. */
+export const SPREAD_MIN_WIDTH = 720;
 
 export const HIGHLIGHT_COLORS: Record<HighlightColor, { label: string; rgb: string }> = {
   yellow: { label: "Yellow", rgb: "255,210,74" },
@@ -201,7 +215,11 @@ export function loadPrefs(): ReaderPrefs {
       typeof parsed.highlightStrength === "string" && parsed.highlightStrength in HIGHLIGHT_STRENGTHS
         ? parsed.highlightStrength
         : DEFAULT_PREFS.highlightStrength;
-    return { theme, scale, highlight, highlightStrength };
+    const layout: PageLayout = parsed.layout === "spread" ? "spread" : "single";
+    const pageAnimation =
+      typeof parsed.pageAnimation === "boolean" ? parsed.pageAnimation : DEFAULT_PREFS.pageAnimation;
+    const sounds = typeof parsed.sounds === "boolean" ? parsed.sounds : DEFAULT_PREFS.sounds;
+    return { theme, scale, highlight, highlightStrength, layout, pageAnimation, sounds };
   } catch {
     return DEFAULT_PREFS;
   }

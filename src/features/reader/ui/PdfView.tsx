@@ -3,7 +3,14 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 
-import { highlightOutline, loadPosition, READER_THEME_COLORS, savePosition } from "../lib/readerStorage";
+import {
+  highlightOutline,
+  loadPosition,
+  READER_THEME_COLORS,
+  savePosition,
+  SPREAD_MIN_WIDTH,
+} from "../lib/readerStorage";
+import { playReaderSound } from "../lib/readerSounds";
 import type { ReaderViewProps } from "./types";
 
 type PdfJs = typeof import("pdfjs-dist");
@@ -37,17 +44,30 @@ export function PdfView({
   blurOutside = false,
   highlight = "yellow",
   highlightStrength = "medium",
+  layout = "single",
+  pageAnimation = true,
   jumpToken,
   onFocusNormalized,
 }: ReaderViewProps) {
   const frameRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const leftCanvasRef = useRef<HTMLCanvasElement>(null);
+  const rightCanvasRef = useRef<HTMLCanvasElement>(null);
+  // Which way the last turn went, so the page slides the right way. 0 = a jump.
+  const turnDirectionRef = useRef<-1 | 0 | 1>(0);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [pageText, setPageText] = useState("");
+  const pageCountForLayout = doc?.numPages ?? 0;
+  // Two pages only fit side by side on a wide frame.
+  const spread = layout === "spread" && frameSize.width >= SPREAD_MIN_WIDTH && pageCountForLayout > 1;
+  // In two-page mode the pages go in pairs: 1–2, 3–4, ...
+  const leftPage = spread ? pageNumber - ((pageNumber - 1) % 2) : pageNumber;
+  const rightPage = spread && leftPage + 1 <= pageCountForLayout ? leftPage + 1 : null;
   const [isReady, setIsReady] = useState(false);
   const lastPageRef = useRef<number | null>(null);
+  const lastKeyRef = useRef<string | null>(null);
   const onStatusRef = useRef(onStatus);
   const onErrorRef = useRef(onError);
   const onFocusNormalizedRef = useRef(onFocusNormalized);
@@ -122,75 +142,98 @@ export function PdfView({
     };
   }, []);
 
-  // Render the current page
+  // Render the page, or the two pages side by side
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!doc || !canvas || frameSize.width === 0) return;
+    const leftCanvas = leftCanvasRef.current;
+    const rightCanvas = rightCanvasRef.current;
+    if (!doc || !leftCanvas || frameSize.width === 0) return;
 
     let cancelled = false;
-    let renderTask: RenderTask | null = null;
+    const tasks: RenderTask[] = [];
+    const shown = rightPage ? [leftPage, rightPage] : [leftPage];
+
+    async function draw(number: number, canvas: HTMLCanvasElement) {
+      const page = await doc!.getPage(number);
+      if (cancelled) return null;
+
+      const base = page.getViewport({ scale: 1 });
+      const padding = presenting ? 24 : 16;
+      const gap = spread ? 8 : 0;
+      const availableWidth = Math.max(200, (frameSize.width - padding * 2 - gap) / (spread ? 2 : 1));
+      const availableHeight = Math.max(200, frameSize.height - padding * 2);
+      const fitWidth = availableWidth / base.width;
+      const fitPage = Math.min(fitWidth, availableHeight / base.height);
+      // Present mode and two pages show whole pages; one page in normal mode fits the width.
+      const cssScale = (presenting || spread ? fitPage : fitWidth) * scale;
+      const viewport = page.getViewport({ scale: cssScale });
+      const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Draw off screen first, then swap, so the page never flashes blank.
+      const offscreen = document.createElement("canvas");
+      offscreen.width = Math.floor(viewport.width * outputScale);
+      offscreen.height = Math.floor(viewport.height * outputScale);
+
+      const colors = READER_THEME_COLORS[theme];
+      const task = page.render({
+        canvas: offscreen,
+        viewport,
+        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
+        pageColors:
+          theme === "paper" ? undefined : { background: colors.background, foreground: colors.foreground },
+      });
+      tasks.push(task);
+      await task.promise;
+      if (cancelled) return null;
+      return { page, offscreen, viewport, canvas };
+    }
 
     void (async () => {
       try {
-        const page = await doc.getPage(pageNumber);
-        if (cancelled) return;
+        const drawn = await Promise.all([
+          draw(leftPage, leftCanvas),
+          ...(rightPage && rightCanvas ? [draw(rightPage, rightCanvas)] : []),
+        ]);
+        if (cancelled || drawn.some((item) => !item)) return;
 
-        const base = page.getViewport({ scale: 1 });
-        const padding = presenting ? 24 : 16;
-        const availableWidth = Math.max(200, frameSize.width - padding * 2);
-        const availableHeight = Math.max(200, frameSize.height - padding * 2);
-        const fitWidth = availableWidth / base.width;
-        const fitPage = Math.min(fitWidth, availableHeight / base.height);
-        // Present mode shows the whole page; normal mode fits the width.
-        const cssScale = (presenting ? fitPage : fitWidth) * scale;
-        const viewport = page.getViewport({ scale: cssScale });
-        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+        const key = shown.join("-");
+        const pageChanged = lastPageRef.current !== leftPage || lastKeyRef.current !== key;
+        lastPageRef.current = leftPage;
+        lastKeyRef.current = key;
 
-        // Draw off screen first, then swap, so the page never flashes blank.
-        const offscreen = document.createElement("canvas");
-        offscreen.width = Math.floor(viewport.width * outputScale);
-        offscreen.height = Math.floor(viewport.height * outputScale);
-
-        const colors = READER_THEME_COLORS[theme];
-        renderTask = page.render({
-          canvas: offscreen,
-          viewport,
-          transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
-          pageColors:
-            theme === "paper"
-              ? undefined
-              : { background: colors.background, foreground: colors.foreground },
-        });
-        await renderTask.promise;
-        if (cancelled) return;
-
-        const pageChanged = lastPageRef.current !== pageNumber;
-        lastPageRef.current = pageNumber;
-        canvas.width = offscreen.width;
-        canvas.height = offscreen.height;
-        canvas.style.width = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
-        canvas.getContext("2d")?.drawImage(offscreen, 0, 0);
-        offscreen.width = 0;
-        offscreen.height = 0;
+        // Swap all pages in at once so a spread never shows half old, half new.
+        for (const item of drawn) {
+          const { offscreen, viewport, canvas } = item!;
+          canvas.width = offscreen.width;
+          canvas.height = offscreen.height;
+          canvas.style.width = `${Math.floor(viewport.width)}px`;
+          canvas.style.height = `${Math.floor(viewport.height)}px`;
+          canvas.getContext("2d")?.drawImage(offscreen, 0, 0);
+          offscreen.width = 0;
+          offscreen.height = 0;
+        }
         setIsReady(true);
 
-        if (pageChanged && !reducedMotion && typeof canvas.animate === "function") {
+        const row = rowRef.current;
+        if (pageChanged && pageAnimation && !reducedMotion && row && typeof row.animate === "function") {
+          const direction = turnDirectionRef.current;
           // Opacity + transform only: composited, no repaint of the page.
-          canvas.animate(
-            [
-              { opacity: 0.35, transform: "translateY(6px)" },
-              { opacity: 1, transform: "translateY(0)" },
-            ],
-            { duration: 180, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+          row.animate(
+            direction === 0
+              ? [{ opacity: 0.35 }, { opacity: 1 }]
+              : [
+                  { opacity: 0.2, transform: `translateX(${direction * 48}px)` },
+                  { opacity: 1, transform: "translateX(0)" },
+                ],
+            { duration: direction === 0 ? 180 : 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
           );
         }
+        turnDirectionRef.current = 0;
 
-        const text = await page.getTextContent();
+        const texts = await Promise.all(drawn.map((item) => item!.page.getTextContent()));
         if (cancelled) return;
         setPageText(
-          text.items
-            .map((item) => ("str" in item ? item.str : ""))
+          texts
+            .flatMap((text) => text.items.map((item) => ("str" in item ? item.str : "")))
             .join(" ")
             .replace(/\s+/g, " ")
             .trim(),
@@ -203,21 +246,26 @@ export function PdfView({
 
     return () => {
       cancelled = true;
-      renderTask?.cancel();
+      tasks.forEach((task) => task.cancel());
     };
-  }, [doc, pageNumber, frameSize, scale, theme, presenting, reducedMotion]);
+    // shown is derived from leftPage and rightPage
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc, leftPage, rightPage, spread, frameSize, scale, theme, presenting, reducedMotion, pageAnimation]);
 
   // Report status and remember the page
   useEffect(() => {
     if (!doc) return;
     savePosition(bookKey, String(pageNumber));
+    const last = rightPage ?? leftPage;
     onStatusRef.current({
-      label: `Page ${pageNumber} of ${doc.numPages}`,
-      page: pageNumber,
+      label: rightPage
+        ? `Pages ${leftPage}–${rightPage} of ${doc.numPages}`
+        : `Page ${leftPage} of ${doc.numPages}`,
+      page: leftPage,
       pageCount: doc.numPages,
-      progress: doc.numPages > 1 ? (pageNumber - 1) / (doc.numPages - 1) : 1,
+      progress: doc.numPages > 1 ? (last - 1) / (doc.numPages - 1) : 1,
     });
-  }, [doc, pageNumber, bookKey]);
+  }, [doc, pageNumber, leftPage, rightPage, bookKey]);
 
   // A part in a PDF is a range of pages. Keep it inside the book.
   const focusStart = focus?.start;
@@ -249,20 +297,32 @@ export function PdfView({
     setPageNumber(resolvedStart);
   }, [resolvedStart, jumpToken]);
 
-  const inFocus =
-    resolvedStart !== undefined && resolvedEnd !== undefined
-      ? pageNumber >= resolvedStart && pageNumber <= resolvedEnd
+  const pageInFocus = (page: number | null) =>
+    page !== null && resolvedStart !== undefined && resolvedEnd !== undefined
+      ? page >= resolvedStart && page <= resolvedEnd
       : null;
-  const dimPage = blurOutside && inFocus === false;
+  const leftInFocus = pageInFocus(leftPage);
+  const rightInFocus = pageInFocus(rightPage);
+  const hasFocus = resolvedStart !== undefined && resolvedEnd !== undefined;
+  // The note shows only when none of the pages on screen holds the part.
+  const partOffScreen = blurOutside && hasFocus && !leftInFocus && !rightInFocus;
 
   useImperativeHandle(
     controlRef,
     () => {
       const count = doc?.numPages ?? 1;
       const clamp = (value: number) => Math.min(count, Math.max(1, value));
+      const step = spread ? 2 : 1;
+      const turn = (direction: -1 | 1) => {
+        const target = clamp(leftPage + direction * step);
+        if (target === leftPage || (direction === 1 && rightPage === count)) return;
+        turnDirectionRef.current = direction;
+        playReaderSound("turn");
+        setPageNumber(target);
+      };
       return {
-        next: () => setPageNumber((page) => clamp(page + 1)),
-        prev: () => setPageNumber((page) => clamp(page - 1)),
+        next: () => turn(1),
+        prev: () => turn(-1),
         first: () => setPageNumber(1),
         last: () => setPageNumber(count),
         goToPage: (page: number) => setPageNumber(clamp(Math.round(page))),
@@ -271,7 +331,7 @@ export function PdfView({
         getVisibleStart: async () => (doc ? { section: 0, start: pageNumber } : null),
       };
     },
-    [doc, pageNumber],
+    [doc, pageNumber, leftPage, rightPage, spread],
   );
 
   const colors = READER_THEME_COLORS[theme];
@@ -287,25 +347,37 @@ export function PdfView({
           Opening PDF…
         </p>
       ) : null}
-      <canvas
-        ref={canvasRef}
-        className={
-          "shrink-0 rounded-sm shadow-[0_2px_10px_rgba(0,0,0,0.25)] " +
-          (presenting ? "my-6" : "my-4")
-        }
-        style={{
-          // The page that holds the part gets a frame in the reader's own color.
-          outline: inFocus ? `4px solid ${highlightOutline(highlight, highlightStrength)}` : undefined,
-          // One canvas, one filter: cheap. Pages outside the part are hazy.
-          filter: dimPage ? "blur(6px)" : undefined,
-          opacity: dimPage ? 0.45 : undefined,
-          transition: reducedMotion ? undefined : "filter 220ms ease, opacity 220ms ease",
-        }}
-        role="img"
-        aria-label={doc ? `Page ${pageNumber} of ${doc.numPages}` : "PDF page"}
+      <div
+        ref={rowRef}
+        className={"flex shrink-0 items-start justify-center gap-2 " + (presenting ? "my-6" : "my-4")}
         hidden={!doc || !isReady}
-      />
-      {dimPage ? (
+      >
+        {[
+          { ref: leftCanvasRef, page: leftPage as number | null, focused: leftInFocus },
+          { ref: rightCanvasRef, page: rightPage, focused: rightInFocus },
+        ].map(({ ref, page, focused }, index) => {
+          const dim = blurOutside && focused === false;
+          return (
+            <canvas
+              key={index}
+              ref={ref}
+              className="shrink-0 rounded-sm shadow-[0_2px_10px_rgba(0,0,0,0.25)]"
+              style={{
+                // The page that holds the part gets a frame in the reader's own color.
+                outline: focused ? `4px solid ${highlightOutline(highlight, highlightStrength)}` : undefined,
+                // One filter per page: cheap. Pages outside the part are hazy.
+                filter: dim ? "blur(6px)" : undefined,
+                opacity: dim ? 0.45 : undefined,
+                transition: reducedMotion ? undefined : "filter 220ms ease, opacity 220ms ease",
+              }}
+              role="img"
+              aria-label={doc && page ? `Page ${page} of ${doc.numPages}` : "PDF page"}
+              hidden={page === null}
+            />
+          );
+        })}
+      </div>
+      {partOffScreen ? (
         <p
           className="pointer-events-none absolute inset-x-0 top-1/3 mx-auto w-fit rounded-full bg-black/70 px-4 py-2 text-sm text-white"
           role="status"
@@ -316,7 +388,9 @@ export function PdfView({
       ) : null}
       {/* Text of the page for screen readers and copy/search tools */}
       <div className="sr-only" aria-live="off">
-        {pageText ? `Page ${pageNumber} text: ${pageText}` : null}
+        {pageText
+          ? `${rightPage ? `Pages ${leftPage}–${rightPage}` : `Page ${leftPage}`} text: ${pageText}`
+          : null}
       </div>
     </div>
   );
