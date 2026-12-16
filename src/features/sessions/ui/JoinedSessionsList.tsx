@@ -40,7 +40,7 @@ function CoverPreview({
   return (
     <div
       className={cn(
-        "relative aspect-[8/4.7] overflow-hidden rounded-[24px] border border-black/8 bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] dark:border-white/10 dark:from-white/12 dark:via-white/6 dark:to-black/30",
+        "relative aspect-[8/4.7] overflow-hidden rounded-[24px] border border-border bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]",
         coverUrl ? "bg-cover bg-center" : "",
       )}
       style={coverUrl ? { backgroundImage: `url(${JSON.stringify(coverUrl)})` } : undefined}
@@ -71,7 +71,7 @@ export function JoinedSessionsList() {
         {Array.from({ length: 2 }).map((_, i) => (
           <Card
             key={`joined-skeleton-${i}`}
-            className="border-black/8 bg-white/18 px-4 py-4 backdrop-blur-xl dark:border-white/12 dark:bg-white/6"
+            className="border-border bg-card/75 px-4 py-4"
             style={{ boxShadow: itemShadow }}
           >
             <CardContent className="space-y-3 p-0">
@@ -87,9 +87,9 @@ export function JoinedSessionsList() {
 
   if (sessions.length === 0) {
     return (
-      <Card className="border-black/8 bg-white/18 py-8 backdrop-blur-[24px] dark:border-white/12 dark:bg-black/18" style={{ boxShadow: cardShadow }}>
+      <Card className="border-border bg-card/75 py-8" style={{ boxShadow: cardShadow }}>
         <CardContent className="relative flex min-h-44 flex-col items-center justify-center gap-2.5 px-4 text-center">
-          <span className="inline-flex size-10 items-center justify-center rounded-full border border-black/10 bg-white/46 text-foreground dark:border-white/12 dark:bg-white/10 dark:text-white">
+          <span className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-muted/70 text-foreground">
             <DoorOpen className="size-5" />
           </span>
           <p className="text-base font-semibold text-foreground">No joined sessions yet</p>
@@ -110,20 +110,14 @@ export function JoinedSessionsList() {
         <Card
           key={session._id}
           className={cn(
-            "group relative isolate gap-0 overflow-hidden px-4 py-4 backdrop-blur-md transition-all duration-250 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-1",
+            "group relative isolate gap-0 overflow-hidden px-4 py-4 transition-all duration-250 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-1",
             session.status === "active"
-              ? "border-black/10 bg-white/26 hover:bg-white/34 dark:border-white/12 dark:bg-white/8 dark:hover:bg-white/12"
-              : "border-black/8 bg-white/18 hover:bg-white/26 dark:border-white/10 dark:bg-white/6 dark:hover:bg-white/10",
+              ? "border-border bg-card/90 hover:bg-card"
+              : "border-border bg-card/75 hover:bg-card/90",
           )}
           style={{
             animationDelay: `${Math.min(index * 45, 180)}ms`,
             boxShadow: itemShadow,
-            backgroundColor:
-              session.status === "active"
-                ? isDark
-                  ? hexToRgba(orb, 0.14)
-                  : hexToRgba(orb, 0.08)
-                : undefined,
           }}
         >
           <span
@@ -143,11 +137,11 @@ export function JoinedSessionsList() {
           <CardContent className="relative z-10 space-y-3 p-0">
             <div className="flex items-start justify-between gap-2">
               {session.status === "active" ? (
-                <Badge className="rounded-full border border-black/10 bg-white/48 px-2.5 text-xs text-foreground hover:bg-white/48 dark:border-white/12 dark:bg-white/10 dark:text-white">
+                <Badge className="rounded-sm border border-border bg-muted/70 px-2.5 text-xs text-foreground hover:bg-card">
                   Active
                 </Badge>
               ) : (
-                <Badge variant="secondary" className="rounded-full px-2.5 text-xs">
+                <Badge variant="secondary" className="rounded-sm px-2.5 text-xs">
                   Ended
                 </Badge>
               )}
@@ -164,7 +158,7 @@ export function JoinedSessionsList() {
               />
             </Link>
 
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-black/8 bg-white/24 px-3.5 py-3 dark:border-white/10 dark:bg-white/8">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-muted/70 px-3.5 py-3">
               <div className="min-w-0">
                 <p className="line-clamp-1 text-sm font-medium text-foreground">
                   {session.hostName ?? "Unknown"}

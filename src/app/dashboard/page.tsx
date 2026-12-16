@@ -22,12 +22,12 @@ import { ThemeToggle } from "@/features/dashboard/ui/ThemeToggle";
 import { SessionsDashboardSection } from "@/features/sessions/ui/SessionsDashboardSection";
 import { Separator } from "@/components/ui/separator";
 import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
-import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
+import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { api } from "../../../convex/_generated/api";
 
 export default function DashboardPage() {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  const { sectionShadow, cardShadow, orb, isDark } = useThemeGlow();
+  const { cardShadow } = useThemeGlow();
   const upsertCurrentUser = useMutation(api.users.upsertCurrentUser);
   const { signOutCurrentUser } = useSignOutAction();
   const profile = useQuery(
@@ -77,7 +77,7 @@ export default function DashboardPage() {
   if (isLoading) {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
-        <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl items-center justify-center rounded-3xl border border-black/10 bg-white/60 p-6 text-sm text-slate-600 backdrop-blur-xl dark:border-white/15 dark:bg-black/40 dark:text-white/75">
+        <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl items-center justify-center rounded-lg border border-border bg-card/90 p-6 text-sm text-muted-foreground">
           Loading dashboard...
         </div>
       </main>
@@ -87,14 +87,14 @@ export default function DashboardPage() {
   if (!isAuthenticated) {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
-        <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl flex-col items-center justify-center gap-3 rounded-3xl border border-black/10 bg-white/60 p-6 text-center backdrop-blur-xl dark:border-white/15 dark:bg-black/40">
-          <p className="text-sm text-slate-600 dark:text-white/60">
+        <div className="mx-auto flex min-h-[80vh] w-full max-w-4xl flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card/90 p-6 text-center">
+          <p className="text-sm text-muted-foreground">
             You are not signed in.
           </p>
           <LoginButton />
           <Link
             href="/"
-            className="text-sm font-medium text-slate-600 underline underline-offset-4 hover:text-slate-800 dark:text-white/75 dark:hover:text-white/80"
+            className="text-sm font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
           >
             Back to home
           </Link>
@@ -108,113 +108,89 @@ export default function DashboardPage() {
   const initials = userName.slice(0, 1).toUpperCase();
 
   return (
-    <main className="relative min-h-screen overflow-hidden">
-      <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-        <section
-          className="animate-in fade-in zoom-in-95 rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-[28px] duration-500 sm:p-7 dark:border-white/12 dark:bg-black/18"
-          style={{
-            boxShadow: sectionShadow,
-            backgroundColor: isDark
-              ? hexToRgba(orb, 0.16)
-              : "rgba(255,255,255,0.24)",
-          }}
-        >
-          <header className="flex flex-col gap-3 animate-in fade-in slide-in-from-top-1 duration-500 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                Dashboard
-              </h1>
-              <p className="mt-1 text-sm text-slate-600 dark:text-white/75">
-                Your sessions and queue access
-              </p>
-            </div>
+    <main className="relative min-h-screen">
+      <div className="relative z-10 mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-10">
+        <header className="flex flex-col gap-4 animate-in fade-in duration-500 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
+              BookJourney
+            </p>
+            <h1 className="font-display text-4xl font-medium tracking-tight text-foreground">
+              Welcome back, {userName}
+            </h1>
+          </div>
 
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-              <Link
-                href="/read"
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent"
-              >
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+            <Button asChild variant="outline">
+              <Link href="/read">
                 <BookOpen className="size-4" aria-hidden="true" />
                 Reader
               </Link>
-              <ThemePicker />
-              <ThemeToggle />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSigningOut}
-                onClick={() => {
-                  void handleSignOut();
-                }}
-              >
-                {isSigningOut ? "Signing out..." : "Sign out"}
-              </Button>
-              <Link
-                href="/settings"
-                className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-full border border-black/10 bg-white/26 px-2.5 py-1.5 backdrop-blur-xl transition-colors hover:bg-white/34 dark:border-white/12 dark:bg-white/8 dark:hover:bg-white/12 sm:w-fit sm:flex-none"
-                style={{ boxShadow: cardShadow }}
-              >
-                <Avatar
-                  size="sm"
-                  className="ring-1 ring-white/70 dark:ring-white/20"
-                >
-                  <AvatarImage
-                    src={userImage ?? undefined}
-                    alt={userName}
-                  />
-                  <AvatarFallback>{initials}</AvatarFallback>
-                </Avatar>
-                <span className="max-w-36 truncate text-sm font-medium text-foreground">
-                  {userName}
-                </span>
-                <Badge
-                  variant="secondary"
-                  className="hidden sm:inline-flex rounded-full px-2 py-0 text-xs"
-                >
-                  {profile?.isGuest ? "Guest" : "Discord"}
-                </Badge>
-              </Link>
-            </div>
-          </header>
-
-          <Separator className="my-5 bg-black/8 dark:bg-white/10" />
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <SessionsDashboardSection isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)} />
-
-            <Card
-              className="animate-in fade-in slide-in-from-bottom-3 [animation-delay:200ms] animation-duration-[500ms] fill-mode-[both] border border-black/8 bg-white/18 backdrop-blur-[24px] transition-transform duration-200 hover:-translate-y-0.5 md:col-span-2 dark:border-white/12 dark:bg-black/18"
-              style={{
-                boxShadow: cardShadow,
-                backgroundColor: isDark
-                  ? hexToRgba(orb, 0.12)
-                  : "rgba(255,255,255,0.22)",
+            </Button>
+            <ThemePicker />
+            <ThemeToggle />
+            <Link
+              href="/settings"
+              className="inline-flex h-9 min-w-0 items-center gap-2 rounded-md border border-border bg-card/90 px-2 transition-colors hover:bg-card"
+              style={{ boxShadow: cardShadow }}
+            >
+              <Avatar size="sm" className="ring-1 ring-border">
+                <AvatarImage src={userImage ?? undefined} alt={userName} />
+                <AvatarFallback>{initials}</AvatarFallback>
+              </Avatar>
+              <span className="max-w-36 truncate text-sm font-medium text-foreground">
+                {userName}
+              </span>
+              <Badge variant="secondary" className="hidden rounded-sm px-1.5 py-0 text-xs sm:inline-flex">
+                {profile?.isGuest ? "Guest" : "Discord"}
+              </Badge>
+            </Link>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isSigningOut}
+              onClick={() => {
+                void handleSignOut();
               }}
             >
-              <CardHeader>
-                <CardTitle>Quick Tips</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ul className="space-y-2 text-sm text-muted-foreground">
-                  <li>Share the link to invite readers instantly.</li>
-                  <li>
-                    Queue updates live while everyone tracks progress together.
-                  </li>
-                  <li>Sessions auto-delete in 7 days by default.</li>
-                </ul>
-              </CardContent>
-              <CardFooter className="text-xs text-muted-foreground">
-                {profileSyncError
-                  ? `Profile sync warning: ${profileSyncError}`
-                  : "Realtime sync active"}
-              </CardFooter>
-            </Card>
-
-            <div className="animate-in fade-in slide-in-from-bottom-3 [animation-delay:240ms] animation-duration-[500ms] fill-mode-[both] md:col-span-2">
-              <SupportBookJourneyCard compact />
-            </div>
+              {isSigningOut ? "Signing out..." : "Sign out"}
+            </Button>
           </div>
-        </section>
+        </header>
+
+        <Separator className="my-6 bg-border" />
+
+        {/* Sessions take the full width; the side column holds tips and support. */}
+        <div className="grid gap-5 lg:grid-cols-12">
+          <SessionsDashboardSection
+            isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)}
+          />
+
+          <Card
+            className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:200ms] animation-duration-[500ms] fill-mode-[both] gap-4 border border-border bg-card/90 py-5 lg:col-span-6"
+            style={{ boxShadow: cardShadow }}
+          >
+            <CardHeader className="px-5">
+              <CardTitle className="font-display text-lg font-medium">Quick tips</CardTitle>
+            </CardHeader>
+            <CardContent className="px-5">
+              <ul className="space-y-2 text-sm leading-6 text-muted-foreground">
+                <li>Share the session link to invite readers.</li>
+                <li>The queue updates live, so everyone sees whose turn it is.</li>
+                <li>Sessions are deleted after 7 days by default.</li>
+              </ul>
+            </CardContent>
+            <CardFooter className="px-5 text-xs text-muted-foreground">
+              {profileSyncError
+                ? `Profile sync warning: ${profileSyncError}`
+                : "Live sync is on"}
+            </CardFooter>
+          </Card>
+
+          <div className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:240ms] animation-duration-[500ms] fill-mode-[both] lg:col-span-6">
+            <SupportBookJourneyCard compact />
+          </div>
+        </div>
       </div>
     </main>
   );
