@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   getAuthUserIdFromIdentity,
@@ -452,6 +452,46 @@ export const listMySessionsServer = query({
   },
 });
 
+/**
+ * Ends a running session: the body of the host's End session, also used by the
+ * host controls in Discord. The caller checks that they are the host.
+ */
+export async function endSessionNow(ctx: MutationCtx, session: Doc<"sessions">) {
+  const args = { sessionId: session._id };
+  // The shared book file is only for the live session.
+  await deleteSharedBookFile(ctx, session);
+  await ctx.db.patch(args.sessionId, {
+    status: "ended",
+    endedAt: Date.now(),
+    sharedBook: session.sharedBook
+      ? { ...session.sharedBook, storageId: undefined }
+      : undefined,
+  });
+  // Voice guests only matter while the session runs.
+  await deleteVoiceGuests(ctx, args.sessionId);
+  // The Discord queue message thanks everyone who read and loses its buttons; a little
+  // later the receipt goes to the server's log channel.
+  await scheduleBoardRefresh(ctx, args.sessionId);
+  await ctx.scheduler.runAfter(RECEIPT_AFTER_MS, internal.discordBoard.postReceipt, {
+    sessionId: args.sessionId,
+  });
+
+  const queue = await getQueueItemsByPosition(ctx, args.sessionId);
+
+  // Whoever is reading when the host ends the session gets that turn counted too.
+  const read = session.passage ? Math.max(0, session.passage.end - session.passage.start + 1) : 0;
+  await Promise.all(
+    queue.map((item) =>
+      ctx.db.patch(item._id, {
+        status: "done",
+        ...(item.status === "reading"
+          ? { turnsRead: (item.turnsRead ?? 0) + 1, paragraphsRead: (item.paragraphsRead ?? 0) + read }
+          : {}),
+      }),
+    ),
+  );
+}
+
 export const endSessionServer = mutation({
   args: {
     sessionId: v.id("sessions"),
@@ -473,39 +513,7 @@ export const endSessionServer = mutation({
       return args.sessionId;
     }
 
-    // The shared book file is only for the live session.
-    await deleteSharedBookFile(ctx, session);
-    await ctx.db.patch(args.sessionId, {
-      status: "ended",
-      endedAt: Date.now(),
-      sharedBook: session.sharedBook
-        ? { ...session.sharedBook, storageId: undefined }
-        : undefined,
-    });
-    // Voice guests only matter while the session runs.
-    await deleteVoiceGuests(ctx, args.sessionId);
-    // The Discord queue message thanks everyone who read and loses its buttons; a little
-    // later the receipt goes to the server's log channel.
-    await scheduleBoardRefresh(ctx, args.sessionId);
-    await ctx.scheduler.runAfter(RECEIPT_AFTER_MS, internal.discordBoard.postReceipt, {
-      sessionId: args.sessionId,
-    });
-
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-
-    // Whoever is reading when the host ends the session gets that turn counted too.
-    const read = session.passage ? Math.max(0, session.passage.end - session.passage.start + 1) : 0;
-    await Promise.all(
-      queue.map((item) =>
-        ctx.db.patch(item._id, {
-          status: "done",
-          ...(item.status === "reading"
-            ? { turnsRead: (item.turnsRead ?? 0) + 1, paragraphsRead: (item.paragraphsRead ?? 0) + read }
-            : {}),
-        }),
-      ),
-    );
-
+    await endSessionNow(ctx, session);
     return args.sessionId;
   },
 });

@@ -1,6 +1,7 @@
 import { httpRouter } from "convex/server";
 
 import { auth } from "./auth";
+import { discordQueueHost } from "./discordHost";
 import { discordQueueJoin, discordQueueLeave } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
 
@@ -24,6 +25,12 @@ http.route({
   path: "/bot/queue/leave",
   method: "POST",
   handler: discordQueueLeave,
+});
+// Its Host controls, which only the session's host can use.
+http.route({
+  path: "/bot/queue/host",
+  method: "POST",
+  handler: discordQueueHost,
 });
 
 export default http;
