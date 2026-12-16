@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
-import type { HighlightColor, HighlightStrength, ReaderTheme } from "../lib/readerStorage";
+import type { HighlightColor, HighlightStrength, PageLayout, ReaderTheme } from "../lib/readerStorage";
 
 export type ReaderStatus = {
   /** Short, human text such as "Page 12 of 240" or "Chapter 3 · 42%". */
@@ -55,6 +55,10 @@ export type ReaderViewProps = {
   /** Color and strength behind the part being read. */
   highlight?: HighlightColor;
   highlightStrength?: HighlightStrength;
+  /** One page, or two side by side when the frame is wide enough. */
+  layout?: PageLayout;
+  /** Slide the page when it turns. */
+  pageAnimation?: boolean;
   /** Blur everything outside `focus`. */
   blurOutside?: boolean;
   /** Changes when the view should turn to `focus`. */

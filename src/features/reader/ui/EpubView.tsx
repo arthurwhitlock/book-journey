@@ -10,9 +10,12 @@ import {
   highlightFill,
   loadPosition,
   READER_THEME_COLORS,
+  type PageLayout,
   type ReaderTheme,
   savePosition,
+  SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
+import { playReaderSound } from "../lib/readerSounds";
 import type { ReaderViewProps } from "./types";
 
 type RelocatedLocation = {
@@ -32,6 +35,11 @@ const STYLE_ID = "bj-focus-style";
 const EDGE_PUNCTUATION = new RegExp("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "gu");
 
 const OPEN_TIMEOUT_MS = 30000;
+
+/** epub.js shows two pages only when the frame is at least this wide. */
+function spreadSetting(layout: PageLayout): "none" | "auto" {
+  return layout === "spread" ? "auto" : "none";
+}
 
 // Resolves to the promise's value, or to "timeout" when it takes longer than `ms`.
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout"> {
@@ -157,6 +165,8 @@ export function EpubView({
   blurOutside = false,
   highlight = "yellow",
   highlightStrength = "medium",
+  layout = "single",
+  pageAnimation = true,
   jumpToken,
   onFocusNormalized,
   onWordSelected,
@@ -173,6 +183,9 @@ export function EpubView({
   const onChaptersRef = useRef(onChapters);
   const themeRef = useRef(theme);
   const scaleRef = useRef(scale);
+  const layoutRef = useRef(layout);
+  const motionRef = useRef({ pageAnimation, reducedMotion });
+  const turningRef = useRef(false);
   const languageRef = useRef<string | undefined>(undefined);
   const blockCountsRef = useRef(new Map<number, number>());
 
@@ -224,6 +237,68 @@ export function EpubView({
     });
   }
 
+  /**
+   * Turn a page (or two in two-page mode). With the animation on, the page slides
+   * out, epub.js moves on, and the new page slides in from the other side.
+   */
+  function turn(direction: -1 | 1) {
+    const rendition = renditionRef.current;
+    const host = hostRef.current;
+    if (!rendition) return;
+    const location = rendition.location as unknown as RelocatedLocation | undefined;
+    if ((direction === 1 && location?.atEnd) || (direction === -1 && location?.atStart)) return;
+    playReaderSound("turn");
+    const move = () => (direction === 1 ? rendition.next() : rendition.prev());
+    const { pageAnimation: animate, reducedMotion: reduce } = motionRef.current;
+    if (!animate || reduce || !host || typeof host.animate !== "function" || turningRef.current) {
+      void move();
+      return;
+    }
+    turningRef.current = true;
+    const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
+    const out = host.animate(
+      [
+        { opacity: 1, transform: "translateX(0)" },
+        { opacity: 0, transform: `translateX(${direction * -40}px)` },
+      ],
+      { duration: 130, easing: "ease-in", fill: "forwards" },
+    );
+    void out.finished
+      .catch(() => {})
+      .then(() => Promise.resolve(move()).catch(() => {}))
+      .then(() => {
+        out.cancel();
+        if (!hostRef.current) return;
+        return hostRef.current.animate(
+          [
+            { opacity: 0, transform: `translateX(${direction * 40}px)` },
+            { opacity: 1, transform: "translateX(0)" },
+          ],
+          { duration: 220, easing },
+        ).finished;
+      })
+      .catch(() => {})
+      .finally(() => {
+        turningRef.current = false;
+      });
+  }
+
+  useEffect(() => {
+    motionRef.current = { pageAnimation, reducedMotion };
+  }, [pageAnimation, reducedMotion]);
+
+  // Switch between one page and two; keep the reader on the same spot.
+  useEffect(() => {
+    if (layoutRef.current === layout) return;
+    layoutRef.current = layout;
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+    const location = rendition.location as unknown as RelocatedLocation | undefined;
+    const cfi = location?.start?.cfi;
+    rendition.spread(spreadSetting(layout), SPREAD_MIN_WIDTH);
+    if (isReady && cfi) void rendition.display(cfi)?.catch(() => {});
+  }, [layout, isReady]);
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -254,7 +329,8 @@ export function EpubView({
           width: "100%",
           height: "100%",
           flow: "paginated",
-          spread: "none",
+          spread: spreadSetting(layoutRef.current),
+          minSpreadWidth: SPREAD_MIN_WIDTH,
           // Book files can carry scripts; never run them.
           allowScriptedContent: false,
         });
@@ -296,8 +372,8 @@ export function EpubView({
 
         // Arrow keys work while focus is inside the book frame too
         rendition.on("keyup", (event: KeyboardEvent) => {
-          if (event.key === "ArrowRight" || event.key === "PageDown") void rendition?.next();
-          if (event.key === "ArrowLeft" || event.key === "PageUp") void rendition?.prev();
+          if (event.key === "ArrowRight" || event.key === "PageDown") turn(1);
+          if (event.key === "ArrowLeft" || event.key === "PageUp") turn(-1);
         });
 
         // Selecting a word asks for its meaning.
@@ -553,8 +629,8 @@ export function EpubView({
   useImperativeHandle(
     controlRef,
     () => ({
-      next: () => void renditionRef.current?.next(),
-      prev: () => void renditionRef.current?.prev(),
+      next: () => turn(1),
+      prev: () => turn(-1),
       goToChapter: (href: string) => {
         void renditionRef.current?.display(href)?.catch(() => {});
       },
