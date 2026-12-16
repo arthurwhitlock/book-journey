@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { PanelSection } from "@/components/ui/panel-section";
 import { getInitials } from "@/lib/formatters";
 
 import { api } from "../../../../convex/_generated/api";
@@ -53,11 +54,11 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
         : "Add the people in your Discord voice channel to the queue.";
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-sm">
-      <div className="flex items-start gap-3">
-        <Headphones className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+    <PanelSection className="text-sm">
+      <div className="flex items-center gap-2.5">
+        <Headphones className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-muted-foreground">{summary}</p>
+          <p className="text-xs leading-snug text-muted-foreground">{summary}</p>
           {voice.guests.length > 0 ? (
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">
@@ -81,6 +82,7 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
           type="button"
           size="sm"
           variant="outline"
+          className="h-7 shrink-0 px-2 text-xs"
           disabled={isAsking || status?.status === "looking"}
           onClick={async () => {
             setIsAsking(true);
@@ -93,10 +95,10 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
             }
           }}
         >
-          <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+          <RefreshCw className="mr-1 size-3" aria-hidden />
           Add from voice
         </Button>
       </div>
-    </div>
+    </PanelSection>
   );
 }

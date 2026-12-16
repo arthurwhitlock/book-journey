@@ -781,19 +781,18 @@ export function SessionRoomPageClient({
 
           <aside
             aria-label="Session panel"
-            className="flex min-h-0 flex-col rounded-[1.35rem] border border-black/8 bg-white/40 p-2 backdrop-blur-xl dark:border-white/12 dark:bg-white/6"
-            style={shellStyle}
+            className="flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-card/92 shadow-sm backdrop-blur-sm"
           >
             <Tabs
               value={activePanel}
               onValueChange={(value) => setActivePanel(value as SessionPanel)}
               className="flex min-h-0 flex-1 flex-col"
             >
-              <TabsList className="mb-2 w-full shrink-0 rounded-xl border border-black/8 bg-white/52 p-1 dark:border-white/12 dark:bg-white/10">
+              <TabsList className="m-2 mb-0 w-auto shrink-0 rounded-md bg-muted p-1">
                 <TabsTrigger value="queue" className="flex-1">
                   Queue
                   {activeQueueCount > 0 ? (
-                    <span className="ml-1 rounded-full bg-primary/15 px-1.5 text-[11px] tabular-nums">
+                    <span className="ml-1 rounded-sm bg-primary/15 px-1.5 text-[11px] tabular-nums">
                       {activeQueueCount}
                     </span>
                   ) : null}
@@ -809,13 +808,13 @@ export function SessionRoomPageClient({
                 </TabsTrigger>
               </TabsList>
               {/* Only the panel scrolls, never the page. */}
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+              <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <AnimatePresence mode="wait" initial={false}>
                   {activePanel === "queue" ? (
                     <TabsContent forceMount asChild value="queue">
                       <motion.div
                         key="queue-panel"
-                        className="mt-0 space-y-2.5"
+                        className="mt-0 divide-y divide-border"
                         variants={panelVariants}
                         initial="initial"
                         animate="animate"
@@ -904,7 +903,7 @@ export function SessionRoomPageClient({
                     <TabsContent forceMount asChild value="words">
                       <motion.div
                         key="words-panel"
-                        className="mt-0"
+                        className="mt-0 p-2"
                         variants={panelVariants}
                         initial="initial"
                         animate="animate"
@@ -925,7 +924,7 @@ export function SessionRoomPageClient({
                     <TabsContent forceMount asChild value="people">
                       <motion.div
                         key="people-panel"
-                        className="mt-0"
+                        className="mt-0 p-2"
                         variants={panelVariants}
                         initial="initial"
                         animate="animate"
@@ -962,7 +961,7 @@ export function SessionRoomPageClient({
                     <TabsContent forceMount asChild value="session">
                       <motion.div
                         key="session-panel"
-                        className="mt-0"
+                        className="mt-0 p-2"
                         variants={panelVariants}
                         initial="initial"
                         animate="animate"
