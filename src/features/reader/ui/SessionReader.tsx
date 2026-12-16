@@ -34,6 +34,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { type FocusPassage, samePassage } from "../lib/passage";
 import { detectFormat, type StoredBook } from "../lib/readerStorage";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
+import { PresentQueuePanel } from "./PresentQueuePanel";
 import type { SelectedWord } from "./types";
 
 type QueueEntry = {
@@ -129,6 +130,9 @@ export function SessionReader({
     const after = currentReader ? waiting.find((item) => item.position > currentReader.position) : null;
     return after ?? waiting[0] ?? null;
   }, [queue, currentReader]);
+  const waitingCount = queue.filter(
+    (item) => item.status === "waiting" && !item.isSkipped && !item.isAway,
+  ).length;
   const viewerIsNext = Boolean(viewerUserId && nextReader?.userId === viewerUserId);
 
   // Turn everyone to the part whenever it starts somewhere new.
@@ -592,6 +596,9 @@ export function SessionReader({
       onSaveWord={isParticipant && !isSessionEnded ? saveWord : undefined}
       wordsSavedCount={isParticipant ? wordsSavedCount : undefined}
       readerRef={readerRef}
+      sidePanel={<PresentQueuePanel queue={queue} viewerUserId={viewerUserId} />}
+      sidePanelLabel="Queue"
+      sidePanelCount={waitingCount}
     />
   );
 }
