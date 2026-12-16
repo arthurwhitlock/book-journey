@@ -171,6 +171,7 @@ export function EpubView({
   onFocusNormalized,
   onWordSelected,
   onChapters,
+  onFocusText,
 }: ReaderViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -181,6 +182,7 @@ export function EpubView({
   const onFocusNormalizedRef = useRef(onFocusNormalized);
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
+  const onFocusTextRef = useRef(onFocusText);
   const themeRef = useRef(theme);
   const scaleRef = useRef(scale);
   const layoutRef = useRef(layout);
@@ -201,6 +203,7 @@ export function EpubView({
     onFocusNormalizedRef.current = onFocusNormalized;
     onWordSelectedRef.current = onWordSelected;
     onChaptersRef.current = onChapters;
+    onFocusTextRef.current = onFocusText;
   }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters]);
 
   function applyFocus(contents: Contents) {
@@ -557,6 +560,34 @@ export function EpubView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady, focusSection, focusStart, focusEnd]);
+
+  // Hand the part's text up, read from the file itself, for the reader's own view of it.
+  useEffect(() => {
+    if (!isReady || !resolvedFocus) {
+      onFocusTextRef.current?.(null);
+      return;
+    }
+    let cancelled = false;
+    const book = bookRef.current;
+    const section = book?.spine.get(resolvedFocus.section);
+    if (!book || !section) return;
+    void (async () => {
+      try {
+        const doc = (await (section.load(book.load.bind(book)) as unknown as Promise<Document>)) ?? null;
+        if (cancelled) return;
+        const blocks = findTextBlocks(rootOf(doc)).slice(resolvedFocus.start, resolvedFocus.end + 1);
+        const paragraphs = blocks
+          .map((block) => (block.textContent ?? "").replace(/\s+/g, " ").trim())
+          .filter(Boolean);
+        onFocusTextRef.current?.(paragraphs.length > 0 ? paragraphs : null);
+      } catch {
+        if (!cancelled) onFocusTextRef.current?.(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isReady, resolvedFocus]);
 
   // Mark the part on the pages that are drawn now.
   useEffect(() => {

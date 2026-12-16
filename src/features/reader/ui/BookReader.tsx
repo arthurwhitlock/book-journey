@@ -128,6 +128,8 @@ type BookReaderProps = {
   wordsSavedCount?: number;
   /** Lets a session ask where the page on screen starts, and open or read the book file. */
   readerRef?: RefObject<BookReaderHandle | null>;
+  /** The text of the part being read, as the open book has it. */
+  onFocusText?: (paragraphs: string[] | null) => void;
   /** A panel that opens beside the page in screen share view, such as the turn queue. */
   sidePanel?: ReactNode;
   /** Name of that panel, used on its button and as its label. */
@@ -169,6 +171,7 @@ export function BookReader({
   onSaveWord,
   wordsSavedCount,
   readerRef,
+  onFocusText,
   sidePanel,
   sidePanelLabel = "Queue",
   sidePanelCount,
@@ -208,6 +211,14 @@ export function BookReader({
   const bookRef = useRef<StoredBook | null>(null);
   useEffect(() => {
     bookRef.current = book;
+  }, [book]);
+  // With no book open there is no part text to show.
+  const onFocusTextRef = useRef(onFocusText);
+  useEffect(() => {
+    onFocusTextRef.current = onFocusText;
+  }, [onFocusText]);
+  useEffect(() => {
+    if (!book) onFocusTextRef.current?.(null);
   }, [book]);
 
   useImperativeHandle(
@@ -946,6 +957,7 @@ export function BookReader({
           onFocusNormalized={onFocusNormalized}
           onWordSelected={setSelectedWord}
           onChapters={setChapters}
+          onFocusText={onFocusText}
         />
         </div>
       </div>

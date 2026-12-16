@@ -77,6 +77,13 @@ export default defineSchema({
     /** Blur everything except the current part. On unless the host turns it off. */
     focusBlur: v.optional(v.boolean()),
     /**
+     * The least time a reader spends on their part before "Done reading" works,
+     * as a reading pace: min 240, medium 180, max 150 words a minute, or off.
+     */
+    readingPace: v.optional(
+      v.union(v.literal("off"), v.literal("min"), v.literal("medium"), v.literal("max")),
+    ),
+    /**
      * The last time the Aura bot was asked for the host's Discord voice
      * channel, and what came of it. Only for hosts who signed in with Discord.
      */

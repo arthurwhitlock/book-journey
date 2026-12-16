@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import { useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -9,6 +10,7 @@ import {
   CloudDownload,
   Crosshair,
   Loader2,
+  Maximize2,
   Minus,
   MoveDown,
   Plus,
@@ -25,6 +27,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -34,7 +38,16 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { type FocusPassage, samePassage } from "../lib/passage";
 import { detectFormat, type StoredBook } from "../lib/readerStorage";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
+import {
+  countWords,
+  DEFAULT_READING_PACE,
+  formatDuration,
+  READING_PACES,
+  type ReadingPace,
+  requiredReadingMs,
+} from "../lib/readingPace";
 import { PresentQueuePanel } from "./PresentQueuePanel";
+import { TurnFocusView } from "./TurnFocusView";
 import type { SelectedWord } from "./types";
 
 type QueueEntry = {
@@ -134,6 +147,55 @@ export function SessionReader({
     (item) => item.status === "waiting" && !item.isSkipped && !item.isAway,
   ).length;
   const viewerIsNext = Boolean(viewerUserId && nextReader?.userId === viewerUserId);
+  const reducedMotion = Boolean(useReducedMotion());
+
+  // The reader's part as text, from their open book: shown whole on one screen, and
+  // counted to set the least time before "Done reading" works.
+  const [focusText, setFocusText] = useState<string[] | null>(null);
+  const pace: ReadingPace = reading?.readingPace ?? DEFAULT_READING_PACE;
+  const wordCount = useMemo(() => (focusText ? countWords(focusText) : 0), [focusText]);
+  const requiredMs = viewerIsReading && !isSessionEnded ? requiredReadingMs(wordCount, pace) : 0;
+  // One key per turn and part, so a reload keeps the time already spent reading.
+  const turnKey =
+    viewerIsReading && focus && viewerUserId
+      ? `bj-turn:${sessionId}:${viewerUserId}:${focus.section}:${focus.start}`
+      : null;
+  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (!turnKey) {
+      setTurnStartedAt(null);
+      return;
+    }
+    let started = Date.now();
+    try {
+      const saved = Number(sessionStorage.getItem(turnKey));
+      if (saved > 0 && saved <= started) started = saved;
+      else sessionStorage.setItem(turnKey, String(started));
+    } catch {
+      // Without storage the time starts again on reload.
+    }
+    setTurnStartedAt(started);
+  }, [turnKey]);
+  const [now, setNow] = useState(() => Date.now());
+  const unlocksAt = turnStartedAt !== null && requiredMs > 0 ? turnStartedAt + requiredMs : null;
+  useEffect(() => {
+    if (unlocksAt === null) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= unlocksAt) window.clearInterval(timer);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [unlocksAt]);
+  const remainingMs = unlocksAt === null ? 0 : Math.max(0, unlocksAt - now);
+  const doneLocked = remainingMs > 0;
+
+  // The part opens full screen for the reader at the start of each turn; closing it
+  // keeps it closed for that turn, and the bar's button opens it again.
+  const [closedTurnKey, setClosedTurnKey] = useState<string | null>(null);
+  const canShowTurnView = Boolean(turnKey && focusText && focusText.length > 0 && !isSessionEnded);
+  const showTurnView = canShowTurnView && closedTurnKey !== turnKey;
 
   // Turn everyone to the part whenever it starts somewhere new.
   const partKey = focus ? `${focus.section}:${focus.start}` : null;
@@ -151,6 +213,20 @@ export function SessionReader({
       setBusy(null);
     }
   }, []);
+
+  const closeTurnView = useCallback(() => setClosedTurnKey(turnKey), [turnKey]);
+
+  const finishTurn = useCallback(() => {
+    if (busy !== null) return;
+    if (doneLocked) {
+      toast.info(`Keep reading for ${formatDuration(remainingMs)} more.`, {
+        id: "reading-time",
+        description: "Done reading works once the time for your part has passed.",
+      });
+      return;
+    }
+    void run("finish", () => finishMyTurn({ sessionId }), "Your turn couldn't be finished.");
+  }, [busy, doneLocked, finishMyTurn, remainingMs, run, sessionId]);
 
   // A part that runs past a chapter's end is moved by the devices that may move it.
   // Every device works it out the same way from the same file, so writes agree.
@@ -315,12 +391,12 @@ export function SessionReader({
       ? null
       : viewerIsReading
         ? {
-            label: "Done reading",
+            label: doneLocked ? `Done reading · ${formatDuration(remainingMs)}` : "Done reading",
             busyKey: "finish",
             icon: <Check aria-hidden="true" />,
             disabled: false,
-            onClick: () =>
-              void run("finish", () => finishMyTurn({ sessionId }), "Your turn couldn't be finished."),
+            locked: doneLocked,
+            onClick: finishTurn,
           }
         : isHostOrMod
           ? {
@@ -328,6 +404,7 @@ export function SessionReader({
               busyKey: "next",
               icon: <SkipForward aria-hidden="true" />,
               disabled: !currentReader && !nextReader,
+              locked: false,
               onClick: () =>
                 void run("next", () => advanceQueue({ sessionId }), "The queue couldn't move on."),
             }
@@ -403,10 +480,26 @@ export function SessionReader({
             </Button>
           ) : null}
 
+          {canShowTurnView && !showTurnView ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              aria-label="Show my part full screen"
+              title="Show my part full screen"
+              onClick={() => setClosedTurnKey(null)}
+            >
+              <Maximize2 aria-hidden="true" />
+            </Button>
+          ) : null}
+
           {primaryAction ? (
             <Button
               type="button"
               disabled={busy !== null || primaryAction.disabled}
+              aria-disabled={primaryAction.locked || undefined}
+              title={primaryAction.locked ? "Read your whole part first" : undefined}
+              className={cn("tabular-nums", primaryAction.locked && "cursor-not-allowed opacity-60")}
               onClick={primaryAction.onClick}
             >
               {busy === primaryAction.busyKey ? (
@@ -499,6 +592,31 @@ export function SessionReader({
                     >
                       Blur outside the part
                     </DropdownMenuCheckboxItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Reading time before Done reading</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={pace}
+                      onValueChange={(value) =>
+                        void run(
+                          "pace",
+                          () => setSettings({ sessionId, readingPace: value as ReadingPace }),
+                          "The reading time couldn't change.",
+                        )
+                      }
+                    >
+                      {READING_PACES.map((level) => (
+                        <DropdownMenuRadioItem
+                          key={level.value}
+                          value={level.value}
+                          disabled={busy !== null}
+                          onSelect={keepOpen}
+                          className="flex-col items-start gap-0"
+                        >
+                          <span className="font-medium">{level.label}</span>
+                          <span className="text-xs text-muted-foreground">{level.hint}</span>
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
                   </>
                 ) : null}
               </DropdownMenuContent>
@@ -579,6 +697,7 @@ export function SessionReader({
   ) : null;
 
   return (
+    <>
     <BookReader
       compact
       fill
@@ -599,6 +718,22 @@ export function SessionReader({
       sidePanel={<PresentQueuePanel queue={queue} viewerUserId={viewerUserId} />}
       sidePanelLabel="Queue"
       sidePanelCount={waitingCount}
+      onFocusText={setFocusText}
     />
+    {showTurnView && focusText ? (
+      <TurnFocusView
+        paragraphs={focusText}
+        partLabel={partLabel}
+        wordCount={wordCount}
+        requiredMs={requiredMs}
+        remainingMs={remainingMs}
+        nextReaderName={nextReader && !viewerIsNext ? nextReader.name : null}
+        busy={busy === "finish"}
+        reducedMotion={reducedMotion}
+        onDone={finishTurn}
+        onClose={closeTurnView}
+      />
+    ) : null}
+    </>
   );
 }

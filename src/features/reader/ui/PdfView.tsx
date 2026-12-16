@@ -48,6 +48,7 @@ export function PdfView({
   pageAnimation = true,
   jumpToken,
   onFocusNormalized,
+  onFocusText,
 }: ReaderViewProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -71,13 +72,15 @@ export function PdfView({
   const onStatusRef = useRef(onStatus);
   const onErrorRef = useRef(onError);
   const onFocusNormalizedRef = useRef(onFocusNormalized);
+  const onFocusTextRef = useRef(onFocusText);
   const lastJumpTokenRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     onStatusRef.current = onStatus;
     onErrorRef.current = onError;
     onFocusNormalizedRef.current = onFocusNormalized;
-  }, [onStatus, onError, onFocusNormalized]);
+    onFocusTextRef.current = onFocusText;
+  }, [onStatus, onError, onFocusNormalized, onFocusText]);
 
   // Load the document
   useEffect(() => {
@@ -288,6 +291,36 @@ export function PdfView({
       onFocusNormalizedRef.current?.({ section: 0, start: resolvedStart, end: resolvedEnd });
     }
   }, [resolvedStart, resolvedEnd, focusStart, focusEnd]);
+
+  // Hand the text of the part's pages up, for the reader's own view of it.
+  useEffect(() => {
+    if (!doc || resolvedStart === undefined || resolvedEnd === undefined) {
+      onFocusTextRef.current?.(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const pages: string[] = [];
+        for (let number = resolvedStart; number <= resolvedEnd; number += 1) {
+          const page = await doc.getPage(number);
+          const content = await page.getTextContent();
+          const text = content.items
+            .map((item) => ("str" in item ? item.str : ""))
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim();
+          if (text) pages.push(text);
+        }
+        if (!cancelled) onFocusTextRef.current?.(pages.length > 0 ? pages : null);
+      } catch {
+        if (!cancelled) onFocusTextRef.current?.(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, resolvedStart, resolvedEnd]);
 
   // Turn to the part when asked.
   useEffect(() => {

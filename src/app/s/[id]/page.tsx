@@ -5,6 +5,19 @@ import { SessionRoomPageClient } from "@/features/sessions/ui/SessionRoomPageCli
 import { getSessionMetadataPublic } from "@/features/sessions/server/publicSession";
 import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
+/** Null for a session that doesn't exist, including a link with a malformed id. */
+async function loadSession(id: string) {
+  try {
+    return await getSessionMetadataPublic(id);
+  } catch (error) {
+    // A link whose id isn't a session id fails the query's argument check.
+    if (error instanceof Error && /ArgumentValidationError|does not match validator|Invalid argument/i.test(error.message)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 type SessionPageProps = {
   params: Promise<{ id: string }>;
 };
@@ -12,7 +25,7 @@ type SessionPageProps = {
 export async function generateMetadata({ params }: SessionPageProps): Promise<Metadata> {
   const { id } = await params;
   const sessionPath = `/s/${id}`;
-  const data = await getSessionMetadataPublic(id);
+  const data = await loadSession(id);
 
   if (!data) {
     return {
@@ -86,7 +99,7 @@ export async function generateMetadata({ params }: SessionPageProps): Promise<Me
 
 export default async function SessionPage({ params }: SessionPageProps) {
   const { id } = await params;
-  const data = await getSessionMetadataPublic(id);
+  const data = await loadSession(id);
 
   if (!data) {
     notFound();
