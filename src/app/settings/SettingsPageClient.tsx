@@ -36,6 +36,7 @@ import { saveGuestLinkToken } from "@/features/auth/lib/guestLinkToken";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { api } from "../../../convex/_generated/api";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 function DiscordIcon({ className }: { className?: string }) {
   return (
@@ -104,7 +105,7 @@ export default function SettingsPageClient() {
         setProfileSyncError(null);
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to sync profile.";
+          userErrorMessage(error, "Failed to sync profile.");
         setProfileSyncError(message);
       }
     }
@@ -124,7 +125,7 @@ export default function SettingsPageClient() {
       }
       router.replace("/");
     } catch (error) {
-      setDeleteError(error instanceof Error ? error.message : "Failed to delete account.");
+      setDeleteError(userErrorMessage(error, "Failed to delete account."));
       setIsDeleting(false);
     }
   }
@@ -161,7 +162,7 @@ export default function SettingsPageClient() {
       setProfileSaveMessage("Profile updated.");
     } catch (error) {
       setProfileSaveError(
-        error instanceof Error ? error.message : "Failed to update profile.",
+        userErrorMessage(error, "Failed to update profile."),
       );
     } finally {
       setIsSavingProfile(false);

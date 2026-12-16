@@ -14,6 +14,7 @@ import type { ParticipantListItem } from "@/features/participants/types";
 import type { QueueItem } from "@/features/queue/types";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionControlsCardProps = {
   sessionId: Id<"sessions">;
@@ -127,7 +128,7 @@ export function SessionControlsCard({
       setPasscodeValue("");
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Failed to verify passcode.";
+        userErrorMessage(error, "Failed to verify passcode.");
       setPasscodeErrorMessage(message);
     } finally {
       setIsVerifyingPasscode(false);
@@ -149,7 +150,7 @@ export function SessionControlsCard({
       });
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Failed to update skip tag.";
+        userErrorMessage(error, "Failed to update skip tag.");
       setSkipTagErrorMessage(message);
     } finally {
       setIsSavingSkipTag(false);
@@ -171,7 +172,7 @@ export function SessionControlsCard({
       });
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Failed to save skip reason.";
+        userErrorMessage(error, "Failed to save skip reason.");
       setSkipTagErrorMessage(message);
     } finally {
       setIsSavingSkipTag(false);

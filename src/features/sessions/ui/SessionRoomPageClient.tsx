@@ -32,6 +32,7 @@ import { WordsList } from "./WordsList";
 import { SessionReader } from "@/features/reader/ui/SessionReader";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionRoomPageClientProps = {
   sessionId: string;
@@ -357,7 +358,7 @@ export function SessionRoomPageClient({
       await signIn("anonymous");
     } catch (error) {
       setGuestJoinError(
-        error instanceof Error ? error.message : "Failed to sign in as guest.",
+        userErrorMessage(error, "Failed to sign in as guest."),
       );
     } finally {
       setIsJoiningAsGuest(false);
@@ -371,7 +372,7 @@ export function SessionRoomPageClient({
       await joinSession({ sessionId: sessionIdAsConvex });
     } catch (error) {
       setEntryErrorMessage(
-        error instanceof Error ? error.message : "Failed to join session.",
+        userErrorMessage(error, "Failed to join session."),
       );
     } finally {
       setIsEntrySubmitting(false);
@@ -399,7 +400,7 @@ export function SessionRoomPageClient({
       await joinSession({ sessionId: sessionIdAsConvex });
     } catch (error) {
       setEntryErrorMessage(
-        error instanceof Error ? error.message : "Failed to verify passcode.",
+        userErrorMessage(error, "Failed to verify passcode."),
       );
     } finally {
       setIsEntrySubmitting(false);
@@ -414,7 +415,7 @@ export function SessionRoomPageClient({
       toast.success("Access request sent to host.");
     } catch (error) {
       setEntryErrorMessage(
-        error instanceof Error ? error.message : "Failed to send join request.",
+        userErrorMessage(error, "Failed to send join request."),
       );
     } finally {
       setIsEntrySubmitting(false);
@@ -871,7 +872,7 @@ export function SessionRoomPageClient({
                                     sessionId: sessionIdAsConvex,
                                     targetUserId: userId as Id<"profiles">,
                                   }).catch((error: unknown) => {
-                                    toast.error(error instanceof Error ? error.message : "Couldn't skip that turn.");
+                                    toast.error(userErrorMessage(error, "Couldn't skip that turn."));
                                   });
                                 }
                           }
@@ -883,7 +884,7 @@ export function SessionRoomPageClient({
                                     sessionId: sessionIdAsConvex,
                                     targetUserId: userId as Id<"profiles">,
                                   }).catch((error: unknown) => {
-                                    toast.error(error instanceof Error ? error.message : "Couldn't move them back.");
+                                    toast.error(userErrorMessage(error, "Couldn't move them back."));
                                   });
                                 }
                           }

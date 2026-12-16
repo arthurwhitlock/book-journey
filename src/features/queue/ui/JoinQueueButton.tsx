@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type JoinQueueButtonProps = {
   isParticipant: boolean;
@@ -33,7 +34,7 @@ export function JoinQueueButton({
         await onLeave();
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Queue action failed.";
+      const message = userErrorMessage(error, "Queue action failed.");
       setErrorMessage(message);
     } finally {
       setIsSubmitting(false);
