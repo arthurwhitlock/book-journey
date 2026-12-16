@@ -2,8 +2,10 @@
 
 import { Check, Loader2, Minimize2 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
 
 import { formatDuration } from "../lib/readingPace";
@@ -104,6 +106,8 @@ export function TurnFocusView({
   onClose: () => void;
 }) {
   const titleId = useId();
+  // In full screen only the full-screen element is drawn, so this view goes inside it.
+  const fullscreenElement = useFullscreenElement();
   const doneRef = useRef<HTMLButtonElement>(null);
   const locked = remainingMs > 0;
   const progress = requiredMs > 0 ? Math.min(1, 1 - remainingMs / requiredMs) : 1;
@@ -117,7 +121,7 @@ export function TurnFocusView({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -192,6 +196,7 @@ export function TurnFocusView({
           </Button>
         </div>
       </footer>
-    </div>
+    </div>,
+    fullscreenElement ?? document.body,
   );
 }

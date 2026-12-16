@@ -68,6 +68,10 @@ export type ReaderViewProps = {
   onWordSelected?: (selection: SelectedWord) => void;
   /** EPUB: the table of contents, once the book has one. */
   onChapters?: (chapters: ReaderChapter[]) => void;
+  /** While true, a click or tap on a paragraph (EPUB) or page (PDF) picks where reading starts. */
+  picking?: boolean;
+  onPick?: (anchor: PassageAnchor) => void;
+  onPickCancel?: () => void;
   /** The text of the part being read, one string per paragraph (EPUB) or page (PDF). */
   onFocusText?: (paragraphs: string[] | null) => void;
 };

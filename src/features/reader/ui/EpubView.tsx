@@ -30,6 +30,10 @@ const BLOCK_ATTR = "data-bj-block";
 const DIM_ATTR = "data-bj-dim";
 const FOCUS_ATTR = "data-bj-focus";
 const STYLE_ID = "bj-focus-style";
+/** On a chapter's <html> while the host picks where reading starts. */
+const PICKING_CLASS = "bj-picking";
+/** Chapters that already listen for a pick. */
+const pickListening = new WeakSet<Document>();
 
 // Built at runtime: the project targets ES2017, which has no \p{} in regex literals.
 const EDGE_PUNCTUATION = new RegExp("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "gu");
@@ -113,6 +117,15 @@ function focusCss(
   user-select: none !important;
 }
 [${DIM_ATTR}] img, [${DIM_ATTR}] svg, [${DIM_ATTR}] image { opacity: 0.2 !important; }
+html.${PICKING_CLASS} [${BLOCK_ATTR}] { cursor: pointer !important; border-radius: 0.2em; }
+html.${PICKING_CLASS} [${DIM_ATTR}], html.${PICKING_CLASS} [${DIM_ATTR}] * {
+  color: inherit !important;
+  text-shadow: none !important;
+}
+html.${PICKING_CLASS} [${BLOCK_ATTR}]:hover {
+  background-color: rgba(255, 210, 74, 0.3) !important;
+  box-shadow: 0 0 0 0.3em rgba(255, 210, 74, 0.3), 0 0 0 calc(0.3em + 2px) #e0a800 !important;
+}
 [${FOCUS_ATTR}] {
   background-color: ${mark} !important;
   box-shadow: 0 0 0 0.3em ${mark} !important;
@@ -172,6 +185,9 @@ export function EpubView({
   onWordSelected,
   onChapters,
   onFocusText,
+  picking = false,
+  onPick,
+  onPickCancel,
 }: ReaderViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -183,6 +199,10 @@ export function EpubView({
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
   const onFocusTextRef = useRef(onFocusText);
+  const pickRef = useRef({ picking, onPick, onPickCancel });
+  useEffect(() => {
+    pickRef.current = { picking, onPick, onPickCancel };
+  }, [picking, onPick, onPickCancel]);
   const themeRef = useRef(theme);
   const scaleRef = useRef(scale);
   const layoutRef = useRef(layout);
@@ -204,7 +224,7 @@ export function EpubView({
     onWordSelectedRef.current = onWordSelected;
     onChaptersRef.current = onChapters;
     onFocusTextRef.current = onFocusText;
-  }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters]);
+  }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters, onFocusText]);
 
   function applyFocus(contents: Contents) {
     const doc = contents.document;
@@ -218,6 +238,29 @@ export function EpubView({
       (doc.head ?? doc.documentElement).appendChild(style);
     }
     if (style.textContent !== css) style.textContent = css;
+
+    doc.documentElement.classList.toggle(PICKING_CLASS, pickRef.current.picking);
+    if (!pickListening.has(doc)) {
+      pickListening.add(doc);
+      // Capture first, so a pick isn't also a word lookup or a link.
+      doc.addEventListener(
+        "click",
+        (event) => {
+          if (!pickRef.current.picking) return;
+          const target = event.target as Element | null;
+          const block = target?.closest?.(`[${BLOCK_ATTR}]`);
+          event.preventDefault();
+          event.stopPropagation();
+          if (!block) return;
+          const start = Number(block.getAttribute(BLOCK_ATTR));
+          if (Number.isFinite(start)) pickRef.current.onPick?.({ section: contents.sectionIndex, start });
+        },
+        true,
+      );
+      doc.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && pickRef.current.picking) pickRef.current.onPickCancel?.();
+      });
+    }
 
     const section = contents.sectionIndex;
     blocksOf(doc).forEach((element, index) => {
@@ -381,6 +424,7 @@ export function EpubView({
 
         // Selecting a word asks for its meaning.
         rendition.on("selected", (_cfiRange: string, contents: Contents) => {
+          if (pickRef.current.picking) return;
           const selection = contents.window?.getSelection();
           const text = (selection?.toString() ?? "").replace(/\s+/g, " ").trim();
           if (!text || text.length > 48 || text.split(" ").length > 3) return;
@@ -588,6 +632,12 @@ export function EpubView({
       cancelled = true;
     };
   }, [isReady, resolvedFocus]);
+
+  // Show which paragraphs can be picked on the pages drawn now.
+  useEffect(() => {
+    if (isReady) applyFocusEverywhere();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picking, isReady]);
 
   // Mark the part on the pages that are drawn now.
   useEffect(() => {

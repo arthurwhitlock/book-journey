@@ -12,7 +12,7 @@ import {
   Loader2,
   Maximize2,
   Minus,
-  MoveDown,
+  MousePointerClick,
   Plus,
   RotateCcw,
   Settings2,
@@ -35,7 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { type FocusPassage, samePassage } from "../lib/passage";
+import { type FocusPassage, type PassageAnchor, samePassage } from "../lib/passage";
 import { detectFormat, type StoredBook } from "../lib/readerStorage";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
 import {
@@ -241,24 +241,40 @@ export function SessionReader({
 
   const passageSize = reading?.passageSize ?? 1;
 
-  const startHere = useCallback(async () => {
-    const anchor = await readerRef.current?.getVisibleStart?.();
-    if (!anchor) {
-      toast.error("Open the room's book first, then turn to where the part should start.");
-      return;
-    }
-    await run(
-      "start",
-      () =>
-        setPassage({
-          sessionId,
-          section: anchor.section,
-          start: anchor.start,
-          end: anchor.start + passageSize - 1,
-        }),
-      "The part couldn't be moved.",
-    );
-  }, [passageSize, run, sessionId, setPassage]);
+  // The host or reader picks the paragraph (EPUB) or page (PDF) where reading starts.
+  const [picking, setPicking] = useState(false);
+  const canPick = canMovePart && bookMatches;
+  useEffect(() => {
+    if (!canPick) setPicking(false);
+  }, [canPick]);
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPicking(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
+  const cancelPick = useCallback(() => setPicking(false), []);
+  const pickStart = useCallback(
+    (anchor: PassageAnchor) => {
+      setPicking(false);
+      void run(
+        "start",
+        async () => {
+          await setPassage({
+            sessionId,
+            section: anchor.section,
+            start: anchor.start,
+            end: anchor.start + passageSize - 1,
+          });
+          toast.success("Reading starts there.", { id: "pick-start" });
+        },
+        "The starting point couldn't be set.",
+      );
+    },
+    [passageSize, run, sessionId, setPassage],
+  );
 
   /**
    * The host or a moderator shares the open book: the file is uploaded for this session,
@@ -480,6 +496,20 @@ export function SessionReader({
             </Button>
           ) : null}
 
+          {canPick ? (
+            <Button
+              type="button"
+              variant={picking ? "secondary" : "outline"}
+              aria-pressed={picking}
+              title="Pick where reading starts"
+              disabled={busy !== null}
+              onClick={() => setPicking((value) => !value)}
+            >
+              <MousePointerClick aria-hidden="true" />
+              <span className="hidden sm:inline">{picking ? "Picking…" : "Pick start"}</span>
+            </Button>
+          ) : null}
+
           {canShowTurnView && !showTurnView ? (
             <Button
               type="button"
@@ -529,10 +559,10 @@ export function SessionReader({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
-                {canMovePart && bookMatches ? (
-                  <DropdownMenuItem disabled={busy !== null} onSelect={() => void startHere()}>
-                    <MoveDown aria-hidden="true" />
-                    {focus ? "Move the part to this page" : "Start the part on this page"}
+                {canPick ? (
+                  <DropdownMenuItem disabled={busy !== null} onSelect={() => setPicking(true)}>
+                    <MousePointerClick aria-hidden="true" />
+                    Pick where reading starts
                   </DropdownMenuItem>
                 ) : null}
 
@@ -624,6 +654,23 @@ export function SessionReader({
           ) : null}
         </div>
       </div>
+
+      {picking ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-2 rounded-lg border-2 border-dashed border-[#e0a800] bg-[#ffd24a]/15 px-3 py-2 text-sm text-foreground"
+        >
+          <MousePointerClick className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            {sharedBook?.format === "pdf"
+              ? "Click or tap the page where reading should start. Turn pages to find it."
+              : "Click or tap the paragraph where reading should start. Turn pages to find it."}
+          </span>
+          <Button type="button" size="sm" variant="outline" onClick={cancelPick}>
+            Cancel
+          </Button>
+        </div>
+      ) : null}
 
       {sharedBook && openedBook && !bookMatches ? (
         <p
@@ -719,6 +766,9 @@ export function SessionReader({
       sidePanelLabel="Queue"
       sidePanelCount={waitingCount}
       onFocusText={setFocusText}
+      picking={picking}
+      onPick={pickStart}
+      onPickCancel={cancelPick}
     />
     {showTurnView && focusText ? (
       <TurnFocusView

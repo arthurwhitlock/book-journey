@@ -42,7 +42,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
+import { OverlayContainerContext, useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
 import {
   bookKeyFor,
@@ -66,7 +68,7 @@ import {
   savePrefs,
   type StoredBook,
 } from "../lib/readerStorage";
-import type { FocusPassage } from "../lib/passage";
+import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { WordPopup } from "./WordPopup";
@@ -128,6 +130,10 @@ type BookReaderProps = {
   wordsSavedCount?: number;
   /** Lets a session ask where the page on screen starts, and open or read the book file. */
   readerRef?: RefObject<BookReaderHandle | null>;
+  /** While true, a click on a paragraph or page picks where reading starts. */
+  picking?: boolean;
+  onPick?: (anchor: PassageAnchor) => void;
+  onPickCancel?: () => void;
   /** The text of the part being read, as the open book has it. */
   onFocusText?: (paragraphs: string[] | null) => void;
   /** A panel that opens beside the page in screen share view, such as the turn queue. */
@@ -171,6 +177,9 @@ export function BookReader({
   onSaveWord,
   wordsSavedCount,
   readerRef,
+  picking = false,
+  onPick,
+  onPickCancel,
   onFocusText,
   sidePanel,
   sidePanelLabel = "Queue",
@@ -189,6 +198,12 @@ export function BookReader({
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [presenting, setPresenting] = useState(false);
+  // While presenting, menus and toasts are drawn inside the reader, which covers the page.
+  const [presentRoot, setPresentRoot] = useState<HTMLElement | null>(null);
+  const fullscreenElement = useFullscreenElement();
+  useEffect(() => {
+    setPresentRoot(presenting ? rootRef.current : null);
+  }, [presenting]);
   const [pageInput, setPageInput] = useState("");
   const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
@@ -730,6 +745,7 @@ export function BookReader({
   );
 
   return (
+    <OverlayContainerContext.Provider value={presentRoot}>
     <section
       ref={rootRef}
       aria-label={`Book reader: ${book.name}`}
@@ -958,6 +974,9 @@ export function BookReader({
           onWordSelected={setSelectedWord}
           onChapters={setChapters}
           onFocusText={onFocusText}
+          picking={picking}
+          onPick={onPick}
+          onPickCancel={onPickCancel}
         />
         </div>
       </div>
@@ -1115,6 +1134,11 @@ export function BookReader({
           shared on Discord.
         </p>
       ) : null}
+      {presenting && fullscreenElement === presentRoot && presentRoot ? (
+        // In full screen only this section is drawn, so toasts need their own place in it.
+        <Toaster position="top-right" />
+      ) : null}
     </section>
+    </OverlayContainerContext.Provider>
   );
 }
