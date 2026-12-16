@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getProfileDisplayName } from "./authProfile";
 import { siteUrl } from "./auraBot";
+import { discordIdOfAuthUser } from "./voiceGuests";
 
 /**
  * The live queue that the Aura bot keeps in a Discord voice channel's chat.
@@ -25,6 +26,8 @@ export const queueBoardValidator = v.object({
   entries: v.array(
     v.object({
       name: v.string(),
+      // Shown as a Discord mention when the reader has a Discord account.
+      discordId: v.optional(v.string()),
       // Where they joined: "(from website)" is shown for the site.
       via: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
       reading: v.boolean(),
@@ -32,13 +35,18 @@ export const queueBoardValidator = v.object({
     }),
   ),
   // People in the voice channel who aren't in the queue.
-  notInQueue: v.array(v.string()),
+  notInQueue: v.array(v.object({ name: v.string(), discordId: v.optional(v.string()) })),
 });
 
 export type QueueBoard = Infer<typeof queueBoardValidator>;
 
 const nameOf = (profile: Doc<"profiles"> | null) =>
   (getProfileDisplayName(profile) ?? "Reader").trim().slice(0, 80) || "Reader";
+
+async function discordIdOf(ctx: QueryCtx | MutationCtx, profile: Doc<"profiles"> | null) {
+  if (!profile) return undefined;
+  return (await discordIdOfAuthUser(ctx, profile.authUserId)) ?? undefined;
+}
 
 /** What the Discord message shows now. */
 export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sessions">): Promise<QueueBoard> {
@@ -68,6 +76,7 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
     const profile = await ctx.db.get(item.userId);
     entries.push({
       name: nameOf(profile),
+      discordId: await discordIdOf(ctx, profile),
       via: item.joinedVia ?? (profile?.discordGuest ? "discord" : undefined),
       reading: item.status === "reading",
       skipping: Boolean(item.isSkipped),
@@ -76,15 +85,18 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
 
   // In the room but not queued: voice guests without an account, and people who
   // pressed Leave the queue but are still in the channel.
-  const notInQueue: string[] = [];
+  const notInQueue: QueueBoard["notInQueue"] = [];
   const guests = await ctx.db
     .query("sessionVoiceGuests")
     .withIndex("by_sessionId", (q) => q.eq("sessionId", session._id))
     .collect();
-  for (const guest of guests) notInQueue.push(guest.name.trim().slice(0, 80) || "Discord member");
+  for (const guest of guests) {
+    notInQueue.push({ name: guest.name.trim().slice(0, 80) || "Discord member", discordId: guest.discordUserId });
+  }
   for (const item of queue) {
     if (item.leftAt && item.inVoiceAt && item.userId !== session.createdBy) {
-      notInQueue.push(nameOf(await ctx.db.get(item.userId)));
+      const profile = await ctx.db.get(item.userId);
+      notInQueue.push({ name: nameOf(profile), discordId: await discordIdOf(ctx, profile) });
     }
   }
   return { ...base, entries, notInQueue: notInQueue.slice(0, MAX_NAMES) };
