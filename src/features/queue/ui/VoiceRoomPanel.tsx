@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "convex/react";
 import { Headphones, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -26,7 +26,21 @@ const STATUS_TEXT: Record<string, string> = {
 export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
   const voice = useQuery(api.voiceRoom.getVoiceRoomServer, { sessionId });
   const refresh = useMutation(api.voiceRoom.refreshVoiceRoomServer);
+  const ensureBoard = useMutation(api.discordBoard.ensureBoardServer);
   const [isAsking, setIsAsking] = useState(false);
+
+  // When the host is in a Discord voice channel, the bot posts the live queue
+  // there on its own. Asked on opening the page and each minute until it's up.
+  const needsBoard = Boolean(voice?.hostHasDiscord && !voice.boardPosted);
+  useEffect(() => {
+    if (!needsBoard) return;
+    const ask = () => {
+      ensureBoard({ sessionId }).catch(() => undefined);
+    };
+    ask();
+    const timer = window.setInterval(ask, 60_000);
+    return () => window.clearInterval(timer);
+  }, [needsBoard, ensureBoard, sessionId]);
 
   if (!voice?.hostHasDiscord) return null;
 

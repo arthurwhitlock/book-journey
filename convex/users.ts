@@ -2,6 +2,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteSharedBookFile } from "./lib/sharedBook";
 import {
   getViewerProfile,
@@ -141,6 +142,7 @@ async function transferHostIfNeeded(
       .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
       .collect();
     await Promise.all(queue.map((item) => ctx.db.patch(item._id, { status: "done" })));
+    await scheduleBoardRefresh(ctx, sessionId);
   }
 }
 

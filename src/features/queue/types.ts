@@ -10,4 +10,6 @@ export type QueueItem = {
   isAway?: boolean;
   skipReason?: string;
   joinedAt: number;
+  /** Where they joined: the site, the Discord button, or the host's voice channel. */
+  joinedVia?: "website" | "discord" | "voice" | null;
 };

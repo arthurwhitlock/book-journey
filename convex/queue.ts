@@ -13,6 +13,7 @@ import {
 } from "./lib/authProfile";
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { stepPassageAfterTurn } from "./lib/passage";
+import { scheduleBoardRefresh } from "./lib/queueBoard";
 
 const SKIP_REASON_MAX_LENGTH = 240;
 
@@ -107,6 +108,8 @@ async function clearExtraReaders(
   ctx: MutationCtx,
   sessionId: Id<"sessions">,
 ) {
+  // Every change to the queue ends here, so the Discord queue message follows it.
+  await scheduleBoardRefresh(ctx, sessionId);
   const queue = await getQueueItemsByPosition(ctx, sessionId);
   const readingItems = queue.filter((item) => item.status === "reading");
 
@@ -244,6 +247,7 @@ export const joinQueueServer = mutation({
       isSkipped: false,
       skipReason: undefined,
       joinedAt: Date.now(),
+      joinedVia: "website",
     });
 
     const inserted = await ctx.db.get(insertedId);
@@ -532,6 +536,7 @@ export const addUserToQueueServer = mutation({
       isSkipped: false,
       skipReason: undefined,
       joinedAt: Date.now(),
+      joinedVia: "website",
     });
 
     const inserted = await ctx.db.get(insertedId);
@@ -721,6 +726,7 @@ export const getQueueServer = query({
         skipReason: item.skipReason,
         joinedAt: item.joinedAt,
         isAway: Boolean(item.awaySince),
+        joinedVia: item.joinedVia ?? (user?.discordGuest ? "discord" : null),
       };
     });
   },
@@ -776,6 +782,90 @@ export const reorderQueueServer = mutation({
       }
     }
 
+    await scheduleBoardRefresh(ctx, args.sessionId);
     return true;
+  },
+});
+
+async function assertCanManageQueue(ctx: MutationCtx, sessionId: Id<"sessions">) {
+  const session = await getSessionByIdOrThrow(ctx, sessionId);
+  assertSessionActive(session);
+  const actor = await upsertViewerProfile(ctx);
+  const participant = await getParticipantBySessionAndUserOrThrow(ctx, sessionId, actor._id);
+  if (participant.role !== "host" && participant.role !== "moderator") {
+    throw new Error("Only host or moderator can do this.");
+  }
+  return session;
+}
+
+async function notifyTurn(ctx: MutationCtx, session: Doc<"sessions">, itemId: Id<"queueItems"> | null) {
+  if (!itemId) return;
+  const item = await ctx.db.get(itemId);
+  if (!item) return;
+  await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
+    userId: item.userId,
+    bookTitle: session.bookTitle,
+    sessionId: session._id,
+  });
+}
+
+/**
+ * The host skips someone's turn this round. When they are reading, the turn
+ * passes to the next reader and the part stays where it is; when they wait,
+ * they are passed over this round and come back when the queue repeats.
+ */
+export const hostSkipTurnServer = mutation({
+  args: { sessionId: v.id("sessions"), targetUserId: v.id("profiles") },
+  handler: async (ctx, args) => {
+    const session = await assertCanManageQueue(ctx, args.sessionId);
+    const item = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", args.sessionId).eq("userId", args.targetUserId))
+      .unique();
+    if (!item || item.status === "done") return null;
+
+    const wasReading = item.status === "reading";
+    await ctx.db.patch(item._id, { status: "done" });
+    if (wasReading) {
+      let nextReaderId = await setNextReader(ctx, args.sessionId, item.position);
+      await normalizeQueuePositions(ctx, args.sessionId);
+      await clearExtraReaders(ctx, args.sessionId);
+      if (!nextReaderId && session.isRepeatEnabled) {
+        await resetQueueForRepeat(ctx, args.sessionId);
+        nextReaderId = await setNextReader(ctx, args.sessionId);
+        await clearExtraReaders(ctx, args.sessionId);
+      }
+      await notifyTurn(ctx, session, nextReaderId);
+    } else {
+      await clearExtraReaders(ctx, args.sessionId);
+    }
+    return item._id;
+  },
+});
+
+/**
+ * The host moves someone one place back: they swap with the next person who
+ * can read. When they were reading, that person reads now and they read next.
+ */
+export const hostPostponeServer = mutation({
+  args: { sessionId: v.id("sessions"), targetUserId: v.id("profiles") },
+  handler: async (ctx, args) => {
+    const session = await assertCanManageQueue(ctx, args.sessionId);
+    await normalizeQueuePositions(ctx, args.sessionId);
+    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
+    const item = queue.find((entry) => entry.userId === args.targetUserId);
+    if (!item || item.status === "done") return null;
+    const next = queue.find((entry) => entry.position > item.position && canBeSelectedAsReader(entry));
+    if (!next) throw new Error("Nobody is waiting after them.");
+
+    await ctx.db.patch(item._id, { position: next.position });
+    await ctx.db.patch(next._id, { position: item.position });
+    if (item.status === "reading") {
+      await ctx.db.patch(item._id, { status: "waiting" });
+      await ctx.db.patch(next._id, { status: "reading" });
+      await notifyTurn(ctx, session, next._id);
+    }
+    await clearExtraReaders(ctx, args.sessionId);
+    return item._id;
   },
 });

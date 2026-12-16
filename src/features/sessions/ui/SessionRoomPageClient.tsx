@@ -68,6 +68,8 @@ export function SessionRoomPageClient({
   const addUserToQueue = useMutation(api.queue.addUserToQueueServer);
   const removeFromQueue = useMutation(api.queue.removeFromQueueServer);
   const reorderQueue = useMutation(api.queue.reorderQueueServer);
+  const hostSkipTurn = useMutation(api.queue.hostSkipTurnServer);
+  const hostPostpone = useMutation(api.queue.hostPostponeServer);
   const setParticipantRole = useMutation(api.sessions.setParticipantRoleServer);
   const kickParticipant = useMutation(api.sessions.kickParticipantServer);
 
@@ -914,6 +916,30 @@ export function SessionRoomPageClient({
                               targetUserId: userId as Id<"profiles">,
                             });
                           }}
+                          onSkipTurn={
+                            isSessionEnded
+                              ? undefined
+                              : (userId) => {
+                                  hostSkipTurn({
+                                    sessionId: sessionIdAsConvex,
+                                    targetUserId: userId as Id<"profiles">,
+                                  }).catch((error: unknown) => {
+                                    toast.error(error instanceof Error ? error.message : "Couldn't skip that turn.");
+                                  });
+                                }
+                          }
+                          onPostpone={
+                            isSessionEnded
+                              ? undefined
+                              : (userId) => {
+                                  hostPostpone({
+                                    sessionId: sessionIdAsConvex,
+                                    targetUserId: userId as Id<"profiles">,
+                                  }).catch((error: unknown) => {
+                                    toast.error(error instanceof Error ? error.message : "Couldn't move them back.");
+                                  });
+                                }
+                          }
                         />
                         {details.isHost && !isSessionEnded ? (
                           <VoiceRoomPanel sessionId={sessionIdAsConvex} />

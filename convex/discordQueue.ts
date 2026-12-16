@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { httpAction, internalMutation, type MutationCtx } from "./_generated/server";
 import { getProfileByAuthUserId } from "./lib/authProfile";
+import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { appendToQueue } from "./voiceRoom";
 
 /**
@@ -206,7 +207,7 @@ export const joinFromDiscordInternal = internalMutation({
         leftAt: undefined,
       });
     } else {
-      await appendToQueue(ctx, sessionId, profile._id);
+      await appendToQueue(ctx, sessionId, profile._id, "discord");
       const inserted = await ctx.db
         .query("queueItems")
         .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
@@ -223,6 +224,7 @@ export const joinFromDiscordInternal = internalMutation({
       .first();
     if (guest) await ctx.db.delete(guest._id);
 
+    await scheduleBoardRefresh(ctx, sessionId);
     const { place, reading } = await placeInQueue(ctx, sessionId, profile._id);
     // Someone who had left and pressed Join again is back in, not "already" in.
     const wasIn = existing && existing.status !== "done" && !existing.leftAt && !existing.awaySince;
@@ -301,6 +303,7 @@ export const leaveFromDiscordInternal = internalMutation({
         }
       }
     }
+    await scheduleBoardRefresh(ctx, sessionId);
     return { status: "left" };
   },
 });
@@ -317,7 +320,9 @@ export const discordQueueLeave = httpAction(async (ctx, request) => {
   const input = parseLeaveRequest(await request.json().catch(() => null));
   if (!input) return Response.json({ error: "invalid" }, { status: 400 });
   const result = await ctx.runMutation(internal.discordQueue.leaveFromDiscordInternal, input);
-  return Response.json(result, { headers: { "cache-control": "no-store" } });
+  // The queue as it is now, for the bot to show in the message whose button was pressed.
+  const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId: input.sessionId });
+  return Response.json({ ...result, board: current?.board ?? null }, { headers: { "cache-control": "no-store" } });
 });
 
 /** POST /bot/queue/join, called only by the Aura bot. */
@@ -326,5 +331,6 @@ export const discordQueueJoin = httpAction(async (ctx, request) => {
   const input = parseJoinRequest(await request.json().catch(() => null));
   if (!input) return Response.json({ error: "invalid" }, { status: 400 });
   const result = await ctx.runMutation(internal.discordQueue.joinFromDiscordInternal, input);
-  return Response.json(result, { headers: { "cache-control": "no-store" } });
+  const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId: input.sessionId });
+  return Response.json({ ...result, board: current?.board ?? null }, { headers: { "cache-control": "no-store" } });
 });
