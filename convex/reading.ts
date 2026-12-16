@@ -83,6 +83,7 @@ export const getReadingStateServer = query({
         : null,
       passageSize: getPassageSize(session),
       focusBlur: session.focusBlur ?? true,
+      readingPace: session.readingPace ?? "medium",
       viewerIsReading: viewerItem?.status === "reading",
     };
   },
@@ -240,6 +241,9 @@ export const setReadingSettingsServer = mutation({
     sessionId: v.id("sessions"),
     passageSize: v.optional(v.number()),
     focusBlur: v.optional(v.boolean()),
+    readingPace: v.optional(
+      v.union(v.literal("off"), v.literal("min"), v.literal("medium"), v.literal("max")),
+    ),
   },
   handler: async (ctx, args) => {
     const session = await getActiveSession(ctx, args.sessionId);
@@ -259,6 +263,7 @@ export const setReadingSettingsServer = mutation({
       }
     }
     if (args.focusBlur !== undefined) patch.focusBlur = args.focusBlur;
+    if (args.readingPace !== undefined) patch.readingPace = args.readingPace;
     await ctx.db.patch(session._id, patch);
   },
 });

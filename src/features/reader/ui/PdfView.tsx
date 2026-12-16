@@ -48,6 +48,10 @@ export function PdfView({
   pageAnimation = true,
   jumpToken,
   onFocusNormalized,
+  onFocusText,
+  picking = false,
+  onPick,
+  onPickCancel,
 }: ReaderViewProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -71,13 +75,15 @@ export function PdfView({
   const onStatusRef = useRef(onStatus);
   const onErrorRef = useRef(onError);
   const onFocusNormalizedRef = useRef(onFocusNormalized);
+  const onFocusTextRef = useRef(onFocusText);
   const lastJumpTokenRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     onStatusRef.current = onStatus;
     onErrorRef.current = onError;
     onFocusNormalizedRef.current = onFocusNormalized;
-  }, [onStatus, onError, onFocusNormalized]);
+    onFocusTextRef.current = onFocusText;
+  }, [onStatus, onError, onFocusNormalized, onFocusText]);
 
   // Load the document
   useEffect(() => {
@@ -289,6 +295,36 @@ export function PdfView({
     }
   }, [resolvedStart, resolvedEnd, focusStart, focusEnd]);
 
+  // Hand the text of the part's pages up, for the reader's own view of it.
+  useEffect(() => {
+    if (!doc || resolvedStart === undefined || resolvedEnd === undefined) {
+      onFocusTextRef.current?.(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const pages: string[] = [];
+        for (let number = resolvedStart; number <= resolvedEnd; number += 1) {
+          const page = await doc.getPage(number);
+          const content = await page.getTextContent();
+          const text = content.items
+            .map((item) => ("str" in item ? item.str : ""))
+            .join(" ")
+            .replace(/\s+/g, " ")
+            .trim();
+          if (text) pages.push(text);
+        }
+        if (!cancelled) onFocusTextRef.current?.(pages.length > 0 ? pages : null);
+      } catch {
+        if (!cancelled) onFocusTextRef.current?.(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, resolvedStart, resolvedEnd]);
+
   // Turn to the part when asked.
   useEffect(() => {
     if (resolvedStart === undefined || jumpToken === undefined) return;
@@ -356,12 +392,16 @@ export function PdfView({
           { ref: leftCanvasRef, page: leftPage as number | null, focused: leftInFocus },
           { ref: rightCanvasRef, page: rightPage, focused: rightInFocus },
         ].map(({ ref, page, focused }, index) => {
-          const dim = blurOutside && focused === false;
+          const dim = blurOutside && focused === false && !picking;
           return (
             <canvas
               key={index}
               ref={ref}
-              className="shrink-0 rounded-sm shadow-[0_2px_10px_rgba(0,0,0,0.25)]"
+              className={
+                "shrink-0 rounded-sm shadow-[0_2px_10px_rgba(0,0,0,0.25)]" +
+                (picking ? " cursor-pointer hover:ring-4 hover:ring-[#e0a800] hover:ring-offset-4" : "")
+              }
+              onClick={picking && page !== null ? () => onPick?.({ section: 0, start: page }) : undefined}
               style={{
                 // The page that holds the part gets a frame in the reader's own color.
                 outline: focused ? `4px solid ${highlightOutline(highlight, highlightStrength)}` : undefined,
@@ -370,8 +410,26 @@ export function PdfView({
                 opacity: dim ? 0.45 : undefined,
                 transition: reducedMotion ? undefined : "filter 220ms ease, opacity 220ms ease",
               }}
-              role="img"
-              aria-label={doc && page ? `Page ${page} of ${doc.numPages}` : "PDF page"}
+              role={picking ? "button" : "img"}
+              tabIndex={picking ? 0 : undefined}
+              onKeyDown={
+                picking && page !== null
+                  ? (event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        onPick?.({ section: 0, start: page });
+                      }
+                      if (event.key === "Escape") onPickCancel?.();
+                    }
+                  : undefined
+              }
+              aria-label={
+                doc && page
+                  ? picking
+                    ? `Start reading on page ${page}`
+                    : `Page ${page} of ${doc.numPages}`
+                  : "PDF page"
+              }
               hidden={page === null}
             />
           );

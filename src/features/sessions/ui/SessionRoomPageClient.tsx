@@ -7,12 +7,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ShieldCheck, UsersRound } from "lucide-react";
+import { BookCheck, SearchX, ShieldCheck, UsersRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ParticipantsList } from "@/features/participants/ui/ParticipantsList";
 import { buildPremidSessionState } from "@/features/presence/buildPremidSessionState";
@@ -26,6 +25,7 @@ import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { SessionControlsCard } from "./SessionControlsCard";
 import { SessionHeaderCard } from "./SessionHeaderCard";
+import { SessionRoomSkeleton, SessionStatePage } from "./SessionStatePage";
 import { SessionTopBar } from "./SessionTopBar";
 import { WordsList } from "./WordsList";
 import { SessionReader } from "@/features/reader/ui/SessionReader";
@@ -234,34 +234,7 @@ export function SessionRoomPageClient({
   }
 
   if (isAuthLoading || isDataLoading) {
-    return renderWithPremid(
-      <main className="relative min-h-screen overflow-hidden">
-        <div
-          className="pointer-events-none absolute inset-0 -z-20"
-          style={shellBackdropStyle}
-        />
-        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-          <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
-            style={shellStyle}
-          >
-            <Card
-              className="border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8"
-              style={{ boxShadow: cardShadow }}
-            >
-              <CardHeader className="pb-2">
-                <CardTitle>Loading session room...</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Skeleton className="h-24 rounded-2xl" />
-                <Skeleton className="h-14 rounded-2xl" />
-                <Skeleton className="h-44 rounded-2xl" />
-              </CardContent>
-            </Card>
-          </section>
-        </div>
-      </main>,
-    );
+    return renderWithPremid(<SessionRoomSkeleton />);
   }
 
   if (!isAuthenticated) {
@@ -340,38 +313,17 @@ export function SessionRoomPageClient({
 
   if (sessionDetails === null) {
     return renderWithPremid(
-      <main className="relative min-h-screen overflow-hidden">
-        <div
-          className="pointer-events-none absolute inset-0 -z-20"
-          style={shellBackdropStyle}
-        />
-        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-          <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
-            style={shellStyle}
-          >
-            <Card
-              className="border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8"
-              style={{ boxShadow: cardShadow }}
-            >
-              <CardHeader>
-                <CardTitle>Session not found</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    router.push("/dashboard");
-                  }}
-                >
-                  Back to dashboard
-                </Button>
-              </CardContent>
-            </Card>
-          </section>
-        </div>
-      </main>,
+      <SessionStatePage
+        icon={<SearchX />}
+        tone="warning"
+        eyebrow="Session not found"
+        title="This session isn't here"
+        description="It may have been deleted, or the link is missing a part. Ask the host for a fresh link, or start your own session."
+        actions={[
+          { label: "Go to dashboard", href: "/dashboard", primary: true },
+          { label: "Home", href: "/" },
+        ]}
+      />,
     );
   }
 
@@ -385,27 +337,13 @@ export function SessionRoomPageClient({
     sessionDetails.session.status === "ended"
   ) {
     return renderWithPremid(
-      <main className="relative min-h-screen overflow-hidden">
-        <div
-          className="pointer-events-none absolute inset-0 -z-20"
-          style={shellBackdropStyle}
-        />
-        <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
-          <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
-            style={shellStyle}
-          >
-            <div className="mx-auto flex min-h-[60vh] w-full max-w-sm flex-col items-center justify-center gap-4 text-center">
-              <p className="text-sm text-muted-foreground">
-                This session has ended.
-              </p>
-              <Button asChild variant="outline">
-                <Link href="/">Back to home</Link>
-              </Button>
-            </div>
-          </section>
-        </div>
-      </main>,
+      <SessionStatePage
+        icon={<BookCheck />}
+        eyebrow="Session ended"
+        title="This session has ended"
+        description="The host ended this reading session, so there's nothing to join now. Ask them for the link to the next one."
+        actions={[{ label: "Back to home", href: "/", primary: true }]}
+      />,
     );
   }
 
