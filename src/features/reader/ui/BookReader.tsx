@@ -20,6 +20,7 @@ import {
   ChevronRight,
   File as FileIcon,
   ListTree,
+  ListOrdered,
   Maximize2,
   Minimize2,
   Minus,
@@ -127,7 +128,16 @@ type BookReaderProps = {
   wordsSavedCount?: number;
   /** Lets a session ask where the page on screen starts, and open or read the book file. */
   readerRef?: RefObject<BookReaderHandle | null>;
+  /** A panel that opens beside the page in screen share view, such as the turn queue. */
+  sidePanel?: ReactNode;
+  /** Name of that panel, used on its button and as its label. */
+  sidePanelLabel?: string;
+  /** A small number shown on the panel's button, such as how many are waiting. */
+  sidePanelCount?: number;
 };
+
+const SIDE_PANEL_KEY = "bj-present-side-panel";
+const SIDE_PANEL_MS = 320;
 
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -159,6 +169,9 @@ export function BookReader({
   onSaveWord,
   wordsSavedCount,
   readerRef,
+  sidePanel,
+  sidePanelLabel = "Queue",
+  sidePanelCount,
 }: BookReaderProps) {
   const inputId = useId();
   const statusId = useId();
@@ -179,6 +192,19 @@ export function BookReader({
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
   const soundSwitchId = useId();
+  const sidePanelId = useId();
+  const [sidePanelOpen, setSidePanelOpen] = useState(false);
+  // True while the panel slides, so the page fades during the reflow instead of jumping.
+  const [reflowing, setReflowing] = useState(false);
+  const reflowTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    try {
+      setSidePanelOpen(localStorage.getItem(SIDE_PANEL_KEY) === "open");
+    } catch {
+      // Storage can be off; the panel then starts closed.
+    }
+    return () => window.clearTimeout(reflowTimerRef.current);
+  }, []);
   const bookRef = useRef<StoredBook | null>(null);
   useEffect(() => {
     bookRef.current = book;
@@ -334,6 +360,24 @@ export function BookReader({
       });
     }
   }, [presenting]);
+
+  const toggleSidePanel = useCallback(() => {
+    setSidePanelOpen((open) => {
+      const next = !open;
+      try {
+        localStorage.setItem(SIDE_PANEL_KEY, next ? "open" : "closed");
+      } catch {
+        // Not remembered when storage is off.
+      }
+      return next;
+    });
+    if (prefs.sounds) playReaderSound("toggle");
+    if (reducedMotion) return;
+    setReflowing(true);
+    window.clearTimeout(reflowTimerRef.current);
+    // The page re-flows after the slide ends (the views wait ~150 ms after the last resize).
+    reflowTimerRef.current = window.setTimeout(() => setReflowing(false), SIDE_PANEL_MS + 380);
+  }, [prefs.sounds, reducedMotion]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -788,6 +832,27 @@ export function BookReader({
           </>
         )}
 
+        {presenting && sidePanel ? (
+          <Button
+            type="button"
+            size="default"
+            variant={sidePanelOpen ? "secondary" : "ghost"}
+            onClick={toggleSidePanel}
+            aria-expanded={sidePanelOpen}
+            aria-controls={sidePanelId}
+            title={sidePanelOpen ? `Hide ${sidePanelLabel.toLowerCase()}` : `Show ${sidePanelLabel.toLowerCase()}`}
+            className={sidePanelOpen ? undefined : "bg-transparent text-inherit"}
+          >
+            <ListOrdered aria-hidden="true" />
+            {sidePanelLabel}
+            {sidePanelCount ? (
+              <span className="rounded-full bg-[#ffd24a] px-1.5 text-xs font-bold tabular-nums text-black">
+                {sidePanelCount}
+              </span>
+            ) : null}
+          </Button>
+        ) : null}
+
         <Button
           type="button"
           size={presenting ? "default" : "icon-sm"}
@@ -836,17 +901,31 @@ export function BookReader({
         </div>
       ) : null}
 
-      {/* Page */}
+      {/* Page, with the side panel beside it in screen share view */}
+      <div className={cn("flex min-w-0", presenting || fill ? "min-h-0 flex-1" : "shrink-0")}>
       <div
         // Outside present mode the page needs a set height: as a flex-1 child of a column with
         // no set height, the page sized itself to the book and the EPUB frame grew forever.
         // In `fill` mode the parent sets that height, so the page takes what is left.
         className={cn(
-          "relative overflow-hidden",
-          presenting || fill ? "min-h-0 flex-1" : "h-[min(78vh,960px)] shrink-0",
+          "relative min-w-0 flex-1 overflow-hidden",
+          presenting || fill ? "min-h-0" : "h-[min(78vh,960px)]",
         )}
         style={{ background: colors.frame }}
       >
+        <div
+          className="absolute inset-0"
+          style={
+            reducedMotion
+              ? undefined
+              : {
+                  opacity: reflowing ? 0.25 : 1,
+                  filter: reflowing ? "blur(3px)" : "none",
+                  transform: reflowing ? "scale(0.985)" : "none",
+                  transition: "opacity 220ms ease, filter 220ms ease, transform 260ms ease",
+                }
+          }
+        >
         <View
           controlRef={viewRef}
           data={book.data}
@@ -868,6 +947,26 @@ export function BookReader({
           onWordSelected={setSelectedWord}
           onChapters={setChapters}
         />
+        </div>
+      </div>
+      {presenting && sidePanel ? (
+        <aside
+          id={sidePanelId}
+          aria-label={sidePanelLabel}
+          aria-hidden={!sidePanelOpen}
+          inert={!sidePanelOpen}
+          className="relative shrink-0 overflow-hidden border-white/15"
+          style={{
+            width: sidePanelOpen ? "min(22rem, 40vw)" : 0,
+            borderLeftWidth: sidePanelOpen ? 1 : 0,
+            background: colors.frame,
+            transition: reducedMotion ? undefined : `width ${SIDE_PANEL_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+          }}
+        >
+          {/* A fixed width inside, so the panel's own text never re-wraps while it slides. */}
+          <div className="absolute inset-y-0 left-0 w-[min(22rem,40vw)]">{sidePanel}</div>
+        </aside>
+      ) : null}
       </div>
 
       <WordPopup

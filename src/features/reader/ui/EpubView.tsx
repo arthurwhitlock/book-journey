@@ -698,7 +698,10 @@ export function EpubView({
           ref={hostRef}
           className={
             presenting
-              ? "mx-auto h-full w-full max-w-4xl overflow-hidden px-6 py-4"
+              ? // Two pages use the whole screen; one page keeps a readable line length.
+                layout === "spread"
+                ? "mx-auto h-full w-full max-w-[1800px] overflow-hidden px-6 py-4 sm:px-10"
+                : "mx-auto h-full w-full max-w-4xl overflow-hidden px-6 py-4"
               : "h-full w-full overflow-hidden px-3 py-2 sm:px-6"
           }
         />
