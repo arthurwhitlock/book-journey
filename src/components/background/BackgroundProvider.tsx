@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useTheme } from "next-themes";
 
 import { ReadingRoom } from "./ReadingRoom";
+import { RoomScene } from "./RoomScene";
 import { BACKGROUND_THEMES, DEFAULT_THEME_ID, type BackgroundTheme } from "./themes";
 
 /**
@@ -12,18 +13,57 @@ import { BACKGROUND_THEMES, DEFAULT_THEME_ID, type BackgroundTheme } from "./the
  */
 export type BackgroundEffects = "calm" | "lively";
 
+/** "3d": the reading room drawn with Three.js. "2d": the flat room, for older or slower devices. */
+export type RoomView = "2d" | "3d";
+
+/**
+ * The 3D room is on by default only where it will run well: WebGL 2, at least
+ * 4 cores and 4 GB of memory, a screen wider than a phone, and no request for
+ * reduced motion.
+ */
+function canShow3D(): boolean {
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    if (window.innerWidth < 640) return false;
+    if ((navigator.hardwareConcurrency ?? 4) < 4) return false;
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    if (memory !== undefined && memory < 4) return false;
+    const probe = document.createElement("canvas").getContext("webgl2");
+    if (!probe) return false;
+    probe.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasWebGL2(): boolean {
+  try {
+    const probe = document.createElement("canvas").getContext("webgl2");
+    probe?.getExtension("WEBGL_lose_context")?.loseContext();
+    return Boolean(probe);
+  } catch {
+    return false;
+  }
+}
+
 type BackgroundContextValue = {
   theme: BackgroundTheme;
   setThemeId: (id: string) => void;
   themes: BackgroundTheme[];
   effects: BackgroundEffects;
   setEffects: (effects: BackgroundEffects) => void;
+  view: RoomView;
+  setView: (view: RoomView) => void;
+  /** False when this browser has no WebGL 2, so the 3D choice is hidden. */
+  can3D: boolean;
 };
 
 const BackgroundContext = createContext<BackgroundContextValue | null>(null);
 
 const STORAGE_KEY = "bj-bg-room";
 const EFFECTS_STORAGE_KEY = "bj-effects";
+const VIEW_STORAGE_KEY = "bj-room-view";
 
 export function useBackgroundTheme() {
   const ctx = useContext(BackgroundContext);
@@ -34,6 +74,9 @@ export function useBackgroundTheme() {
 export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [themeId, setThemeIdState] = useState(DEFAULT_THEME_ID);
   const [effects, setEffectsState] = useState<BackgroundEffects>("calm");
+  const [view, setViewState] = useState<RoomView>("2d");
+  const [can3D, setCan3D] = useState(false);
+  const [sceneFailed, setSceneFailed] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const { resolvedTheme } = useTheme();
   const isDark = isMounted ? resolvedTheme !== "light" : true;
@@ -46,6 +89,11 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         if (stored && BACKGROUND_THEMES.some((t) => t.id === stored)) setThemeIdState(stored);
         const storedEffects = localStorage.getItem(EFFECTS_STORAGE_KEY);
         if (storedEffects === "lively" || storedEffects === "calm") setEffectsState(storedEffects);
+        const webgl = hasWebGL2();
+        setCan3D(webgl);
+        const storedView = localStorage.getItem(VIEW_STORAGE_KEY);
+        if (storedView === "2d" || storedView === "3d") setViewState(webgl ? storedView : "2d");
+        else setViewState(canShow3D() ? "3d" : "2d");
       } catch {
         // Storage can be blocked; the defaults are fine.
       }
@@ -76,15 +124,39 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setView = useCallback((next: RoomView) => {
+    setSceneFailed(false);
+    setViewState(next);
+    try {
+      localStorage.setItem(VIEW_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const onSceneFail = useCallback(() => setSceneFailed(true), []);
+
   const theme = BACKGROUND_THEMES.find((t) => t.id === themeId) ?? BACKGROUND_THEMES[0]!;
   const value = useMemo(
-    () => ({ theme, setThemeId, themes: BACKGROUND_THEMES, effects, setEffects }),
-    [theme, setThemeId, effects, setEffects],
+    () => ({ theme, setThemeId, themes: BACKGROUND_THEMES, effects, setEffects, view, setView, can3D }),
+    [theme, setThemeId, effects, setEffects, view, setView, can3D],
   );
+
+  const palette = isDark ? theme.dark : theme.light;
+  const show3D = isMounted && view === "3d" && !sceneFailed;
 
   return (
     <BackgroundContext.Provider value={value}>
-      <ReadingRoom palette={isDark ? theme.dark : theme.light} isDark={isDark} lively={effects === "lively"} />
+      <ReadingRoom
+        palette={palette}
+        isDark={isDark}
+        lively={effects === "lively"}
+        scene={
+          show3D ? (
+            <RoomScene palette={palette} isDark={isDark} lively={effects === "lively"} onFail={onSceneFail} />
+          ) : undefined
+        }
+      />
       {children}
     </BackgroundContext.Provider>
   );

@@ -12,7 +12,7 @@ import {
 import { useBackgroundTheme } from "./BackgroundProvider";
 
 export function ThemePicker() {
-  const { theme: active, setThemeId, themes, effects, setEffects } = useBackgroundTheme();
+  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D } = useBackgroundTheme();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -35,6 +35,49 @@ export function ThemePicker() {
         sideOffset={8}
         className="w-72 border border-border bg-popover p-3"
       >
+        {can3D ? (
+          <>
+            <p
+              id="bj-view-label"
+              className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+            >
+              View
+            </p>
+            <div
+              role="radiogroup"
+              aria-labelledby="bj-view-label"
+              className="mb-1 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
+            >
+              {(
+                [
+                  ["3d", "3D room"],
+                  ["2d", "Flat"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={view === value}
+                  onClick={() => setView(value)}
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${
+                    view === value
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mb-4 text-xs text-muted-foreground">
+              {view === "3d"
+                ? "A library you can look around with your mouse. Turn it off on slower devices."
+                : "A flat picture of the room. Lightest on battery."}
+            </p>
+          </>
+        ) : null}
+
         <p
           id="bj-motion-label"
           className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground"
@@ -71,7 +114,9 @@ export function ThemePicker() {
         <p className="mb-4 text-xs text-muted-foreground">
           {effects === "calm"
             ? "A still room. Uses little GPU and stays sharp on screen share."
-            : "Dust drifting in the lamp light. Uses a little more GPU."}
+            : view === "3d"
+              ? "Dust drifting in the lamp light. Keeps the 3D room drawing, so it uses more GPU."
+              : "Dust drifting in the lamp light. Uses a little more GPU."}
         </p>
 
         <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">

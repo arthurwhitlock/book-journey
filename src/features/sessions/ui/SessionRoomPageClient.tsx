@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ParticipantsList } from "@/features/participants/ui/ParticipantsList";
+import { RoomPresenceStrip } from "@/features/participants/ui/RoomPresenceStrip";
 import { buildPremidSessionState } from "@/features/presence/buildPremidSessionState";
 import type { PremidSessionState } from "@/features/presence/types";
 import { QueueList } from "@/features/queue/ui/QueueList";
@@ -766,7 +767,7 @@ export function SessionRoomPageClient({
         </motion.div>
 
         {/* One screen on wide displays: the book on the left, the queue on the right. */}
-        <div className="grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]">
+        <div className="grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_56px_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]">
           <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto">
             <SessionReader
               className="h-full"
@@ -776,6 +777,15 @@ export function SessionRoomPageClient({
               isParticipant={safeIsCurrentUserParticipant}
               isSessionEnded={isSessionEnded}
               queue={safeQueue}
+            />
+          </div>
+
+          {/* Who is here, beside the book: wide screens only, where there is room for it. */}
+          <div className="hidden min-h-0 lg:block">
+            <RoomPresenceStrip
+              participants={safeParticipants}
+              queue={safeQueue}
+              viewerUserId={details.viewerUserId}
             />
           </div>
 

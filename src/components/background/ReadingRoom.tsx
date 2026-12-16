@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 
 import type { RoomPalette } from "./themes";
 
@@ -181,10 +181,13 @@ export const ReadingRoom = memo(function ReadingRoom({
   palette,
   isDark,
   lively,
+  scene,
 }: {
   palette: RoomPalette;
   isDark: boolean;
   lively: boolean;
+  /** The 3D room, when it is on. The flat room stays underneath while it loads. */
+  scene?: ReactNode;
 }) {
   const lamp = useMemo(
     () =>
@@ -208,8 +211,9 @@ export const ReadingRoom = memo(function ReadingRoom({
       >
         <Bookcase palette={palette} />
       </div>
-      {/* The page wash: text on top stays easy to read */}
-      <div className="absolute inset-0" style={{ background: palette.wash }} />
+      {scene}
+      {/* The page wash: text on top stays easy to read. Lighter over the 3D room so it shows through. */}
+      <div className="absolute inset-0" style={{ background: palette.wash, opacity: scene ? 0.72 : 1 }} />
       {/* Warm lamp light from the top left */}
       <div
         className="absolute inset-0"
@@ -229,7 +233,7 @@ export const ReadingRoom = memo(function ReadingRoom({
         className="absolute inset-0"
         style={{ backgroundImage: GRAIN, opacity: isDark ? 0.18 : 0.22, mixBlendMode: "overlay" }}
       />
-      {lively ? (
+      {lively && !scene ? (
         <div className="absolute inset-0">
           {DUST.map((mote, i) => (
             <span
