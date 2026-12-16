@@ -23,8 +23,8 @@ export function ThemePicker() {
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Background and motion settings"
-          className="relative size-9 rounded-full border border-white/40 bg-white/65 backdrop-blur-md transition-all hover:bg-black/10 dark:border-white/10 dark:bg-white/8 dark:hover:bg-white/20"
+          aria-label="Room and motion settings"
+          className="relative size-9 rounded-md border border-border bg-card/80 transition-colors hover:bg-muted"
         >
           <Palette className="size-4 text-foreground/80" />
         </Button>
@@ -70,47 +70,54 @@ export function ThemePicker() {
         </div>
         <p className="mb-4 text-xs text-muted-foreground">
           {effects === "calm"
-            ? "Still background. Uses little GPU and stays sharp on screen share."
-            : "Drifting background and particles. Uses more GPU."}
+            ? "A still room. Uses little GPU and stays sharp on screen share."
+            : "Dust drifting in the lamp light. Uses a little more GPU."}
         </p>
 
         <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Background color
+          Room
         </p>
 
-        <div className="grid grid-cols-5 gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {themes.map((t) => (
             <button
               key={t.id}
               type="button"
               title={t.name}
               aria-pressed={active.id === t.id}
-              aria-label={`${t.name} background`}
+              aria-label={`${t.name} room`}
               onClick={() => setThemeId(t.id)}
               className="group relative flex flex-col items-center gap-1.5"
             >
-              {/* Color swatch */}
+              {/* Room swatch: wall, shelf and lamp */}
               <span
-                className="relative size-9 overflow-hidden rounded-full border-2 transition-all duration-200"
+                className="relative flex size-10 overflow-hidden rounded-md border-2 transition-colors duration-200"
                 style={{
                   borderColor:
                     active.id === t.id
                       ? isDark
-                        ? "white"
-                        : "#1e293b"
+                        ? "#f3e7d3"
+                        : "#3b2a1a"
                       : "transparent",
-                  background: `conic-gradient(from 0deg, ${t.orb1} 0%, ${t.orb2} 50%, ${t.orb3} 100%)`,
-                  boxShadow:
-                    active.id === t.id ? `0 0 12px 3px ${t.orb1}66` : "none",
+                  background: (isDark ? t.dark : t.light).wall,
                 }}
               >
-                {active.id === t.id && (
-                  <span className="absolute inset-0 flex items-center justify-center">
+                <span
+                  className="absolute inset-x-1 bottom-1 top-2 flex items-end gap-px"
+                  style={{ borderBottom: `3px solid ${(isDark ? t.dark : t.light).shelf}` }}
+                >
+                  {(isDark ? t.dark : t.light).spines.slice(0, 5).map((color, i) => (
                     <span
-                      className={`size-2 rounded-full shadow-sm ${isDark ? "bg-white" : "bg-slate-900"}`}
+                      key={i}
+                      className="block flex-1 rounded-t-[1px]"
+                      style={{ background: color, height: `${60 + ((i * 17) % 35)}%` }}
                     />
-                  </span>
-                )}
+                  ))}
+                </span>
+                <span
+                  className="absolute -left-2 -top-2 size-6 rounded-full opacity-70 blur-sm"
+                  style={{ background: (isDark ? t.dark : t.light).lamp }}
+                />
               </span>
               {/* Name */}
               <span className="text-xs leading-tight text-muted-foreground transition-colors group-hover:text-foreground">

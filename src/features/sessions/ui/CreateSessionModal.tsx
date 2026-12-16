@@ -1,9 +1,9 @@
 "use client";
 
 import { useAction, useMutation, useQuery } from "convex/react";
-import { Check, Copy, DoorOpen, Loader2, Plus, Radio, Shuffle } from "lucide-react";
+import { Check, Copy, DoorOpen, Globe, KeyRound, Link2, Loader2, Plus, Radio, ShieldCheck, Shuffle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,20 +17,57 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
-const NOISE_SVG = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)'/%3E%3C/svg%3E")`;
+const CLOTH_COLORS = ["#6b2d26", "#2f4a3a", "#28374f", "#7a5a2a", "#4f2f45", "#3d3a33"];
+
+/** A cloth-bound cover for books without a picture: the title, the author and two gold rules. */
+function ClothCover({ title, author }: { title: string; author: string }) {
+  const color = useMemo(() => {
+    let hash = 0;
+    for (const char of title) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    return CLOTH_COLORS[hash % CLOTH_COLORS.length]!;
+  }, [title]);
+  return (
+    <div
+      className="flex size-full flex-col items-center justify-between rounded-[3px] px-4 py-6 text-center"
+      style={{
+        background: `linear-gradient(90deg, rgba(0,0,0,0.28) 0, rgba(255,255,255,0.06) 6%, rgba(0,0,0,0) 12%), ${color}`,
+        color: "#f1e3c4",
+      }}
+    >
+      <span className="h-px w-2/3 bg-[#d8b56a]/70" />
+      <span className="space-y-2">
+        <span className="line-clamp-4 block font-display text-xl leading-tight">
+          {title || "Your book"}
+        </span>
+        {author ? (
+          <span className="block text-xs uppercase tracking-[0.18em] opacity-80">{author}</span>
+        ) : null}
+      </span>
+      <span className="h-px w-2/3 bg-[#d8b56a]/70" />
+    </div>
+  );
+}
+
+const ACCESS_CHOICES = [
+  { value: "passcode", label: "Passcode", hint: "Readers enter a code you share.", icon: KeyRound },
+  { value: "public", label: "Open link", hint: "Anyone with the link can join.", icon: Globe },
+  { value: "private", label: "Approval", hint: "You let each reader in.", icon: ShieldCheck },
+] as const;
+
+function StepTitle({ id, step, children }: { id: string; step: number; children: ReactNode }) {
+  return (
+    <h3 id={id} className="flex items-baseline gap-2.5 font-display text-lg font-medium text-foreground">
+      <span className="text-sm tabular-nums text-muted-foreground">{step}.</span>
+      {children}
+    </h3>
+  );
+}
 
 function normalizeOptional(value: string) {
   const trimmed = value.trim();
@@ -262,324 +299,294 @@ export function CreateSessionModal() {
       <DialogTrigger asChild>
         <Button
           type="button"
-          className="w-full sm:w-auto transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_-16px_rgba(79,70,229,0.75)]"
+          className="w-full sm:w-auto"
         >
-          Create session
+          <Plus className="size-4" aria-hidden="true" />
+          New session
         </Button>
       </DialogTrigger>
 
-      <DialogContent className="flex h-[calc(100dvh-2rem)] max-h-[60rem] w-full max-w-6xl flex-col gap-0 overflow-hidden border-white/30 bg-white/90 p-0 shadow-2xl backdrop-blur-2xl sm:max-w-6xl dark:border-white/12 dark:bg-[#0d1222]/92">
-        {/* Glass noise texture — clipped to dialog bounds */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
-          <div
-            aria-hidden="true"
-            className="absolute"
-            style={{
-              inset: "-150%",
-              width: "400%",
-              height: "400%",
-              opacity: 0.05,
-              backgroundImage: NOISE_SVG,
-              backgroundRepeat: "repeat",
-              backgroundSize: "200px 200px",
-            }}
-          />
-        </div>
-
-        {/* Top accent line */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-px rounded-t-[inherit] bg-linear-to-r from-white/60 via-white/30 to-transparent dark:from-white/20 dark:via-white/10 dark:to-transparent" />
-
-        <DialogHeader className="relative border-b border-black/8 px-6 py-4 dark:border-white/10">
-          <DialogTitle className="text-xl">Create session</DialogTitle>
-          <DialogDescription>
-            Pick the book and the reading room, then start a live session for your group.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} className="relative flex min-h-0 flex-1 flex-col">
-          <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 py-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-          {/* Book */}
-          <section aria-labelledby="create-session-book" className="flex flex-col gap-3">
-            <h3 id="create-session-book" className="text-sm font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
-              The book
-            </h3>
-            {/* Quick import */}
-            <div className="space-y-2 rounded-xl border border-black/8 bg-black/3 p-3 dark:border-white/10 dark:bg-white/4">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
-                Import from link
-              </p>
-              <div className="flex gap-2">
-                <Input
-                  value={importUrl}
-                  onChange={(e) => {
-                    setImportUrl(e.target.value);
-                    setImportError(null);
-                    setImportSuccess(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void handleImport();
-                    }
-                  }}
-                  placeholder="goodreads.com/book/... · openlibrary.org/works/..."
-                  className="flex-1 text-xs"
-                  disabled={isImporting}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!importUrl.trim() || isImporting}
-                  onClick={() => void handleImport()}
-                  className="shrink-0"
-                >
-                  {isImporting ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    "Import"
-                  )}
-                </Button>
+      <DialogContent className="flex h-[calc(100dvh-2rem)] max-h-[56rem] w-full max-w-5xl flex-col gap-0 overflow-hidden border-border bg-background p-0 shadow-2xl sm:max-w-5xl">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="grid min-h-0 flex-1 md:grid-cols-[17rem_minmax(0,1fr)]">
+            {/* The book as it will look in the room */}
+            <aside className="hidden flex-col gap-5 border-r border-border bg-muted/60 p-6 md:flex">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">New session</p>
+                <p aria-hidden="true" className="mt-1 font-display text-2xl font-medium leading-tight">
+                  {title.trim() || bookTitle.trim() || "Start a reading"}
+                </p>
               </div>
-              {importError && (
-                <p className="text-xs text-red-500">{importError}</p>
-              )}
-              {importSuccess && (
-                <p className="text-xs text-emerald-600 dark:text-emerald-400">
-                  {importSuccess}
+              <div className="mx-auto aspect-[2/3] w-44 shrink-0 shadow-[0_18px_30px_-16px_rgba(40,25,10,0.6)]">
+                {importedCoverUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={importedCoverUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="size-full rounded-[3px] object-cover"
+                  />
+                ) : (
+                  <ClothCover title={bookTitle.trim()} author={authorName.trim()} />
+                )}
+              </div>
+              {synopsis.trim() ? (
+                <p className="line-clamp-6 text-sm leading-6 text-muted-foreground">{synopsis.trim()}</p>
+              ) : (
+                <p className="text-sm leading-6 text-muted-foreground">
+                  Paste a book link to fill in the title, author and cover, or type them yourself.
                 </p>
               )}
-            </div>
+            </aside>
 
-            {/* Divider */}
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <span className="w-full border-t border-black/8 dark:border-white/8" />
-              </div>
-              <div className="relative flex justify-center">
-                <span className="bg-white/95 px-2.5 text-xs uppercase tracking-widest text-slate-600 dark:bg-[#0d1222] dark:text-white/70">
-                  or enter manually
-                </span>
-              </div>
-            </div>
+            <div className="flex min-h-0 flex-col">
+              <DialogHeader className="border-b border-border px-6 py-4 md:sr-only">
+                <DialogTitle className="font-display text-xl font-medium">Create session</DialogTitle>
+              </DialogHeader>
+              <DialogDescription className="sr-only">
+                Pick the book and the reading room, then start a live session for your group.
+              </DialogDescription>
 
-            <div className="flex gap-4">
-              {importedCoverUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={importedCoverUrl}
-                  alt=""
-                  className="h-36 w-24 shrink-0 rounded-md object-cover shadow-md"
-                />
-              ) : null}
-              <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <Input
-              value={bookTitle}
-              onChange={(event) => setBookTitle(event.target.value)}
-              placeholder="Book title"
-              aria-label="Book title"
-              required
-            />
-            <Input
-              value={authorName}
-              onChange={(event) => setAuthorName(event.target.value)}
-              placeholder="Author name (optional)"
-            />
-            <Input
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="Session title (optional)"
-            />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">Synopsis (optional)</p>
-              <Textarea
-                value={synopsis}
-                onChange={(event) => setSynopsis(event.target.value)}
-                placeholder="Add a short synopsis..."
-                rows={6}
-              />
-            </div>
-          </section>
-
-          {/* Room and access */}
-          <div className="flex flex-col gap-5">
-            <section aria-labelledby="create-session-room" className="flex flex-col gap-2.5">
-              <h3 id="create-session-room" className="text-sm font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
-                Reading room
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                A room can hold one live session at a time. Pick a free one or make a new one.
-              </p>
-              <div role="radiogroup" aria-label="Reading room" className="flex flex-col gap-1.5">
-                {rooms === undefined ? (
-                  <p className="text-xs text-muted-foreground">Loading your rooms…</p>
-                ) : null}
-                {(rooms ?? []).map((room) => {
-                  const busyRoom = Boolean(room.liveSessionId);
-                  const selected = roomChoice === room._id;
-                  return (
-                    <button
-                      key={room._id}
+              <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-6 py-6">
+                {/* 1. The book */}
+                <section aria-labelledby="create-session-book" className="space-y-3">
+                  <StepTitle id="create-session-book" step={1}>The book</StepTitle>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Link2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                      <Input
+                        value={importUrl}
+                        onChange={(e) => {
+                          setImportUrl(e.target.value);
+                          setImportError(null);
+                          setImportSuccess(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleImport();
+                          }
+                        }}
+                        placeholder="Paste a book link (Goodreads, Open Library, a store page)"
+                        aria-label="Book link"
+                        className="pl-9"
+                        disabled={isImporting}
+                      />
+                    </div>
+                    <Button
                       type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={busyRoom || isSubmitting}
-                      onClick={() => setRoomChoice(room._id)}
+                      variant="secondary"
+                      disabled={!importUrl.trim() || isImporting}
+                      onClick={() => void handleImport()}
+                      className="shrink-0"
+                    >
+                      {isImporting ? <Loader2 className="size-4 animate-spin" /> : "Fill in"}
+                    </Button>
+                  </div>
+                  {importError ? <p className="text-xs text-destructive">{importError}</p> : null}
+                  {importSuccess ? (
+                    <p className="text-xs text-emerald-700 dark:text-emerald-400">{importSuccess}</p>
+                  ) : null}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-1.5 sm:col-span-2">
+                      <span className="text-xs font-medium text-muted-foreground">Book title</span>
+                      <Input
+                        value={bookTitle}
+                        onChange={(event) => setBookTitle(event.target.value)}
+                        placeholder="The title on the cover"
+                        required
+                      />
+                    </label>
+                    <label className="space-y-1.5">
+                      <span className="text-xs font-medium text-muted-foreground">Author (optional)</span>
+                      <Input value={authorName} onChange={(event) => setAuthorName(event.target.value)} />
+                    </label>
+                    <label className="space-y-1.5">
+                      <span className="text-xs font-medium text-muted-foreground">Session name (optional)</span>
+                      <Input
+                        value={title}
+                        onChange={(event) => setTitle(event.target.value)}
+                        placeholder="Chapter 3 night"
+                      />
+                    </label>
+                    <label className="space-y-1.5 sm:col-span-2">
+                      <span className="text-xs font-medium text-muted-foreground">Synopsis (optional)</span>
+                      <Textarea
+                        value={synopsis}
+                        onChange={(event) => setSynopsis(event.target.value)}
+                        placeholder="A few lines about the book"
+                        rows={4}
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                {/* 2. The room */}
+                <section aria-labelledby="create-session-room" className="space-y-3">
+                  <StepTitle id="create-session-room" step={2}>Reading room</StepTitle>
+                  <p className="text-xs text-muted-foreground">
+                    A room holds one live session at a time.
+                  </p>
+                  <div role="radiogroup" aria-labelledby="create-session-room" className="grid gap-2 sm:grid-cols-2">
+                    {rooms === undefined ? (
+                      <p className="text-xs text-muted-foreground">Loading your rooms…</p>
+                    ) : null}
+                    {(rooms ?? []).map((room) => {
+                      const busyRoom = Boolean(room.liveSessionId);
+                      const selected = roomChoice === room._id;
+                      return (
+                        <button
+                          key={room._id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={busyRoom || isSubmitting}
+                          onClick={() => setRoomChoice(room._id)}
+                          className={cn(
+                            "flex items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors",
+                            selected ? "border-primary bg-primary/8" : "border-border hover:bg-muted",
+                            busyRoom && "cursor-not-allowed opacity-60",
+                          )}
+                        >
+                          {busyRoom ? (
+                            <Radio className="size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                          ) : (
+                            <DoorOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium">{room.name}</span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {busyRoom ? `Live now: ${room.liveSessionTitle ?? "a session"}` : "Free"}
+                            </span>
+                          </span>
+                          {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
+                        </button>
+                      );
+                    })}
+                    <div
                       className={cn(
-                        "flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                        selected
-                          ? "border-primary bg-primary/10"
-                          : "border-black/10 hover:bg-black/4 dark:border-white/10 dark:hover:bg-white/5",
-                        busyRoom && "cursor-not-allowed opacity-60",
+                        "rounded-md border px-3 py-2.5",
+                        roomChoice === "new" ? "border-primary bg-primary/8" : "border-dashed border-border",
                       )}
                     >
-                      {busyRoom ? (
-                        <Radio className="size-4 shrink-0 text-emerald-500" aria-hidden="true" />
-                      ) : (
-                        <DoorOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                      )}
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium">{room.name}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {busyRoom ? `Live now: ${room.liveSessionTitle ?? "a session"}` : "Free"}
-                        </span>
-                      </span>
-                      {selected ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
-                    </button>
-                  );
-                })}
-                <div
-                  className={cn(
-                    "rounded-xl border px-3 py-2.5",
-                    roomChoice === "new"
-                      ? "border-primary bg-primary/10"
-                      : "border-dashed border-black/15 dark:border-white/15",
-                  )}
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={roomChoice === "new"}
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      setRoomChoice("new");
-                      if (!newRoomName) {
-                        setNewRoomName(`Reading room ${(rooms?.length ?? 0) + 1}`);
-                      }
-                    }}
-                    className="flex w-full items-center gap-3 text-left text-sm font-medium"
-                  >
-                    <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    New room
-                  </button>
-                  {roomChoice === "new" ? (
-                    <Input
-                      value={newRoomName}
-                      onChange={(event) => setNewRoomName(event.target.value)}
-                      placeholder="Room name"
-                      aria-label="New room name"
-                      maxLength={60}
-                      className="mt-2"
-                    />
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={roomChoice === "new"}
+                        disabled={isSubmitting}
+                        onClick={() => {
+                          setRoomChoice("new");
+                          if (!newRoomName) {
+                            setNewRoomName(`Reading room ${(rooms?.length ?? 0) + 1}`);
+                          }
+                        }}
+                        className="flex w-full items-center gap-3 text-left text-sm font-medium"
+                      >
+                        <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        New room
+                      </button>
+                      {roomChoice === "new" ? (
+                        <Input
+                          value={newRoomName}
+                          onChange={(event) => setNewRoomName(event.target.value)}
+                          placeholder="Room name"
+                          aria-label="New room name"
+                          maxLength={60}
+                          className="mt-2"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                </section>
+
+                {/* 3. Access */}
+                <section aria-labelledby="create-session-access" className="space-y-3">
+                  <StepTitle id="create-session-access" step={3}>Who can join</StepTitle>
+                  <div role="radiogroup" aria-labelledby="create-session-access" className="grid gap-2 sm:grid-cols-3">
+                    {ACCESS_CHOICES.map((choice) => {
+                      const Icon = choice.icon;
+                      const selected = sessionAccessType === choice.value;
+                      return (
+                        <button
+                          key={choice.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={isSubmitting}
+                          onClick={() => setSessionAccessType(choice.value)}
+                          className={cn(
+                            "flex flex-col items-start gap-1 rounded-md border px-3 py-2.5 text-left transition-colors",
+                            selected ? "border-primary bg-primary/8" : "border-border hover:bg-muted",
+                          )}
+                        >
+                          <span className="flex items-center gap-2 text-sm font-medium">
+                            <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                            {choice.label}
+                          </span>
+                          <span className="text-xs text-muted-foreground">{choice.hint}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {sessionAccessType === "passcode" ? (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <Input
+                        value={sessionPasscode}
+                        readOnly
+                        aria-label="Session passcode"
+                        className="font-mono tracking-[0.28em] sm:max-w-48"
+                      />
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleGeneratePasscode}
+                          disabled={isGeneratingPasscode || isSubmitting}
+                        >
+                          <Shuffle className={`size-3.5 ${isGeneratingPasscode ? "animate-spin" : ""}`} />
+                          {isGeneratingPasscode ? "New code..." : "New code"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            void handleCopyPasscode();
+                          }}
+                          disabled={isSubmitting}
+                        >
+                          <Copy className="size-3.5" />
+                          {passcodeCopyState === "copied" ? "Copied" : "Copy"}
+                        </Button>
+                      </div>
+                      {passcodeCopyState === "error" ? (
+                        <p className="text-xs text-destructive">Copy failed.</p>
+                      ) : null}
+                    </div>
                   ) : null}
-                </div>
+                </section>
               </div>
-            </section>
 
-            <section aria-labelledby="create-session-access" className="flex flex-col gap-2.5">
-            <h3 id="create-session-access" className="text-sm font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
-              Who can join
-            </h3>
-            <div className="space-y-1.5">
-              <Select
-                value={sessionAccessType}
-                onValueChange={(value) =>
-                  setSessionAccessType(value as SessionAccessType)
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="passcode">Passcode (default)</SelectItem>
-                  <SelectItem value="public">Public</SelectItem>
-                  <SelectItem value="private">Private (host approval)</SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {sessionAccessType === "public"
-                  ? "Anyone with the link can enter and preview."
-                  : sessionAccessType === "passcode"
-                    ? "A random passcode protects the session by default."
-                    : "Members send a request. Host approval is required before join."}
-              </p>
-            </div>
-
-            {sessionAccessType === "passcode" ? (
-              <div className="space-y-2 rounded-xl border border-black/8 bg-black/3 p-3 dark:border-white/10 dark:bg-white/5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-medium text-foreground">
-                    Session passcode
+              <DialogFooter className="items-center gap-2 border-t border-border bg-muted/40 px-6 py-3">
+                {errorMessage ? (
+                  <p role="alert" className="mr-auto text-sm text-destructive">
+                    {errorMessage}
                   </p>
-                </div>
-                <Input value={sessionPasscode} readOnly className="font-mono tracking-[0.28em]" />
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleGeneratePasscode}
-                    disabled={isGeneratingPasscode || isSubmitting}
-                    className="gap-1.5"
-                  >
-                    <Shuffle
-                      className={`size-3.5 ${isGeneratingPasscode ? "animate-spin" : ""}`}
-                    />
-                    {isGeneratingPasscode ? "Generating..." : "Regenerate"}
+                ) : null}
+                <DialogClose asChild>
+                  <Button type="button" variant="ghost" disabled={isSubmitting}>
+                    Cancel
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void handleCopyPasscode();
-                    }}
-                    disabled={isSubmitting}
-                    className="gap-1.5"
-                  >
-                    <Copy className="size-3.5" />
-                    Copy passcode
-                  </Button>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  This code is generated automatically and required before joining the session.
-                  {passcodeCopyState === "copied" ? " Copied." : ""}
-                  {passcodeCopyState === "error" ? " Copy failed." : ""}
-                </p>
-              </div>
-            ) : null}
-            </section>
+                </DialogClose>
+                <Button type="submit" disabled={isDisabled}>
+                  {isSubmitting ? "Starting..." : "Start session"}
+                </Button>
+              </DialogFooter>
+            </div>
           </div>
-          </div>
-
-          {/* Error + footer always visible */}
-          <DialogFooter className="items-center gap-2 border-t border-black/8 bg-white/60 px-6 py-3 dark:border-white/10 dark:bg-white/3">
-            {errorMessage ? (
-              <p role="alert" className="mr-auto text-sm text-red-500">
-                {errorMessage}
-              </p>
-            ) : null}
-            <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={isSubmitting}>
-                Cancel
-              </Button>
-            </DialogClose>
-            <Button type="submit" disabled={isDisabled}>
-              {isSubmitting ? "Creating..." : "Create session"}
-            </Button>
-          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

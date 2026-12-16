@@ -47,75 +47,76 @@
   --radius-4xl: calc(var(--radius) + 16px);
 }
 
+/* Warm paper and ink: a reading room, not a screen glow. */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.5 0.2 270);
-  --focus: oklch(0.45 0.24 270);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.375rem;
+  --background: oklch(0.965 0.014 80);
+  --foreground: oklch(0.24 0.025 55);
+  --card: oklch(0.985 0.01 85);
+  --card-foreground: oklch(0.24 0.025 55);
+  --popover: oklch(0.985 0.01 85);
+  --popover-foreground: oklch(0.24 0.025 55);
+  --primary: oklch(0.36 0.06 45);
+  --primary-foreground: oklch(0.98 0.01 85);
+  --secondary: oklch(0.93 0.02 78);
+  --secondary-foreground: oklch(0.3 0.04 50);
+  --muted: oklch(0.93 0.018 78);
+  --muted-foreground: oklch(0.46 0.03 60);
+  --accent: oklch(0.92 0.03 75);
+  --accent-foreground: oklch(0.3 0.04 50);
+  --destructive: oklch(0.55 0.19 28);
+  --border: oklch(0.86 0.025 75);
+  --input: oklch(0.86 0.025 75);
+  --ring: oklch(0.6 0.12 60);
+  --focus: oklch(0.5 0.15 50);
+  --chart-1: oklch(0.6 0.13 50);
+  --chart-2: oklch(0.55 0.08 150);
+  --chart-3: oklch(0.45 0.07 250);
+  --chart-4: oklch(0.75 0.13 85);
+  --chart-5: oklch(0.55 0.12 20);
+  --sidebar: oklch(0.955 0.015 80);
+  --sidebar-foreground: oklch(0.24 0.025 55);
+  --sidebar-primary: oklch(0.36 0.06 45);
+  --sidebar-primary-foreground: oklch(0.98 0.01 85);
+  --sidebar-accent: oklch(0.92 0.03 75);
+  --sidebar-accent-foreground: oklch(0.3 0.04 50);
+  --sidebar-border: oklch(0.86 0.025 75);
+  --sidebar-ring: oklch(0.6 0.12 60);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.79 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.78 0.14 270);
-  --focus: oklch(0.86 0.15 95);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: oklch(0.2 0.018 55);
+  --foreground: oklch(0.93 0.02 80);
+  --card: oklch(0.245 0.02 55);
+  --card-foreground: oklch(0.93 0.02 80);
+  --popover: oklch(0.245 0.02 55);
+  --popover-foreground: oklch(0.93 0.02 80);
+  --primary: oklch(0.82 0.1 75);
+  --primary-foreground: oklch(0.22 0.03 55);
+  --secondary: oklch(0.3 0.022 55);
+  --secondary-foreground: oklch(0.93 0.02 80);
+  --muted: oklch(0.3 0.02 55);
+  --muted-foreground: oklch(0.76 0.03 75);
+  --accent: oklch(0.32 0.03 60);
+  --accent-foreground: oklch(0.93 0.02 80);
+  --destructive: oklch(0.68 0.17 25);
+  --border: oklch(0.9 0.04 75 / 12%);
+  --input: oklch(0.9 0.04 75 / 16%);
+  --ring: oklch(0.78 0.11 75);
+  --focus: oklch(0.86 0.13 85);
+  --chart-1: oklch(0.72 0.13 60);
+  --chart-2: oklch(0.68 0.09 150);
+  --chart-3: oklch(0.7 0.08 240);
+  --chart-4: oklch(0.8 0.13 85);
+  --chart-5: oklch(0.65 0.14 25);
+  --sidebar: oklch(0.23 0.02 55);
+  --sidebar-foreground: oklch(0.93 0.02 80);
+  --sidebar-primary: oklch(0.82 0.1 75);
+  --sidebar-primary-foreground: oklch(0.22 0.03 55);
+  --sidebar-accent: oklch(0.3 0.02 55);
+  --sidebar-accent-foreground: oklch(0.93 0.02 80);
+  --sidebar-border: oklch(0.9 0.04 75 / 12%);
+  --sidebar-ring: oklch(0.78 0.11 75);
 }
 
 @layer base {
@@ -245,41 +246,12 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ── Animated background orb keyframes ── */
-@keyframes orb-drift-1 {
-  0%,100% { transform: translate(0,0) scale(1); }
-  25%  { transform: translate(7%,-11%) scale(1.07); }
-  50%  { transform: translate(-5%, 8%) scale(0.95); }
-  75%  { transform: translate(9%,  4%) scale(1.04); }
-}
-@keyframes orb-drift-2 {
-  0%,100% { transform: translate(0,0) scale(1); }
-  33%  { transform: translate(-9%, 7%) scale(1.06); }
-  66%  { transform: translate(7%,-9%) scale(0.96); }
-}
-@keyframes orb-drift-3 {
-  0%,100% { transform: translate(0,0) scale(1); }
-  20%  { transform: translate(5%, 9%) scale(1.09); }
-  60%  { transform: translate(-7%,-5%) scale(0.93); }
-}
-@keyframes orb-drift-4 {
-  0%,100% { transform: translate(0,0) scale(1); }
-  40%  { transform: translate(6%,12%) scale(1.05); }
-  80%  { transform: translate(-4%,-8%) scale(0.97); }
-}
-
-/* ── Grain/noise texture animation ── */
-@keyframes grain {
-  0%   { transform: translate(0,    0)    }
-  10%  { transform: translate(-5%, -10%) }
-  20%  { transform: translate(-15%, 5%)  }
-  30%  { transform: translate(7%,  -25%) }
-  40%  { transform: translate(-5%,  25%) }
-  50%  { transform: translate(-15%, 10%) }
-  60%  { transform: translate(15%,  0%)  }
-  70%  { transform: translate(0%,   15%) }
-  80%  { transform: translate(3%,   35%) }
-  90%  { transform: translate(-10%, 10%) }
+/* ── Dust drifting in the lamp light (lively only) ── */
+@keyframes bj-dust {
+  0%, 100% { transform: translate(0, 0); opacity: 0; }
+  15% { opacity: 1; }
+  50% { transform: translate(40px, 60px); }
+  85% { opacity: 1; }
 }
 
 /* ── Toast responsive positioning ── */
@@ -294,71 +266,11 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
 
 /* ── Display font utility ── */
 .font-display {
-  font-family: var(--font-space-grotesk), var(--font-geist-sans), sans-serif;
+  font-family: var(--font-display-serif), Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
 }
 
 /* Star field + moon animations (dark mode ambient layer) */
-@keyframes star-twinkle {
-  0%, 100% { opacity: 0.12; transform: scale(0.82); }
-  50% { opacity: 1; transform: scale(1.38); }
-}
-@keyframes moon-float {
-  0%, 100% { transform: translateY(0px) translateX(0px); }
-  50% { transform: translateY(-6px) translateX(4px); }
-}
-@keyframes shooting-star {
-  0%, 86% { opacity: 0; transform: translateX(0px) translateY(0px) scaleX(0.72); }
-  90% { opacity: 1; transform: translateX(14px) translateY(-4px) scaleX(1); }
-  100% { opacity: 0; transform: translateX(32px) translateY(-9px) scaleX(1.08); }
-}
-@keyframes sun-float {
-  0%, 100% { transform: translateY(0px) translateX(0px); }
-  50% { transform: translateY(-5px) translateX(3px); }
-}
-@keyframes sun-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-@keyframes cloud-drift {
-  0%, 100% { transform: translateX(0px) translateY(0px); opacity: 0.9; }
-  50% { transform: translateX(26px) translateY(-4px); opacity: 0.74; }
-}
-@keyframes gravity-pulse {
-  0%, 100% { opacity: 0.85; }
-  50% { opacity: 1; }
-}
-@keyframes gravity-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes landing-aurora-drift {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(3%, -6%, 0) scale(1.08);
-  }
-}
-
-@keyframes landing-aurora-drift-alt {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(-4%, 5%, 0) scale(1.04);
-  }
-}
-
-@keyframes landing-grid-pulse {
-  0%, 100% {
-    opacity: 0.42;
-  }
-  50% {
-    opacity: 0.72;
-  }
-}
-
 @keyframes writing-caret-blink {
   0%, 44% {
     opacity: 1;
@@ -368,61 +280,10 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
   }
 }
 
-.landing-aurora {
-  position: absolute;
-  border-radius: 9999px;
-  opacity: 0.42;
-}
-
-.landing-aurora-one {
-  top: -14rem;
-  right: -8rem;
-  height: 26rem;
-  width: 26rem;
-  background: radial-gradient(circle at 35% 35%, rgba(99, 102, 241, 0.3), rgba(56, 189, 248, 0.08) 45%, transparent 70%);
-}
-
-.landing-aurora-two {
-  bottom: -16rem;
-  left: -10rem;
-  height: 30rem;
-  width: 30rem;
-  background: radial-gradient(circle at 50% 55%, rgba(56, 189, 248, 0.28), rgba(129, 140, 248, 0.1) 45%, transparent 72%);
-}
-
-.landing-grid-fade {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
-  background-size: 42px 42px;
-  mask-image: radial-gradient(circle at 50% 25%, black 5%, transparent 78%);
-  opacity: 0.5;
-}
-
-html[data-effects="lively"] .landing-aurora-one {
-  will-change: transform;
-  animation: landing-aurora-drift 12s ease-in-out infinite;
-}
-html[data-effects="lively"] .landing-aurora-two {
-  will-change: transform;
-  animation: landing-aurora-drift-alt 16s ease-in-out infinite;
-}
-html[data-effects="lively"] .landing-grid-fade {
-  animation: landing-grid-pulse 7s ease-in-out infinite;
-}
-
-.dark .landing-grid-fade {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-}
-
 .writing-caret {
   display: inline-block;
   width: 0.7ch;
-  color: rgba(99, 102, 241, 0.95);
+  color: var(--primary);
   vertical-align: baseline;
 }
 
@@ -432,18 +293,7 @@ html[data-effects="lively"] .landing-grid-fade {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-aurora-one,
-  .landing-aurora-two,
-  .landing-grid-fade,
   .writing-caret::before {
     animation: none !important;
   }
-}
-
-html.celestial-pointer-hold,
-html.celestial-pointer-hold body,
-html.celestial-pointer-hold * {
-  cursor: grabbing !important;
-  user-select: none !important;
-  -webkit-user-select: none !important;
 }

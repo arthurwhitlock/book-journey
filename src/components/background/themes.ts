@@ -1,39 +1,103 @@
+/** One look of the room behind the app: its wall, its shelves, its books and its lamp. */
+export type RoomPalette = {
+  /** Wall behind the shelves */
+  wall: string;
+  /** Shelf boards and the inside of the bookcase */
+  shelf: string;
+  /** Lamp light falling on the room */
+  lamp: string;
+  /** Book spine colors */
+  spines: string[];
+  /** Page wash over the room, so text on top stays easy to read */
+  wash: string;
+};
+
 export type BackgroundTheme = {
   id: string;
   name: string;
-  /** Primary orb color (hex) */
+  dark: RoomPalette;
+  light: RoomPalette;
+  /** Accent for small details (the room's lamp light, kept for older callers). */
   orb1: string;
-  /** Secondary orb color (hex) */
-  orb2: string;
-  /** Accent orb color (hex) */
-  orb3: string;
-  /** Base background color */
-  base: string;
 };
 
 export const BACKGROUND_THEMES: BackgroundTheme[] = [
-  { id: "midnight",  name: "Midnight",   orb1: "#5865F2", orb2: "#8B5CF6", orb3: "#3B82F6", base: "#07090f" },
-  { id: "cosmos",    name: "Cosmos",     orb1: "#8B5CF6", orb2: "#EC4899", orb3: "#6366F1", base: "#0d0915" },
-  { id: "aurora",    name: "Aurora",     orb1: "#10B981", orb2: "#06B6D4", orb3: "#3B82F6", base: "#061210" },
-  { id: "sunset",    name: "Sunset",     orb1: "#F59E0B", orb2: "#EF4444", orb3: "#EC4899", base: "#140807" },
-  { id: "ocean",     name: "Ocean",      orb1: "#06B6D4", orb2: "#3B82F6", orb3: "#0EA5E9", base: "#060e15" },
-  { id: "forest",    name: "Forest",     orb1: "#22C55E", orb2: "#10B981", orb3: "#84CC16", base: "#060f09" },
-  { id: "rose",      name: "Rose",       orb1: "#F43F5E", orb2: "#EC4899", orb3: "#FB7185", base: "#14060a" },
-  { id: "amber",     name: "Amber",      orb1: "#F59E0B", orb2: "#F97316", orb3: "#EAB308", base: "#140d04" },
-  { id: "crimson",   name: "Crimson",    orb1: "#DC2626", orb2: "#9F1239", orb3: "#EF4444", base: "#130307" },
-  { id: "teal",      name: "Teal",       orb1: "#14B8A6", orb2: "#0D9488", orb3: "#06B6D4", base: "#060f0e" },
-  { id: "violet",    name: "Violet",     orb1: "#7C3AED", orb2: "#6D28D9", orb3: "#A78BFA", base: "#0c0815" },
-  { id: "lava",      name: "Lava",       orb1: "#DC2626", orb2: "#F97316", orb3: "#FDE047", base: "#140806" },
-  { id: "sky",       name: "Sky",        orb1: "#38BDF8", orb2: "#7DD3FC", orb3: "#0EA5E9", base: "#060d15" },
-  { id: "gold",      name: "Gold",       orb1: "#FBBF24", orb2: "#D97706", orb3: "#FDE047", base: "#120d03" },
-  { id: "sakura",    name: "Sakura",     orb1: "#F9A8D4", orb2: "#F472B6", orb3: "#FBCFE8", base: "#130810" },
-  { id: "cyber",     name: "Cyber",      orb1: "#00FFA3", orb2: "#00D4FF", orb3: "#7B2FFF", base: "#040d09" },
-  { id: "ember",     name: "Ember",      orb1: "#FF6B35", orb2: "#EF4444", orb3: "#F7C59F", base: "#140806" },
-  { id: "nordic",    name: "Nordic",     orb1: "#5E81AC", orb2: "#81A1C1", orb3: "#88C0D0", base: "#080c12" },
-  { id: "jade",      name: "Jade",       orb1: "#10B981", orb2: "#064E3B", orb3: "#34D399", base: "#050f08" },
-  { id: "obsidian",  name: "Obsidian",   orb1: "#475569", orb2: "#64748B", orb3: "#334155", base: "#050708" },
-  { id: "lime",      name: "Lime",       orb1: "#84CC16", orb2: "#65A30D", orb3: "#BEF264", base: "#090f04" },
-  { id: "dusk",      name: "Dusk",       orb1: "#818CF8", orb2: "#C084FC", orb3: "#F472B6", base: "#0b0912" },
+  {
+    id: "library",
+    name: "Library",
+    orb1: "#c8843a",
+    dark: {
+      wall: "#17110c",
+      shelf: "#2b1b10",
+      lamp: "#ffb25e",
+      spines: ["#5c2420", "#2f3b29", "#1f2a3a", "#6a4a20", "#43283a", "#2a2522", "#7b5a2b", "#3c1d14", "#51462f"],
+      wash: "rgba(16, 11, 8, 0.58)",
+    },
+    light: {
+      wall: "#efe6d6",
+      shelf: "#c9ab82",
+      lamp: "#ffd9a0",
+      spines: ["#a2584b", "#6f8063", "#5d6f88", "#b8924f", "#8a6478", "#7b6f66", "#c4a066", "#8c5a44", "#9b9070"],
+      wash: "rgba(248, 242, 231, 0.8)",
+    },
+  },
+  {
+    id: "study",
+    name: "Study",
+    orb1: "#c9a14a",
+    dark: {
+      wall: "#0f1712",
+      shelf: "#24180f",
+      lamp: "#f2c66d",
+      spines: ["#1e3a2c", "#4d1f22", "#2a2f3f", "#5c4a22", "#163126", "#3a2c1c", "#2c2c28", "#5a3b2a"],
+      wash: "rgba(10, 15, 12, 0.6)",
+    },
+    light: {
+      wall: "#e7ebe1",
+      shelf: "#b99a72",
+      lamp: "#f6dfa4",
+      spines: ["#5f7d6a", "#9c5a5c", "#6a7088", "#b69b5e", "#4f6f60", "#937458", "#7f7d72", "#ab7a5e"],
+      wash: "rgba(244, 246, 239, 0.8)",
+    },
+  },
+  {
+    id: "attic",
+    name: "Attic",
+    orb1: "#b98d55",
+    dark: {
+      wall: "#1c1a17",
+      shelf: "#3a2e22",
+      lamp: "#ffe3b8",
+      spines: ["#4a4a52", "#5b4636", "#3d4a4f", "#6b5b3e", "#54404a", "#3f3a33", "#606b5a"],
+      wash: "rgba(22, 20, 18, 0.58)",
+    },
+    light: {
+      wall: "#f5f0e7",
+      shelf: "#dcc6a2",
+      lamp: "#fff3dc",
+      spines: ["#9ea3ad", "#b8a088", "#8fa1a6", "#cdb98e", "#ad95a1", "#a59d91", "#a9b59f"],
+      wash: "rgba(251, 248, 242, 0.82)",
+    },
+  },
+  {
+    id: "cafe",
+    name: "Café",
+    orb1: "#d4793a",
+    dark: {
+      wall: "#1d1110",
+      shelf: "#331f15",
+      lamp: "#ff9e52",
+      spines: ["#2b4a4a", "#7a3a22", "#7a6322", "#3a2433", "#244034", "#5a2a20", "#4a4a3a", "#6e4a2e"],
+      wash: "rgba(20, 12, 10, 0.6)",
+    },
+    light: {
+      wall: "#f1e4d8",
+      shelf: "#c79f7d",
+      lamp: "#ffd3a8",
+      spines: ["#6f9b98", "#c2775a", "#c7ad60", "#93708a", "#6d9682", "#b06c5c", "#a29b80", "#b98a63"],
+      wash: "rgba(249, 241, 233, 0.8)",
+    },
+  },
 ];
 
-export const DEFAULT_THEME_ID = "midnight";
+export const DEFAULT_THEME_ID = "library";
