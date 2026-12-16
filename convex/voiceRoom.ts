@@ -18,6 +18,8 @@ import {
 } from "./lib/authProfile";
 import { assertHost } from "./lib/permissions";
 import { discordIdOfAuthUser } from "./lib/voiceGuests";
+import { botConfig, callBot } from "./lib/auraBot";
+import { boardRowOf, scheduleBoardRefresh } from "./lib/queueBoard";
 
 /**
  * Fills a new session's queue from its host's Discord voice channel.
@@ -50,14 +52,6 @@ type Lookup =
   | { status: "not_in_voice" }
   | { status: "unavailable" };
 
-function botConfig() {
-  const secret = process.env.AURA_BOT_SECRET?.trim();
-  if (!secret) return null;
-  const base = (process.env.AURA_BOT_URL?.trim() || "https://aurafocus.life").replace(/\/+$/, "");
-  const site = (process.env.SITE_URL?.trim() || "https://bookreading.space").replace(/\/+$/, "");
-  return { secret, base, site };
-}
-
 /** Checks the bot's answer; anything off counts as "unavailable". */
 export function parseLookup(body: unknown): Lookup {
   if (!body || typeof body !== "object") return { status: "unavailable" };
@@ -77,17 +71,6 @@ export function parseLookup(body: unknown): Lookup {
     members.push({ discordUserId: m.discordUserId, name, avatarUrl });
   }
   return { status: "ok", room: { members } };
-}
-
-async function callBot(path: string, secret: string, body: unknown): Promise<unknown> {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(`Aura bot answered ${response.status}`);
-  return response.json();
 }
 
 /** The host's Discord id and the book, or null when the host didn't sign in with Discord. */
@@ -120,7 +103,12 @@ export const setVoiceStatusInternal = internalMutation({
   },
 });
 
-export async function appendToQueue(ctx: MutationCtx, sessionId: Id<"sessions">, userId: Id<"profiles">) {
+export async function appendToQueue(
+  ctx: MutationCtx,
+  sessionId: Id<"sessions">,
+  userId: Id<"profiles">,
+  joinedVia: "voice" | "discord" = "voice",
+) {
   const existing = await ctx.db
     .query("queueItems")
     .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", userId))
@@ -142,6 +130,7 @@ export async function appendToQueue(ctx: MutationCtx, sessionId: Id<"sessions">,
     isSkipped: false,
     skipReason: undefined,
     joinedAt: Date.now(),
+    joinedVia,
   });
 }
 
@@ -167,7 +156,14 @@ async function markPresence(
   for (const item of queue) {
     if (item.userId === hostId) continue;
     // Left with the Discord button: staying in the channel doesn't put them back.
-    if (item.leftAt) continue;
+    // Whether they are still in it is kept, so the Discord queue can say "not in the queue".
+    if (item.leftAt) {
+      const seen = present.has(item.userId);
+      if (seen ? !item.inVoiceAt || now - item.inVoiceAt > SYNC_EVERY_MS / 2 : item.inVoiceAt) {
+        await ctx.db.patch(item._id, { inVoiceAt: seen ? now : undefined });
+      }
+      continue;
+    }
     if (present.has(item.userId)) {
       if (item.awaySince || !item.inVoiceAt || now - item.inVoiceAt > SYNC_EVERY_MS / 2) {
         await ctx.db.patch(item._id, { inVoiceAt: now, awaySince: undefined });
@@ -296,6 +292,7 @@ export const applyVoiceRoomInternal = internalMutation({
         syncToken,
       },
     });
+    await scheduleBoardRefresh(ctx, sessionId);
     return { added, notOnBookJourney };
   },
 });
@@ -334,19 +331,36 @@ export const fillFromVoiceRoom = internalAction({
       syncToken,
     });
     await ctx.scheduler.runAfter(SYNC_EVERY_MS, internal.voiceRoom.syncVoiceRoom, { sessionId, syncToken });
-    if (result.added.length === 0 && result.notOnBookJourney.length === 0) return null;
 
+    // The live queue message: posted once in the host's voice channel chat, edited after.
+    // When it is already in that channel, the bot edits it instead of posting again.
+    const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
+    if (!current) return null;
     try {
-      await callBot(`${config.base}/api/bookjourney/voice-room/announce`, config.secret, {
+      const answer = (await callBot(`${config.base}/api/bookjourney/voice-room/announce`, config.secret, {
         discordUserId: host.discordUserId,
         bookTitle: host.bookTitle,
         sessionUrl: `${config.site}/s/${sessionId}`,
         added: result.added,
         notOnBookJourney: result.notOnBookJourney,
+        board: current.board,
+        existing: current.existing ?? undefined,
+      })) as { ok?: unknown; channelId?: unknown; messageId?: unknown; error?: unknown } | null;
+      await ctx.runMutation(internal.discordBoard.saveAnnouncedInternal, {
+        sessionId,
+        channelId: answer?.ok === true && typeof answer.channelId === "string" ? answer.channelId : undefined,
+        messageId: answer?.ok === true && typeof answer.messageId === "string" ? answer.messageId : undefined,
+        lastBoard: current.json,
+        // An older bot posts without saying which message: wait longer, so it doesn't post again each minute.
+        error:
+          answer?.ok === true
+            ? typeof answer.messageId === "string" ? undefined : "no_message_id"
+            : typeof answer?.error === "string" ? answer.error.slice(0, 40) : "unknown",
       });
     } catch (error) {
-      // The queue is filled either way; only the note in Discord is missing.
+      // The queue is filled either way; only the message in Discord is missing.
       console.warn("[voice-room] announce failed:", (error as Error).message);
+      await ctx.runMutation(internal.discordBoard.saveAnnouncedInternal, { sessionId, error: "unavailable" });
     }
     return null;
   },
@@ -432,8 +446,11 @@ export const getVoiceRoomServer = query({
       .query("sessionVoiceGuests")
       .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
       .collect();
+    const board = await boardRowOf(ctx, sessionId);
     return {
       hostHasDiscord,
+      // Whether the live queue message is up in the voice channel's chat.
+      boardPosted: Boolean(board?.messageId),
       status: session.voiceRoom ?? null,
       guests: guests.map((guest) => ({ name: guest.name, avatarUrl: guest.avatarUrl ?? null })),
     };

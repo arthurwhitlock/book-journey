@@ -1,13 +1,15 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import {
   CircleCheckBig,
   CircleDot,
   Clock3,
   GripVertical,
+  ListEnd,
   Plus,
   Radio,
+  SkipForward,
   Tag,
   UserRoundCheck,
   X,
@@ -62,7 +64,59 @@ type QueueListProps = {
   onRemove?: (userId: string) => void;
   onReorder?: (orderedUserIds: string[]) => void;
   onAddParticipant?: (userId: string) => Promise<void>;
+  /** Host or moderator: skip this person's turn this round. */
+  onSkipTurn?: (userId: string) => void;
+  /** Host or moderator: move this person one place back. */
+  onPostpone?: (userId: string) => void;
 };
+
+/** Hosts can skip with Shift+S and move back with Shift+P. */
+const SHORTCUT_HINT = "Shift+S skips, Shift+P moves back one place";
+
+function isTypingIn(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return Boolean(
+    element &&
+      (element.tagName === "INPUT" ||
+        element.tagName === "TEXTAREA" ||
+        element.tagName === "SELECT" ||
+        element.isContentEditable),
+  );
+}
+
+/**
+ * Shift+S skips and Shift+P moves back the person whose row has focus, or the
+ * one reading when no row has focus. Not while typing.
+ */
+function useHostQueueShortcuts(
+  queue: QueueItem[],
+  onSkipTurn?: (userId: string) => void,
+  onPostpone?: (userId: string) => void,
+) {
+  useEffect(() => {
+    if (!onSkipTurn && !onPostpone) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      if (isTypingIn(event.target)) return;
+      const action = event.code === "KeyS" ? onSkipTurn : event.code === "KeyP" ? onPostpone : undefined;
+      if (!action) return;
+      const focusedRow = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-queue-user]");
+      const userId =
+        focusedRow?.dataset.queueUser ?? queue.find((item) => item.status === "reading")?.userId;
+      if (!userId) return;
+      event.preventDefault();
+      action(userId);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [queue, onSkipTurn, onPostpone]);
+}
+
+function joinedViaText(joinedVia: QueueItem["joinedVia"]) {
+  if (joinedVia === "website") return "From website";
+  if (joinedVia === "discord") return "From Discord";
+  return null;
+}
 
 function formatJoinedAgo(joinedAt: number) {
   return `Queued ${formatTimeAgo(joinedAt)}`;
@@ -98,6 +152,8 @@ function SortableQueueItem({
   canManageQueue,
   canReorder,
   onRemove,
+  onSkipTurn,
+  onPostpone,
 }: {
   item: QueueItem;
   /** Where the item stands in the list as shown, from 1. */
@@ -105,6 +161,8 @@ function SortableQueueItem({
   canManageQueue?: boolean;
   canReorder?: boolean;
   onRemove?: (userId: string) => void;
+  onSkipTurn?: (userId: string) => void;
+  onPostpone?: (userId: string) => void;
 }) {
   const {
     attributes,
@@ -126,6 +184,7 @@ function SortableQueueItem({
     <div
       ref={setNodeRef}
       style={style}
+      data-queue-user={item.userId}
       className={`rounded-xl border px-3 py-2 shadow-sm transition-shadow ${
         item.status === "reading"
           ? "border-emerald-300/70 bg-emerald-50/80 dark:border-emerald-400/35 dark:bg-emerald-500/14"
@@ -171,6 +230,9 @@ function SortableQueueItem({
                   <span className="truncate">{formatJoinedAgo(item.joinedAt)}</span>
                 </>
               )}
+              {joinedViaText(item.joinedVia) ? (
+                <span className="shrink-0 text-muted-foreground/80">· {joinedViaText(item.joinedVia)}</span>
+              ) : null}
             </div>
             {item.isSkipped ? (
               <p className="mt-0.5 line-clamp-2 text-xs text-amber-700 dark:text-amber-400">
@@ -194,6 +256,32 @@ function SortableQueueItem({
             </Badge>
           ) : null}
           <QueueStatusBadge status={item.status} />
+          {canManageQueue && onPostpone && item.status !== "done" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Move back one place (Shift+P)"
+              aria-label={`Move ${item.name} back one place`}
+              className="size-6 shrink-0 rounded-full text-muted-foreground hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-500/10"
+              onClick={() => onPostpone(item.userId)}
+            >
+              <ListEnd className="size-3.5" />
+            </Button>
+          ) : null}
+          {canManageQueue && onSkipTurn && item.status !== "done" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Skip this turn (Shift+S)"
+              aria-label={`Skip ${item.name}'s turn`}
+              className="size-6 shrink-0 rounded-full text-muted-foreground hover:bg-amber-50 hover:text-amber-600 dark:hover:bg-amber-500/10"
+              onClick={() => onSkipTurn(item.userId)}
+            >
+              <SkipForward className="size-3.5" />
+            </Button>
+          ) : null}
           {canManageQueue && onRemove ? (
             <Button
               type="button"
@@ -222,8 +310,11 @@ export const QueueList = memo(function QueueList({
   onRemove,
   onReorder,
   onAddParticipant,
+  onSkipTurn,
+  onPostpone,
 }: QueueListProps) {
   const { cardShadow } = useThemeGlow();
+  const hostShortcuts = canManageQueue && (onSkipTurn || onPostpone);
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [isAddPopoverOpen, setIsAddPopoverOpen] = useState(false);
   const [selectedParticipantUserId, setSelectedParticipantUserId] = useState("");
@@ -242,6 +333,11 @@ export const QueueList = memo(function QueueList({
   );
 
   const displayQueue = items ?? visibleQueue;
+  useHostQueueShortcuts(
+    visibleQueue,
+    hostShortcuts ? onSkipTurn : undefined,
+    hostShortcuts ? onPostpone : undefined,
+  );
   const canAddParticipant = Boolean(canManageQueue && onAddParticipant);
   const hasAddableParticipants = addableParticipants.length > 0;
 
@@ -452,8 +548,13 @@ export const QueueList = memo(function QueueList({
           canManageQueue={canManageQueue}
           canReorder={canReorder}
           onRemove={onRemove}
+          onSkipTurn={onSkipTurn}
+          onPostpone={onPostpone}
         />
       ))}
+      {hostShortcuts ? (
+        <p className="pt-1 text-[11px] text-muted-foreground/80">{SHORTCUT_HINT}</p>
+      ) : null}
     </div>
   );
 

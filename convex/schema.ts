@@ -134,6 +134,8 @@ export default defineSchema({
     // Set when the reader pressed Leave the queue in Discord. Like awaySince, but the
     // voice channel doesn't bring them back; only joining again does.
     leftAt: v.optional(v.number()),
+    // Where they joined from. The Discord queue message shows "(from website)" for the site.
+    joinedVia: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
   })
     .index("by_sessionId_position", ["sessionId", "position"])
     .index("by_sessionId_userId", ["sessionId", "userId"])
@@ -153,6 +155,21 @@ export default defineSchema({
   })
     .index("by_sessionId", ["sessionId"])
     .index("by_sessionId_discordUserId", ["sessionId", "discordUserId"]),
+
+  /**
+   * The live queue message the Aura bot keeps in the host's Discord voice channel
+   * chat, one per session. lastBoard is what the message shows, so unchanged
+   * queues aren't sent again.
+   */
+  discordQueueBoards: defineTable({
+    sessionId: v.id("sessions"),
+    channelId: v.optional(v.string()),
+    messageId: v.optional(v.string()),
+    lastBoard: v.optional(v.string()),
+    // Last time a post was tried, and why it failed, so page visits don't retry too often.
+    triedAt: v.number(),
+    error: v.optional(v.string()),
+  }).index("by_sessionId", ["sessionId"]),
 
   sessionPasscodeGrants: defineTable({
     sessionId: v.id("sessions"),

@@ -13,6 +13,7 @@ import {
 import { grantPasscodeAccess, hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { assertHost, assertHostOrModerator } from "./lib/permissions";
 import { deleteSharedBookFile } from "./lib/sharedBook";
+import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
 import { internal } from "./_generated/api";
 import {
@@ -483,6 +484,8 @@ export const endSessionServer = mutation({
     });
     // Voice guests only matter while the session runs.
     await deleteVoiceGuests(ctx, args.sessionId);
+    // The Discord queue message says the session has ended and loses its buttons.
+    await scheduleBoardRefresh(ctx, args.sessionId);
 
     const queue = await getQueueItemsByPosition(ctx, args.sessionId);
 
