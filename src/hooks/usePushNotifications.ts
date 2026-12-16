@@ -29,6 +29,34 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+type PushStep = "permission" | "worker" | "key" | "subscribe" | "save";
+
+/** A plain reason for the reader, with the browser's own words after it so it can be reported. */
+function explainPushError(step: PushStep, cause: unknown): string {
+  const name = cause instanceof Error || cause instanceof DOMException ? cause.name : "Error";
+  const message = cause instanceof Error || cause instanceof DOMException ? cause.message : String(cause);
+  const detail = ` (${step}: ${name}${message ? `, ${message}` : ""})`.slice(0, 200);
+
+  let reason: string;
+  if (step === "worker") {
+    reason = "The site's background helper didn't start. Reload the page and try again.";
+  } else if (step === "key" || name === "InvalidAccessError" || name === "InvalidCharacterError") {
+    reason = "The site's alert key isn't valid, so the browser refused it.";
+  } else if (step === "subscribe" && name === "NotAllowedError") {
+    reason = "The browser blocked alerts for this site. Allow notifications in the site settings.";
+  } else if (step === "subscribe") {
+    // Chromium builds without Google services (Helium, ungoogled-chromium) have no push
+    // service at all, and Brave has it off by default.
+    reason =
+      "This browser doesn't support web push, so turn alerts can't reach it. Use Chrome, Edge or Firefox for alerts. In Brave, turn on \"Use Google services for push messaging\" in Privacy settings.";
+  } else if (step === "save") {
+    reason = "Alerts were set up in the browser but couldn't be saved. Make sure you're signed in and try again.";
+  } else {
+    reason = "Turn alerts couldn't be switched on in this browser.";
+  }
+  return reason + detail;
+}
+
 function sameKey(a: ArrayBuffer | null | undefined, b: Uint8Array) {
   if (!a) return true;
   const view = new Uint8Array(a);
@@ -119,6 +147,7 @@ export function usePushNotifications(): UsePushNotificationsReturn {
 
     setIsLoading(true);
     setError(null);
+    let step: PushStep = "permission";
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
@@ -139,11 +168,16 @@ export function usePushNotifications(): UsePushNotificationsReturn {
         return;
       }
 
+      step = "worker";
       const registration = await withTimeout(
         navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready),
         10_000,
       );
+      step = "key";
       const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+      if (applicationServerKey.length !== 65 || applicationServerKey[0] !== 4) {
+        throw new DOMException(`Key is ${applicationServerKey.length} bytes`, "InvalidAccessError");
+      }
 
       let pushSub = await registration.pushManager.getSubscription();
       if (pushSub && !sameKey(pushSub.options.applicationServerKey, applicationServerKey)) {
@@ -152,12 +186,14 @@ export function usePushNotifications(): UsePushNotificationsReturn {
         pushSub = null;
       }
       if (!pushSub) {
+        step = "subscribe";
         pushSub = await registration.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey,
         });
       }
 
+      step = "save";
       const json = pushSub.toJSON();
       await saveSub({
         endpoint: pushSub.endpoint,
@@ -166,8 +202,8 @@ export function usePushNotifications(): UsePushNotificationsReturn {
       });
       setSubscription(pushSub);
     } catch (cause) {
-      console.error("[push] Turning alerts on failed", cause);
-      setError("Turn alerts couldn't be switched on in this browser. Please try again.");
+      console.error(`[push] Turning alerts on failed at step "${step}"`, cause);
+      setError(explainPushError(step, cause));
     } finally {
       setIsLoading(false);
     }
