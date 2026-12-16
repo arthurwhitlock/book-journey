@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useTheme } from "next-themes";
 
 import { ReadingRoom } from "./ReadingRoom";
-import { RoomScene } from "./RoomScene";
+import { RoomScene, type RoomStage } from "./RoomScene";
 import { BACKGROUND_THEMES, DEFAULT_THEME_ID, type BackgroundTheme } from "./themes";
 
 /**
@@ -57,6 +57,14 @@ type BackgroundContextValue = {
   setView: (view: RoomView) => void;
   /** False when this browser has no WebGL 2, so the 3D choice is hidden. */
   can3D: boolean;
+  /** True once the 3D room is drawing (3D chosen, mounted and WebGL working). */
+  show3D: boolean;
+  /**
+   * A page can place its own things inside the 3D room (the dashboard puts its
+   * shelves there). While a stage is set, the room takes clicks and the page
+   * steers the camera.
+   */
+  setStage: (stage: RoomStage | null) => void;
 };
 
 const BackgroundContext = createContext<BackgroundContextValue | null>(null);
@@ -77,6 +85,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<RoomView>("2d");
   const [can3D, setCan3D] = useState(false);
   const [sceneFailed, setSceneFailed] = useState(false);
+  const [stage, setStageState] = useState<RoomStage | null>(null);
   const [isMounted, setIsMounted] = useState(false);
   const { resolvedTheme } = useTheme();
   const isDark = isMounted ? resolvedTheme !== "light" : true;
@@ -135,15 +144,16 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const onSceneFail = useCallback(() => setSceneFailed(true), []);
+  const setStage = useCallback((next: RoomStage | null) => setStageState(() => next), []);
 
   const theme = BACKGROUND_THEMES.find((t) => t.id === themeId) ?? BACKGROUND_THEMES[0]!;
-  const value = useMemo(
-    () => ({ theme, setThemeId, themes: BACKGROUND_THEMES, effects, setEffects, view, setView, can3D }),
-    [theme, setThemeId, effects, setEffects, view, setView, can3D],
-  );
-
   const palette = isDark ? theme.dark : theme.light;
   const show3D = isMounted && view === "3d" && !sceneFailed;
+  const value = useMemo(
+    () => ({ theme, setThemeId, themes: BACKGROUND_THEMES, effects, setEffects, view, setView, can3D, show3D, setStage }),
+    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, setStage],
+  );
+  const activeStage = show3D ? stage : null;
 
   return (
     <BackgroundContext.Provider value={value}>
@@ -151,9 +161,10 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         palette={palette}
         isDark={isDark}
         lively={effects === "lively"}
+        interactive={Boolean(activeStage)}
         scene={
           show3D ? (
-            <RoomScene palette={palette} isDark={isDark} lively={effects === "lively"} onFail={onSceneFail} />
+            <RoomScene palette={palette} isDark={isDark} lively={effects === "lively"} onFail={onSceneFail} stage={activeStage} />
           ) : undefined
         }
       />

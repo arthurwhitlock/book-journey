@@ -86,13 +86,27 @@ function buildRandomPasscode(length = 6) {
   return result;
 }
 
-export function CreateSessionModal() {
+export function CreateSessionModal({
+  open: openProp,
+  onOpenChange,
+  hideTrigger = false,
+}: {
+  /** Control the dialog from outside (the 3D shelf's blank notebook opens it). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
+} = {}) {
   const router = useRouter();
   const createSession = useMutation(api.sessions.createSessionServer);
   const importBook = useAction(api.bookImport.importBookFromUrl);
   const createRoom = useMutation(api.rooms.createRoomServer);
 
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    if (openProp === undefined) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const rooms = useQuery(api.rooms.listMyRoomsServer, open ? {} : "skip");
   const [roomChoice, setRoomChoice] = useState<Id<"rooms"> | "new" | null>(null);
   const [newRoomName, setNewRoomName] = useState("");
@@ -296,15 +310,17 @@ export function CreateSessionModal() {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          className="w-full sm:w-auto"
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          New session
-        </Button>
-      </DialogTrigger>
+      {hideTrigger ? null : (
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            className="w-full sm:w-auto"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            New session
+          </Button>
+        </DialogTrigger>
+      )}
 
       <DialogContent className="flex h-[calc(100dvh-2rem)] max-h-[56rem] w-full max-w-5xl flex-col gap-0 overflow-hidden border-border bg-background p-0 shadow-2xl sm:max-w-5xl">
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">

@@ -182,10 +182,13 @@ export const ReadingRoom = memo(function ReadingRoom({
   isDark,
   lively,
   scene,
+  interactive = false,
 }: {
   palette: RoomPalette;
   isDark: boolean;
   lively: boolean;
+  /** The 3D room takes clicks (a page put its own things in it). */
+  interactive?: boolean;
   /** The 3D room, when it is on. The flat room stays underneath while it loads. */
   scene?: ReactNode;
 }) {
@@ -199,7 +202,7 @@ export const ReadingRoom = memo(function ReadingRoom({
   return (
     <div
       aria-hidden="true"
-      className="bj-bg-layer pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      className={`bj-bg-layer pointer-events-none fixed inset-0 overflow-hidden ${interactive ? "z-0" : "-z-10"}`}
       style={{ background: palette.wall }}
     >
       {/* Shelves, out of focus like a room behind the page */}
@@ -213,7 +216,7 @@ export const ReadingRoom = memo(function ReadingRoom({
       </div>
       {scene}
       {/* The page wash: text on top stays easy to read. Lighter over the 3D room so it shows through. */}
-      <div className="absolute inset-0" style={{ background: palette.wash, opacity: scene ? 0.72 : 1 }} />
+      <div className="absolute inset-0" style={{ background: palette.wash, opacity: scene ? (interactive ? 0.12 : 0.72) : 1 }} />
       {/* Warm lamp light from the top left */}
       <div
         className="absolute inset-0"
