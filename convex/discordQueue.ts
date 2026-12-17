@@ -308,7 +308,7 @@ export const leaveFromDiscordInternal = internalMutation({
   },
 });
 
-function botAuthorized(request: Request): boolean {
+export function botAuthorized(request: Request): boolean {
   const secret = process.env.AURA_BOT_SECRET?.trim();
   const given = request.headers.get("authorization") ?? "";
   return Boolean(secret) && sameSecret(given, `Bearer ${secret}`);

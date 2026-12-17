@@ -395,7 +395,7 @@ export const skipMyTurnServer = mutation({
  * Finish the current turn (if any) and hand the turn to the next reader.
  * When a turn finishes and the room follows a part of the book, the part moves on.
  */
-async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
+export async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
   const sessionId = session._id;
   const queue = await getQueueItemsByPosition(ctx, sessionId);
   const currentReader = queue.find((item) => item.status === "reading");
@@ -828,30 +828,36 @@ export const hostSkipTurnServer = mutation({
   args: { sessionId: v.id("sessions"), targetUserId: v.id("profiles") },
   handler: async (ctx, args) => {
     const session = await assertCanManageQueue(ctx, args.sessionId);
-    const item = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", args.sessionId).eq("userId", args.targetUserId))
-      .unique();
-    if (!item || item.status === "done") return null;
-
-    const wasReading = item.status === "reading";
-    await ctx.db.patch(item._id, { status: "done" });
-    if (wasReading) {
-      let nextReaderId = await setNextReader(ctx, args.sessionId, item.position);
-      await normalizeQueuePositions(ctx, args.sessionId);
-      await clearExtraReaders(ctx, args.sessionId);
-      if (!nextReaderId && session.isRepeatEnabled) {
-        await resetQueueForRepeat(ctx, args.sessionId);
-        nextReaderId = await setNextReader(ctx, args.sessionId);
-        await clearExtraReaders(ctx, args.sessionId);
-      }
-      await notifyTurn(ctx, session, nextReaderId);
-    } else {
-      await clearExtraReaders(ctx, args.sessionId);
-    }
-    return item._id;
+    return skipTurnOf(ctx, session, args.targetUserId);
   },
 });
+
+/** The body of the host's Skip, also used by the host controls in Discord. */
+export async function skipTurnOf(ctx: MutationCtx, session: Doc<"sessions">, targetUserId: Id<"profiles">) {
+  const sessionId = session._id;
+  const item = await ctx.db
+    .query("queueItems")
+    .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", targetUserId))
+    .unique();
+  if (!item || item.status === "done") return null;
+
+  const wasReading = item.status === "reading";
+  await ctx.db.patch(item._id, { status: "done" });
+  if (wasReading) {
+    let nextReaderId = await setNextReader(ctx, sessionId, item.position);
+    await normalizeQueuePositions(ctx, sessionId);
+    await clearExtraReaders(ctx, sessionId);
+    if (!nextReaderId && session.isRepeatEnabled) {
+      await resetQueueForRepeat(ctx, sessionId);
+      nextReaderId = await setNextReader(ctx, sessionId);
+      await clearExtraReaders(ctx, sessionId);
+    }
+    await notifyTurn(ctx, session, nextReaderId);
+  } else {
+    await clearExtraReaders(ctx, sessionId);
+  }
+  return item._id;
+}
 
 /**
  * The host moves someone one place back: they swap with the next person who
@@ -861,21 +867,34 @@ export const hostPostponeServer = mutation({
   args: { sessionId: v.id("sessions"), targetUserId: v.id("profiles") },
   handler: async (ctx, args) => {
     const session = await assertCanManageQueue(ctx, args.sessionId);
-    await normalizeQueuePositions(ctx, args.sessionId);
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-    const item = queue.find((entry) => entry.userId === args.targetUserId);
-    if (!item || item.status === "done") return null;
-    const next = queue.find((entry) => entry.position > item.position && canBeSelectedAsReader(entry));
-    if (!next) throw new ConvexError("Nobody is waiting after them, so there is no place to move them back to.");
-
-    await ctx.db.patch(item._id, { position: next.position });
-    await ctx.db.patch(next._id, { position: item.position });
-    if (item.status === "reading") {
-      await ctx.db.patch(item._id, { status: "waiting" });
-      await ctx.db.patch(next._id, { status: "reading" });
-      await notifyTurn(ctx, session, next._id);
+    const result = await postponeOf(ctx, session, args.targetUserId);
+    if (result === "nobody_after") {
+      throw new ConvexError("Nobody is waiting after them, so there is no place to move them back to.");
     }
-    await clearExtraReaders(ctx, args.sessionId);
-    return item._id;
+    return result;
   },
 });
+
+/**
+ * The body of the host's Move back, also used by the host controls in Discord.
+ * "nobody_after" when nobody can read after them.
+ */
+export async function postponeOf(ctx: MutationCtx, session: Doc<"sessions">, targetUserId: Id<"profiles">) {
+  const sessionId = session._id;
+  await normalizeQueuePositions(ctx, sessionId);
+  const queue = await getQueueItemsByPosition(ctx, sessionId);
+  const item = queue.find((entry) => entry.userId === targetUserId);
+  if (!item || item.status === "done") return null;
+  const next = queue.find((entry) => entry.position > item.position && canBeSelectedAsReader(entry));
+  if (!next) return "nobody_after" as const;
+
+  await ctx.db.patch(item._id, { position: next.position });
+  await ctx.db.patch(next._id, { position: item.position });
+  if (item.status === "reading") {
+    await ctx.db.patch(item._id, { status: "waiting" });
+    await ctx.db.patch(next._id, { status: "reading" });
+    await notifyTurn(ctx, session, next._id);
+  }
+  await clearExtraReaders(ctx, sessionId);
+  return item._id;
+}

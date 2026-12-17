@@ -12,6 +12,7 @@ import type * as auth from "../auth.js";
 import type * as bookImport from "../bookImport.js";
 import type * as crons from "../crons.js";
 import type * as discordBoard from "../discordBoard.js";
+import type * as discordHost from "../discordHost.js";
 import type * as discordQueue from "../discordQueue.js";
 import type * as discordWebhook from "../discordWebhook.js";
 import type * as feedback from "../feedback.js";
@@ -46,6 +47,7 @@ declare const fullApi: ApiFromModules<{
   bookImport: typeof bookImport;
   crons: typeof crons;
   discordBoard: typeof discordBoard;
+  discordHost: typeof discordHost;
   discordQueue: typeof discordQueue;
   discordWebhook: typeof discordWebhook;
   feedback: typeof feedback;
