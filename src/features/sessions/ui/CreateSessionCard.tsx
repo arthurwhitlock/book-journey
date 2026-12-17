@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { api } from "../../../../convex/_generated/api";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type CreateSessionCardProps = {
   isReady: boolean;
@@ -188,7 +189,7 @@ export function CreateSessionCard({ isReady, onCreated }: CreateSessionCardProps
       onCreated();
       router.push(buildSessionPathFromSessionId(createdSessionId as string));
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to create session.";
+      const message = userErrorMessage(error, "Failed to create session.");
       setErrorMessage(message);
     } finally {
       setIsSubmitting(false);

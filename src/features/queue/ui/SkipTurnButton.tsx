@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type SkipTurnButtonProps = {
   canSkip: boolean;
@@ -24,7 +25,7 @@ export function SkipTurnButton({ canSkip, onSkip }: SkipTurnButtonProps) {
     try {
       await onSkip();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to skip turn.";
+      const message = userErrorMessage(error, "Failed to skip turn.");
       setErrorMessage(message);
     } finally {
       setIsSubmitting(false);

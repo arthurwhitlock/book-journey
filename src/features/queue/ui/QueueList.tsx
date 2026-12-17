@@ -44,6 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatTimeAgo, getInitials } from "@/lib/formatters";
 import type { ParticipantListItem } from "@/features/participants/types";
 import type { QueueItem } from "@/features/queue/types";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type QueueListProps = {
   queue: QueueItem[];
@@ -104,6 +105,11 @@ function useHostQueueShortcuts(
   }, [queue, onSkipTurn, onPostpone]);
 }
 
+/** Someone who could take a turn: waiting, not skipped this round, and here. */
+function canReadNext(item: QueueItem) {
+  return item.status === "waiting" && !item.isSkipped && !item.isAway;
+}
+
 function joinedViaText(joinedVia: QueueItem["joinedVia"]) {
   if (joinedVia === "website") return "From website";
   if (joinedVia === "discord") return "From Discord";
@@ -122,6 +128,7 @@ function SortableQueueItem({
   onRemove,
   onSkipTurn,
   onPostpone,
+  canMoveBack = true,
 }: {
   item: QueueItem;
   /** Where the item stands in the list as shown, from 1. */
@@ -131,6 +138,8 @@ function SortableQueueItem({
   onRemove?: (userId: string) => void;
   onSkipTurn?: (userId: string) => void;
   onPostpone?: (userId: string) => void;
+  /** False when nobody who can read stands after them. */
+  canMoveBack?: boolean;
 }) {
   const {
     attributes,
@@ -206,9 +215,10 @@ function SortableQueueItem({
               type="button"
               variant="ghost"
               size="icon"
-              title="Move back one place (Shift+P)"
+              title={canMoveBack ? "Move back one place (Shift+P)" : "Nobody is waiting after them"}
               aria-label={`Move ${item.name} back one place`}
-              className="size-7 rounded-md text-muted-foreground hover:text-foreground"
+              disabled={!canMoveBack}
+              className="size-7 rounded-md text-muted-foreground hover:text-foreground disabled:opacity-35"
               onClick={() => onPostpone(item.userId)}
             >
               <ListEnd className="size-3.5" />
@@ -328,7 +338,7 @@ export const QueueList = memo(function QueueList({
       setIsAddPopoverOpen(false);
     } catch (error) {
       setAddParticipantError(
-        error instanceof Error ? error.message : "Failed to add participant to queue.",
+        userErrorMessage(error, "Failed to add participant to queue."),
       );
     } finally {
       setIsAddingParticipant(false);
@@ -478,6 +488,7 @@ export const QueueList = memo(function QueueList({
           onRemove={onRemove}
           onSkipTurn={onSkipTurn}
           onPostpone={onPostpone}
+          canMoveBack={displayQueue.slice(index + 1).some(canReadNext)}
         />
       ))}
       {hostShortcuts ? (
