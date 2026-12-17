@@ -162,7 +162,7 @@ function ViewToggleButton({
       className={cn(
         "h-8 flex-1 gap-1.5 rounded-lg px-2.5 text-xs sm:flex-none",
         isActive
-          ? "border border-border bg-muted/70 text-foreground hover:bg-white/60"
+          ? "border border-border bg-muted/70 text-foreground hover:bg-muted"
           : "text-muted-foreground hover:text-foreground"
       )}
       style={isActive ? { boxShadow: itemShadow } : undefined}
@@ -197,7 +197,7 @@ function ControlButton({
       className={cn(
         "h-7 gap-1.5 rounded-lg px-2.5 text-xs",
         active
-          ? "border border-border bg-white/52 text-foreground hover:bg-white/60"
+          ? "border border-border bg-card text-foreground hover:bg-muted"
           : "text-muted-foreground hover:text-foreground"
       )}
       style={active ? { boxShadow: itemShadow } : undefined}
@@ -271,7 +271,7 @@ function SessionCover({
       <div className="flex gap-3">
         <div
           className={cn(
-            "relative w-[96px] shrink-0 overflow-hidden rounded-2xl border border-border bg-linear-to-br from-muted via-muted/60 to-muted",
+            "relative w-[96px] shrink-0 overflow-hidden rounded-md border border-border bg-linear-to-br from-muted via-muted/60 to-muted",
             hasCover ? "bg-cover bg-center" : ""
           )}
           style={
@@ -304,7 +304,7 @@ function SessionCover({
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-[24px] border border-border bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]",
+        "relative overflow-hidden rounded-md border border-border bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]",
         isGrid ? "aspect-[4/5] w-full" : "aspect-[8/4.6] w-full",
         hasCover ? "bg-cover bg-center" : ""
       )}
@@ -513,8 +513,8 @@ function renderLoadingSkeleton(viewMode: SessionsViewMode) {
               <Skeleton className="h-6 w-28 rounded-full" />
               <Skeleton className="size-8 rounded-full" />
             </div>
-            <Skeleton className="h-52 w-full rounded-[24px]" />
-            <Skeleton className="h-12 w-full rounded-xl" />
+            <Skeleton className="h-52 w-full rounded-md" />
+            <Skeleton className="h-12 w-full rounded-md" />
           </CardContent>
         </Card>
       ))}
@@ -646,7 +646,7 @@ function SessionCard({ session, viewMode, now, index }: SessionCardProps) {
 
             <div
               className={cn(
-                "flex items-center justify-between gap-3 rounded-2xl border border-border bg-muted/70",
+                "flex items-center justify-between gap-3 rounded-md border border-border bg-muted/70",
                 isCompactView ? "px-3 py-2.5" : "px-3.5 py-3"
               )}
             >
@@ -875,9 +875,9 @@ export function MySessionsList() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card/75 p-2.5">
+      <div className="flex flex-col gap-2.5 rounded-md border border-border bg-card/75 p-2.5">
         <div className="grid gap-2 sm:grid-cols-3">
-          <div className="rounded-xl border border-border bg-muted/70 px-3 py-3">
+          <div className="rounded-md border border-border bg-muted/70 px-3 py-3">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Hosted
             </p>
@@ -888,7 +888,7 @@ export function MySessionsList() {
               Total rooms in your library
             </p>
           </div>
-          <div className="rounded-xl border border-border bg-muted/70 px-3 py-3">
+          <div className="rounded-md border border-border bg-muted/70 px-3 py-3">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Active now
             </p>
@@ -900,7 +900,7 @@ export function MySessionsList() {
               {sessionSummary.ended === 1 ? "" : "s"} archived
             </p>
           </div>
-          <div className="rounded-xl border border-border bg-muted/70 px-3 py-3">
+          <div className="rounded-md border border-border bg-muted/70 px-3 py-3">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Readers + queue
             </p>
@@ -924,7 +924,7 @@ export function MySessionsList() {
             />
           </div>
 
-          <div className="grid w-full grid-cols-2 items-center rounded-xl border border-border bg-muted/70 p-1 sm:inline-flex sm:w-auto">
+          <div className="grid w-full grid-cols-2 items-center rounded-md border border-border bg-muted/70 p-1 sm:inline-flex sm:w-auto">
             <ViewToggleButton
               mode="grid"
               activeMode={viewMode}
@@ -947,7 +947,7 @@ export function MySessionsList() {
             <span className="px-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Filter
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/70 p-1">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/70 p-1">
               <ControlButton
                 active={statusFilter === "all"}
                 label={`All (${sessionSummary.total})`}
@@ -970,7 +970,7 @@ export function MySessionsList() {
             <span className="px-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
               Sort
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/70 p-1">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/70 p-1">
               <ControlButton
                 active={sortMode === "recent"}
                 label="Recent"

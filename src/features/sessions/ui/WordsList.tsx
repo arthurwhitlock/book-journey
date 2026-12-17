@@ -147,7 +147,7 @@ export function WordsList({
   }
 
   const cardClass =
-    "border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8";
+    "border-border bg-card";
 
   if (words === undefined) {
     return (
@@ -164,9 +164,9 @@ export function WordsList({
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            <Skeleton className="h-10 rounded-xl" />
-            <Skeleton className="h-10 rounded-xl" />
-            <Skeleton className="h-10 rounded-xl" />
+            <Skeleton className="h-10 rounded-md" />
+            <Skeleton className="h-10 rounded-md" />
+            <Skeleton className="h-10 rounded-md" />
           </CardContent>
         </Card>
       </motion.div>
@@ -207,7 +207,7 @@ export function WordsList({
                     type="button"
                     onClick={() => switchView("list")}
                     title="List view"
-                    className={`rounded-full p-1.5 transition-colors ${viewMode === "list" ? "bg-black/8 text-foreground dark:bg-white/12" : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"}`}
+                    className={`rounded-sm p-1.5 transition-colors ${viewMode === "list" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                   >
                     <LayoutList className="size-3.5" />
                   </button>
@@ -215,16 +215,16 @@ export function WordsList({
                     type="button"
                     onClick={() => switchView("grid")}
                     title="Flashcard view"
-                    className={`rounded-full p-1.5 transition-colors ${viewMode === "grid" ? "bg-black/8 text-foreground dark:bg-white/12" : "text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"}`}
+                    className={`rounded-sm p-1.5 transition-colors ${viewMode === "grid" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                   >
                     <LayoutGrid className="size-3.5" />
                   </button>
-                  <div className="mx-1 h-3.5 w-px bg-black/12 dark:bg-white/12" />
+                  <div className="mx-1 h-3.5 w-px bg-border" />
                   <button
                     type="button"
                     onClick={handleDownload}
                     title="Download vocabulary list"
-                    className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+                    className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
                     <Download className="size-3.5" />
                   </button>
@@ -288,11 +288,11 @@ export function WordsList({
                       return (
                         <div
                           key={entry._id}
-                          className="flex items-start gap-2.5 rounded-xl border border-white/35 bg-white/55 px-3 py-2.5 dark:border-white/12 dark:bg-white/6"
+                          className="flex items-start gap-2.5 rounded-md border border-border bg-card px-3 py-2.5"
                         >
                           <Avatar
                             size="sm"
-                            className="mt-0.5 shrink-0 ring-1 ring-white/60 dark:ring-white/15"
+                            className="mt-0.5 shrink-0 ring-1 ring-card"
                           >
                             <AvatarImage
                               src={entry.userImage ?? undefined}
@@ -321,7 +321,7 @@ export function WordsList({
                             onClick={() =>
                               handleCopy(entry._id, entry.word, entry.context)
                             }
-                            className="mt-0.5 shrink-0 rounded-full p-1 text-muted-foreground/40 transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+                            className="mt-0.5 shrink-0 rounded-sm p-1 text-muted-foreground/40 transition-colors hover:bg-muted hover:text-foreground"
                           >
                             {copiedId === entry._id ? (
                               <Check className="size-3.5 text-emerald-500" />
@@ -335,7 +335,7 @@ export function WordsList({
                               onClick={() => {
                                 void removeWord({ wordId: entry._id });
                               }}
-                              className="mt-0.5 shrink-0 rounded-full p-1 text-muted-foreground/40 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+                              className="mt-0.5 shrink-0 rounded-sm p-1 text-muted-foreground/40 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
                             >
                               <Trash2 className="size-3.5" />
                             </button>
@@ -352,7 +352,7 @@ export function WordsList({
                       return (
                         <div
                           key={entry._id}
-                          className="group relative flex min-h-20 flex-col justify-between rounded-xl border border-white/35 bg-white/55 p-3 dark:border-white/12 dark:bg-white/6"
+                          className="group relative flex min-h-20 flex-col justify-between rounded-md border border-border bg-card p-3"
                         >
                           <p className="line-clamp-2 break-all text-sm font-semibold leading-snug text-foreground">
                             {entry.word}
@@ -376,7 +376,7 @@ export function WordsList({
                                     entry.context,
                                   )
                                 }
-                                className="rounded-full p-1 text-muted-foreground/40 transition-colors hover:bg-black/8 hover:text-foreground dark:hover:bg-white/12"
+                                className="rounded-sm p-1 text-muted-foreground/40 transition-colors hover:bg-muted hover:text-foreground"
                               >
                                 {copiedId === entry._id ? (
                                   <Check className="size-3 text-emerald-500" />
@@ -390,7 +390,7 @@ export function WordsList({
                                   onClick={() => {
                                     void removeWord({ wordId: entry._id });
                                   }}
-                                  className="rounded-full p-1 text-muted-foreground/40 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
+                                  className="rounded-sm p-1 text-muted-foreground/40 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
                                 >
                                   <Trash2 className="size-3" />
                                 </button>
@@ -409,7 +409,7 @@ export function WordsList({
           {canAdd ? (
             <form
               onSubmit={handleAdd}
-              className="space-y-2 border-t border-black/8 pt-3 dark:border-white/10"
+              className="space-y-2 border-t border-border pt-3"
             >
               <div className="flex gap-2">
                 <Input
@@ -450,7 +450,7 @@ export function WordsList({
           ) : null}
 
           {!canAdd && !isSessionEnded ? (
-            <p className="border-t border-black/8 pt-3 text-xs text-muted-foreground dark:border-white/10">
+            <p className="border-t border-border pt-3 text-xs text-muted-foreground">
               Join the session to add words.
             </p>
           ) : null}

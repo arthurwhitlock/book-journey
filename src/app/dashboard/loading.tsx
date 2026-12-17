@@ -15,7 +15,7 @@ function SessionsSkeletonCard() {
         {Array.from({ length: 3 }).map((_, index) => (
           <div
             key={`dashboard-session-skeleton-${index}`}
-            className="space-y-2 rounded-xl border border-border bg-muted/70 p-3"
+            className="space-y-2 rounded-md border border-border bg-muted/70 p-3"
           >
             <Skeleton className="h-4 w-2/3" />
             <Skeleton className="h-3 w-1/2" />
@@ -34,7 +34,7 @@ export default function DashboardLoading() {
   return (
     <main className="relative min-h-screen overflow-hidden">
       <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
-        <section className="rounded-3xl border border-border bg-card/90 p-5 shadow-sm animate-in fade-in duration-300 sm:p-7 dark:bg-[#0d1222]/58">
+        <section className="rounded-md border border-border bg-card/90 p-5 shadow-sm animate-in fade-in duration-300 sm:p-7">
           <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-2">
               <Skeleton className="h-8 w-44" />
@@ -46,7 +46,7 @@ export default function DashboardLoading() {
             </div>
           </header>
 
-          <Separator className="my-5 bg-white/55" />
+          <Separator className="my-5 bg-card" />
 
           <div className="grid gap-4 md:grid-cols-2">
             <SessionsSkeletonCard />

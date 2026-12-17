@@ -91,7 +91,7 @@ export default function AuthPageClient() {
           &larr; Back to home
         </Link>
 
-        <div className="w-full space-y-5 rounded-2xl border border-white/45 bg-white/68 p-6 shadow-lg backdrop-blur-md dark:border-white/15 dark:bg-white/8">
+        <div className="w-full space-y-5 rounded-md border border-border bg-card p-6 shadow-lg">
           <div className="space-y-1 text-center">
             <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
               Sign in to BookJourney
@@ -115,9 +115,9 @@ export default function AuthPageClient() {
 
           {/* Divider */}
           <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+            <div className="h-px flex-1 bg-border" />
             <span className="text-xs text-muted-foreground">or</span>
-            <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+            <div className="h-px flex-1 bg-border" />
           </div>
 
           {/* Discord login */}
@@ -127,7 +127,7 @@ export default function AuthPageClient() {
               variant="outline"
               onClick={() => setIsDiscordModalOpen(true)}
               disabled={activeMethod !== null}
-              className="w-full gap-2 border-black/10 bg-white/60 text-slate-700 hover:bg-white/80 hover:text-slate-900 dark:border-white/12 dark:bg-white/6 dark:text-white/80 dark:hover:bg-white/10 dark:hover:text-white"
+              className="w-full gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
             >
               <DiscordIcon className="size-4" />
               Continue with Discord
@@ -152,7 +152,7 @@ export default function AuthPageClient() {
       </main>
 
       <Dialog open={isDiscordModalOpen} onOpenChange={setIsDiscordModalOpen}>
-        <DialogContent className="border-white/35 bg-white/78 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-[#0d1222]/86">
+        <DialogContent className="border-border bg-card shadow-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <DiscordIcon className="size-5 text-[#5865F2]" />
@@ -164,7 +164,7 @@ export default function AuthPageClient() {
           </DialogHeader>
 
           <div className="space-y-3 text-sm text-muted-foreground">
-            <div className="rounded-xl border border-emerald-200/50 bg-emerald-50/50 px-4 py-3 dark:border-emerald-500/15 dark:bg-emerald-500/5">
+            <div className="rounded-md border border-emerald-200/50 bg-emerald-50/50 px-4 py-3 dark:border-emerald-500/15 dark:bg-emerald-500/5">
               <p className="font-medium text-foreground">Requested Discord scope</p>
               <p className="mt-1">
                 We only request <strong className="text-foreground">identify</strong>.
@@ -172,7 +172,7 @@ export default function AuthPageClient() {
               </p>
             </div>
 
-            <ul className="space-y-2 rounded-xl border border-black/8 bg-black/3 px-4 py-3 dark:border-white/10 dark:bg-white/5">
+            <ul className="space-y-2 rounded-md border border-border bg-muted px-4 py-3">
               <li>Your Discord name and avatar become your persistent BookJourney identity.</li>
               <li>Your guest data is temporary, but Discord sign-in keeps your identity across sessions.</li>
               <li>

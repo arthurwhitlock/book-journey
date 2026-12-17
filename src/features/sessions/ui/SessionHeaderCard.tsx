@@ -402,12 +402,12 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
 
   return (
     <Card
-      className="relative overflow-hidden border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8"
+      className="relative overflow-hidden border-border bg-card"
       style={{ boxShadow: cardShadow }}
     >
       <CardHeader className="relative gap-2.5 pb-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/45 bg-white/60 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-md dark:border-white/12 dark:bg-white/8">
+          <div className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-sm">
             <Sparkles className="size-3.5 text-indigo-500" />
             Session room
           </div>
@@ -436,8 +436,8 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     <Pencil className="size-3.5" />
                   </Button>
                 </DialogTrigger>
-                <DialogContent className="max-h-[85vh] max-w-4xl gap-0 overflow-hidden border-white/35 bg-white/82 p-0 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-[#0d1222]/88">
-                  <DialogHeader className="border-b border-black/8 px-6 py-5 dark:border-white/10">
+                <DialogContent className="max-h-[85vh] max-w-4xl gap-0 overflow-hidden border-border bg-card p-0 shadow-2xl">
+                  <DialogHeader className="border-b border-border px-6 py-5">
                     <DialogTitle className="flex items-center gap-2 text-base">
                       <Pencil className="size-4 text-indigo-500" />
                       Edit session
@@ -447,7 +447,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                       without leaving the session.
                     </DialogDescription>
                     <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                      <div className="rounded-2xl border border-white/45 bg-white/70 px-3 py-2 text-left shadow-sm dark:border-white/12 dark:bg-white/8">
+                      <div className="rounded-md border border-border bg-card px-3 py-2 text-left shadow-sm">
                         <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Current access
                         </p>
@@ -458,7 +458,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                           {currentAccessOption.description}
                         </p>
                       </div>
-                      <div className="rounded-2xl border border-white/45 bg-white/70 px-3 py-2 text-left shadow-sm dark:border-white/12 dark:bg-white/8">
+                      <div className="rounded-md border border-border bg-card px-3 py-2 text-left shadow-sm">
                         <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Started
                         </p>
@@ -469,7 +469,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                           Session has been running for {elapsedLabel}.
                         </p>
                       </div>
-                      <div className="rounded-2xl border border-white/45 bg-white/70 px-3 py-2 text-left shadow-sm dark:border-white/12 dark:bg-white/8">
+                      <div className="rounded-md border border-border bg-card px-3 py-2 text-left shadow-sm">
                         <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Members
                         </p>
@@ -604,10 +604,10 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                                 type="button"
                                 onClick={() => setEditAccessType(option.value)}
                                 className={cn(
-                                  "rounded-2xl border px-4 py-3 text-left transition-colors",
+                                  "rounded-md border px-4 py-3 text-left transition-colors",
                                   isSelected
                                     ? "border-indigo-500/60 bg-indigo-500/[0.08] shadow-sm dark:border-indigo-400/45 dark:bg-indigo-400/[0.12]"
-                                    : "border-white/45 bg-white/70 hover:border-white/70 hover:bg-white/90 dark:border-white/12 dark:bg-white/6 dark:hover:bg-white/10",
+                                    : "border-border bg-card hover:border-foreground/20 hover:bg-muted",
                                 )}
                               >
                                 <div className="flex items-center justify-between gap-3">
@@ -634,7 +634,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         </div>
 
                         {editAccessType === "passcode" ? (
-                          <div className="space-y-3 rounded-2xl border border-white/45 bg-white/75 p-4 shadow-sm dark:border-white/12 dark:bg-white/8">
+                          <div className="space-y-3 rounded-md border border-border bg-card p-4 shadow-sm">
                             <div className="flex items-start justify-between gap-3">
                               <div>
                                 <p className="text-sm font-semibold text-foreground">
@@ -645,7 +645,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                                   save a new one.
                                 </p>
                               </div>
-                              <span className="rounded-full border border-white/45 bg-white/80 px-2.5 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground shadow-sm dark:border-white/12 dark:bg-white/10">
+                              <span className="rounded-sm border border-border bg-card px-2.5 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground shadow-sm">
                                 {draftPasscode ? "Draft ready" : "Hidden"}
                               </span>
                             </div>
@@ -710,12 +710,12 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     </div>
 
                     <aside className="space-y-4 lg:sticky lg:top-0">
-                      <div className="rounded-[24px] border border-white/45 bg-white/78 p-4 shadow-sm dark:border-white/12 dark:bg-white/8">
+                      <div className="rounded-md border border-border bg-card p-4 shadow-sm">
                         <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Live preview
                         </p>
                         <div className="mt-4 space-y-4">
-                          <div className="overflow-hidden rounded-[20px] border border-white/45 bg-gradient-to-br from-white to-white/55 dark:border-white/12 dark:from-white/10 dark:to-white/5">
+                          <div className="overflow-hidden rounded-md border border-border bg-muted">
                             {normalizedEditBookCoverUrl || bookCoverUrl ? (
                               <img
                                 src={normalizedEditBookCoverUrl || bookCoverUrl}
@@ -752,12 +752,12 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         </div>
                       </div>
 
-                      <div className="rounded-[24px] border border-white/45 bg-white/78 p-4 shadow-sm dark:border-white/12 dark:bg-white/8">
+                      <div className="rounded-md border border-border bg-card p-4 shadow-sm">
                         <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                           Join experience
                         </p>
                         <div className="mt-3 space-y-3 text-sm">
-                          <div className="rounded-2xl border border-white/45 bg-white/80 px-3 py-2 dark:border-white/12 dark:bg-white/6">
+                          <div className="rounded-md border border-border bg-card px-3 py-2">
                             <p className="font-semibold text-foreground">
                               {nextAccessOption.label}
                             </p>
@@ -765,7 +765,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                               {nextAccessOption.description}
                             </p>
                           </div>
-                          <div className="rounded-2xl border border-white/45 bg-white/80 px-3 py-2 dark:border-white/12 dark:bg-white/6">
+                          <div className="rounded-md border border-border bg-card px-3 py-2">
                             <p className="font-semibold text-foreground">
                               Save impact
                             </p>
@@ -775,7 +775,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                             </p>
                           </div>
                           {editAccessType === "passcode" ? (
-                            <div className="rounded-2xl border border-white/45 bg-white/80 px-3 py-2 dark:border-white/12 dark:bg-white/6">
+                            <div className="rounded-md border border-border bg-card px-3 py-2">
                               <p className="font-semibold text-foreground">
                                 Passcode rotation
                               </p>
@@ -791,7 +791,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     </aside>
                   </div>
 
-                  <DialogFooter className="sticky bottom-0 z-10 border-t border-black/8 bg-white/92 px-6 py-4 backdrop-blur-xl dark:border-white/10 dark:bg-[#0d1222]/92">
+                  <DialogFooter className="sticky bottom-0 z-10 border-t border-border bg-card px-6 py-4">
                     <Button
                       type="button"
                       variant="outline"
@@ -839,7 +839,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                         src={bookCoverUrl}
                         referrerPolicy="no-referrer"
                         alt={session.bookTitle}
-                        className="h-24 w-16 shrink-0 rounded-md object-cover shadow-md ring-1 ring-black/10 dark:ring-white/10"
+                        className="h-24 w-16 shrink-0 rounded-md object-cover shadow-md ring-1 ring-black/10"
                       />
                     ) : null}
                     <div className="min-w-0 space-y-1">
@@ -882,8 +882,8 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                       <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                         Host
                       </p>
-                      <div className="inline-flex items-center gap-2 rounded-full border border-white/55 bg-white/70 px-2.5 py-1.5 dark:border-white/15 dark:bg-white/10">
-                        <Avatar className="size-5 ring-1 ring-white/70 dark:ring-white/20">
+                      <div className="inline-flex items-center gap-2 rounded-sm border border-border bg-card px-2.5 py-1.5">
+                        <Avatar className="size-5 ring-1 ring-card">
                           <AvatarImage
                             src={hostImage ?? undefined}
                             alt={hostName}
@@ -938,7 +938,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
                     </p>
                   </div>
 
-                  <div className="space-y-2 border-t border-black/8 pt-3 dark:border-white/10">
+                  <div className="space-y-2 border-t border-border pt-3">
                     <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                       Invite code
                     </p>
@@ -971,7 +971,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
               src={bookCoverUrl}
               referrerPolicy="no-referrer"
               alt={session.bookTitle}
-              className="h-16 w-11 shrink-0 rounded-md object-cover shadow-md ring-1 ring-black/10 sm:h-20 sm:w-14 dark:ring-white/10"
+              className="h-16 w-11 shrink-0 rounded-md object-cover shadow-md ring-1 ring-black/10 sm:h-20 sm:w-14"
             />
           ) : null}
           <div className="min-w-0">
@@ -1005,8 +1005,8 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
       <CardContent className="relative space-y-2.5 pt-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {hostName ? (
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/55 bg-white/70 px-2.5 py-1.5 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-white/10">
-              <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
+            <div className="inline-flex w-fit items-center gap-2 rounded-sm border border-border bg-card px-2.5 py-1.5 shadow-sm">
+              <Avatar className="ring-1 ring-card">
                 <AvatarImage src={hostImage ?? undefined} alt={hostName} />
                 <AvatarFallback>{getInitials(hostName)}</AvatarFallback>
               </Avatar>

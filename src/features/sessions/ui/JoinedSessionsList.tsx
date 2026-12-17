@@ -40,7 +40,7 @@ function CoverPreview({
   return (
     <div
       className={cn(
-        "relative aspect-[8/4.7] overflow-hidden rounded-[24px] border border-border bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]",
+        "relative aspect-[8/4.7] overflow-hidden rounded-md border border-border bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]",
         coverUrl ? "bg-cover bg-center" : "",
       )}
       style={coverUrl ? { backgroundImage: `url(${JSON.stringify(coverUrl)})` } : undefined}
@@ -76,8 +76,8 @@ export function JoinedSessionsList() {
           >
             <CardContent className="space-y-3 p-0">
               <Skeleton className="h-6 w-24 rounded-full" />
-              <Skeleton className="h-52 w-full rounded-[24px]" />
-              <Skeleton className="h-12 w-full rounded-xl" />
+              <Skeleton className="h-52 w-full rounded-md" />
+              <Skeleton className="h-12 w-full rounded-md" />
             </CardContent>
           </Card>
         ))}
@@ -158,7 +158,7 @@ export function JoinedSessionsList() {
               />
             </Link>
 
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-muted/70 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/70 px-3.5 py-3">
               <div className="min-w-0">
                 <p className="line-clamp-1 text-sm font-medium text-foreground">
                   {session.hostName ?? "Unknown"}
