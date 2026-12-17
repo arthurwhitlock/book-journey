@@ -343,27 +343,23 @@ export function makePageTexture({
   lines,
   buttons,
   accent,
+  side = "right",
 }: {
   heading: string;
   title: string;
   lines: string[];
   buttons: PageButton[];
   accent: string;
+  /** Which page of the open spread this is; the shading falls towards the spine. */
+  side?: "left" | "right";
 }) {
-  const w = 512;
-  const h = 944;
+  const w = PAGE_W;
+  const h = PAGE_H;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#f4ecdb";
-  ctx.fillRect(0, 0, w, h);
-  // soft shading towards the gutter (left edge of the right-hand page)
-  const gutter = ctx.createLinearGradient(0, 0, 60, 0);
-  gutter.addColorStop(0, "rgba(80,55,30,0.22)");
-  gutter.addColorStop(1, "rgba(80,55,30,0)");
-  ctx.fillStyle = gutter;
-  ctx.fillRect(0, 0, 60, h);
+  paintPaper(ctx, side);
 
   const ink = "#2a1d12";
   const margin = 56;
@@ -410,6 +406,194 @@ export function makePageTexture({
     ctx.textAlign = "left";
     boxes.push({ id: button.id, u0: x0 / w, u1: x1 / w, v0: 1 - (by + buttonH) / h, v1: 1 - by / h });
     by += buttonH + 16;
+  }
+  return { texture: makeTexture(canvas), boxes };
+}
+
+const PAGE_W = 512;
+const PAGE_H = 944;
+
+/** Paper with a little grain and shading towards the spine. */
+function paintPaper(ctx: CanvasRenderingContext2D, side: "left" | "right") {
+  const w = PAGE_W;
+  const h = PAGE_H;
+  ctx.fillStyle = "#f4ecdb";
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i += 1) {
+    const x = (i * 73.13) % w;
+    const y = (i * 151.7) % h;
+    ctx.fillStyle = i % 2 ? "rgba(120,90,50,0.035)" : "rgba(255,255,255,0.05)";
+    ctx.fillRect(x, y, 2, 1);
+  }
+  const atLeft = side === "right";
+  const gutter = ctx.createLinearGradient(atLeft ? 0 : w, 0, atLeft ? 64 : w - 64, 0);
+  gutter.addColorStop(0, "rgba(80,55,30,0.24)");
+  gutter.addColorStop(1, "rgba(80,55,30,0)");
+  ctx.fillStyle = gutter;
+  ctx.fillRect(atLeft ? 0 : w - 64, 0, 64, h);
+}
+
+export type InsideLine = { text: string; y: number; current?: boolean; heading?: boolean; indent?: boolean };
+export type InsidePage = { lines: InsideLine[] };
+
+const TEXT_MARGIN = 54;
+const TEXT_TOP = 112;
+const TEXT_BOTTOM = PAGE_H - 108;
+const BODY_SIZE = 21;
+const BODY_LEAD = 31;
+const HEAD_SIZE = 27;
+const HEAD_LEAD = 40;
+const INDENT = 24;
+
+function bodyFontFor(heading?: boolean) {
+  return heading ? `600 ${HEAD_SIZE}px ${displayFont()}` : `400 ${BODY_SIZE}px ${displayFont()}`;
+}
+
+/**
+ * Sets paragraphs as book pages: lines wrapped to the page width, indented
+ * paragraphs, headings with room around them, a new page when one is full.
+ */
+export function layoutInsidePages(
+  paragraphs: { text: string; current?: boolean; heading?: boolean }[],
+): { pages: InsidePage[]; firstCurrentPage: number } {
+  if (typeof document === "undefined") return { pages: [{ lines: [] }], firstCurrentPage: 0 };
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  const width = PAGE_W - TEXT_MARGIN * 2;
+  const pages: InsidePage[] = [];
+  let lines: InsideLine[] = [];
+  let y = TEXT_TOP;
+  let firstCurrentPage = -1;
+  const flush = () => {
+    pages.push({ lines });
+    lines = [];
+    y = TEXT_TOP;
+  };
+  let afterHeading = true;
+  for (const paragraph of paragraphs) {
+    const heading = !!paragraph.heading && paragraph.text.length < 120;
+    ctx.font = bodyFontFor(heading);
+    const lead = heading ? HEAD_LEAD : BODY_LEAD;
+    if (heading && lines.length > 0) y += BODY_LEAD;
+    const words = paragraph.text.split(" ").filter(Boolean);
+    let line = "";
+    let first = !heading && !afterHeading;
+    const push = (text: string) => {
+      if (y + lead > TEXT_BOTTOM) flush();
+      if (paragraph.current && firstCurrentPage < 0) firstCurrentPage = pages.length;
+      lines.push({ text, y, current: paragraph.current, heading, indent: first });
+      y += lead;
+      first = false;
+    };
+    for (const word of words) {
+      const room = width - (first ? INDENT : 0);
+      const next = line ? `${line} ${word}` : word;
+      if (ctx.measureText(next).width <= room || !line) {
+        line = next;
+      } else {
+        push(line);
+        line = word;
+      }
+    }
+    if (line) push(line);
+    if (heading) y += 8;
+    afterHeading = heading;
+  }
+  if (lines.length > 0 || pages.length === 0) flush();
+  return { pages, firstCurrentPage: Math.max(0, firstCurrentPage) };
+}
+
+/**
+ * One right-hand page of the book's own text, with the running title at the top,
+ * the page number and turn-page corners at the bottom. Lines from the part being
+ * read now are marked. Returns where the corners sit so a click can find them.
+ */
+export function makeInsidePageTexture({
+  page,
+  number,
+  total,
+  title,
+  note,
+  accent,
+}: {
+  page: InsidePage | null;
+  number: number;
+  total: number;
+  title: string;
+  /** Shown on its own, in the middle, when there is no text to show. */
+  note?: string[];
+  accent: string;
+}) {
+  const w = PAGE_W;
+  const h = PAGE_H;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  paintPaper(ctx, "right");
+  const ink = "#2a1d12";
+  const boxes: PageHitBox[] = [];
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#8a6c4a";
+  ctx.font = `italic 400 17px ${displayFont()}`;
+  const head = wrapLines(ctx, title, w - TEXT_MARGIN * 2, 1)[0] ?? "";
+  ctx.fillText(head, w / 2, 64);
+  ctx.fillStyle = "rgba(122,90,58,0.35)";
+  ctx.fillRect(w / 2 - 30, 78, 60, 1);
+
+  if (note && note.length > 0) {
+    ctx.fillStyle = "#5a4430";
+    ctx.font = `italic 400 24px ${displayFont()}`;
+    const wrapped = note.flatMap((text) => wrapLines(ctx, text, w - TEXT_MARGIN * 2 - 20, 4));
+    let y = h / 2 - (wrapped.length * 36) / 2;
+    for (const line of wrapped) {
+      ctx.fillText(line, w / 2, y);
+      y += 36;
+    }
+  } else if (!page || page.lines.length === 0) {
+    ctx.fillStyle = "rgba(122,90,58,0.55)";
+    ctx.font = `400 34px ${displayFont()}`;
+    ctx.fillText("❦", w / 2, h / 2);
+  } else {
+    ctx.textAlign = "left";
+    for (const line of page.lines) {
+      const lead = line.heading ? HEAD_LEAD : BODY_LEAD;
+      const y = line.y;
+      if (line.current) {
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.2;
+        ctx.fillRect(TEXT_MARGIN - 8, y - 2, w - TEXT_MARGIN * 2 + 16, lead);
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(TEXT_MARGIN - 18, y - 2, 3, lead);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = ink;
+      ctx.font = bodyFontFor(line.heading);
+      ctx.fillText(line.text, TEXT_MARGIN + (line.indent ? INDENT : 0), y + (line.heading ? 29 : 22));
+    }
+  }
+
+  // footer: page number between two corners to turn the page
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#7a5a3a";
+  ctx.font = `400 18px ${displayFont()}`;
+  if (total > 0) ctx.fillText(`${number} / ${total}`, w / 2, h - 50);
+  const corner = (id: string, x: number, glyph: string, enabled: boolean) => {
+    ctx.globalAlpha = enabled ? 1 : 0.25;
+    ctx.strokeStyle = "#2a1d12";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, h - 56, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#2a1d12";
+    ctx.font = `600 28px ${bodyFont()}`;
+    ctx.fillText(glyph, x, h - 46);
+    ctx.globalAlpha = 1;
+    if (enabled) boxes.push({ id, u0: (x - 40) / w, u1: (x + 40) / w, v0: 56 / h - 40 / h, v1: (56 + 40) / h });
+  };
+  if (total > 1) {
+    corner("page-prev", TEXT_MARGIN + 26, "‹", number > 1);
+    corner("page-next", w - TEXT_MARGIN - 26, "›", number < total);
   }
   return { texture: makeTexture(canvas), boxes };
 }
