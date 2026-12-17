@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 
-import { BookReader } from "@/features/reader/ui/BookReader";
+import { SoloReader } from "@/features/reader/ui/SoloReader";
 import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
 const description =
@@ -41,7 +42,9 @@ export default function ReadPage() {
           Back to dashboard
         </Link>
       </div>
-      <BookReader />
+      <Suspense fallback={null}>
+        <SoloReader />
+      </Suspense>
     </main>
   );
 }

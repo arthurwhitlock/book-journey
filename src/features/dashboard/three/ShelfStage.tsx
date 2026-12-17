@@ -93,6 +93,9 @@ const LOW_ROW = 1;
 const BOOK_DEPTH = 0.26;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
+/** Screen kept free for the page header above a held book, and for its buttons below it, in pixels. */
+const HELD_TOP = 138;
+const HELD_BOTTOM = 142;
 const OPEN_ANGLE = -Math.PI * 0.86;
 /** A turning page comes to rest just above the open cover. */
 const LEAF_END = -Math.PI * 0.84;
@@ -320,7 +323,7 @@ function ShelfBook({
   const turnQuat = useMemo(() => new THREE.Quaternion(), []);
   const turnEuler = useMemo(() => new THREE.Euler(0, 0, 0, "YXZ"), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
-  const down = useMemo(() => new THREE.Vector3(), []);
+  const up = useMemo(() => new THREE.Vector3(), []);
   const right = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
@@ -344,11 +347,14 @@ function ShelfBook({
     let goalScale = 1;
     if (selected) {
       camera.getWorldDirection(dir);
-      down.set(0, -1, 0).applyQuaternion(camera.quaternion).multiplyScalar(0.04);
       // Close to the shelf there is less room, so the book comes nearer and is drawn smaller.
       const room = (camera.position.z - (CASE_Z + 0.42)) / Math.max(0.3, -dir.z);
       const distance = THREE.MathUtils.clamp(room, 0.45, INSPECT_DISTANCE);
-      goalPos.copy(camera.position).addScaledVector(dir, distance).add(down);
+      // The whole book stays between the header and the buttons, whatever its height.
+      const perPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / state.size.height;
+      const free = Math.max(240, state.size.height - HELD_TOP - HELD_BOTTOM) * perPixel;
+      up.set(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar(((HELD_BOTTOM - HELD_TOP) / 2) * perPixel);
+      goalPos.copy(camera.position).addScaledVector(dir, distance).add(up);
       const t = turn.current!;
       const tk = reducedMotion ? 1 : 1 - Math.exp(-dt * 10);
       t.yaw += (t.goalYaw - t.yaw) * tk;
@@ -356,7 +362,7 @@ function ShelfBook({
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
       goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
-      goalScale = INSPECT_SCALE * (distance / INSPECT_DISTANCE);
+      goalScale = Math.min(INSPECT_SCALE * (distance / INSPECT_DISTANCE), free / H);
       // Open, the two pages meet at the spine; move the book so the spread is centred.
       if (opened) {
         right.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -471,7 +477,8 @@ function ShelfBook({
   const inner = D - 0.004;
   const shapes = useMemo(() => {
     const board = new RoundedBoxGeometry(BOARD, H, inner, 2, 0.0028);
-    const pagesW = Math.max(0.01, T - BOARD * 2 - 0.002);
+    // Leaves room under the front board for the text page and the page being turned.
+    const pagesW = Math.max(0.01, T - BOARD * 2 - 0.004);
     const pagesD = inner - SQUARE;
     const pages = new THREE.BoxGeometry(pagesW, H - SQUARE * 2, pagesD);
     const spineShape = new THREE.CylinderGeometry(T / 2, T / 2, H, 24, 1, true, -Math.PI / 2, Math.PI);
@@ -543,14 +550,14 @@ function ShelfBook({
           <meshStandardMaterial ref={rightMat} color="#ffffff" roughness={0.95} />
         </mesh>
       ) : null}
-      {/* a page being turned, hinged at the spine */}
+      {/* a page being turned, hinged at the spine; clicks go through it to the pages below, as it stays in place when hidden */}
       {selected ? (
         <group ref={leafGroup} position={[T / 2 - BOARD - 0.0006, 0, spineZ - 0.002]} visible={false}>
-          <mesh position={[0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]}>
+          <mesh position={[0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]} raycast={() => null}>
             <planeGeometry args={[inner - SQUARE - 0.006, H - SQUARE * 2 - 0.006]} />
             <meshStandardMaterial ref={leafMat} color="#ffffff" roughness={0.95} />
           </mesh>
-          <mesh position={[-0.0004, 0, -inner / 2]} rotation={[0, -Math.PI / 2, 0]}>
+          <mesh position={[-0.0004, 0, -inner / 2]} rotation={[0, -Math.PI / 2, 0]} raycast={() => null}>
             <planeGeometry args={[inner - SQUARE - 0.006, H - SQUARE * 2 - 0.006]} />
             <meshStandardMaterial color="#efe5d1" roughness={0.95} />
           </mesh>
@@ -575,9 +582,9 @@ function ShelfBook({
         >
           <planeGeometry args={[inner - 0.003, H - 0.003]} />
           {page ? (
-            <meshStandardMaterial map={page.texture} roughness={0.95} />
+            <meshStandardMaterial key="page" map={page.texture} roughness={0.95} />
           ) : (
-            <meshStandardMaterial color="#e6d8bb" roughness={0.95} />
+            <meshStandardMaterial key="plain" color="#e6d8bb" roughness={0.95} />
           )}
         </mesh>
       </group>

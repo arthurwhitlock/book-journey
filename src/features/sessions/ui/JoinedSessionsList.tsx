@@ -2,16 +2,25 @@
 
 import { useQuery } from "convex/react";
 import Link from "next/link";
-import { ChevronRight, DoorOpen } from "lucide-react";
+import { ChevronRight, DoorOpen, MoreVertical } from "lucide-react";
+import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
 import { cn } from "@/lib/utils";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { api } from "../../../../convex/_generated/api";
+import { bookSeedFromSession, type BookSeed } from "../lib/bookSeed";
+import { BookMenuItems } from "./BookMenuItems";
+import { CreateSessionModal } from "./CreateSessionModal";
 
 function formatDateLabel(timestamp: number) {
   const now = new Date();
@@ -64,6 +73,8 @@ function CoverPreview({
 export function JoinedSessionsList() {
   const { cardShadow, itemShadow, orb, isDark } = useThemeGlow();
   const sessions = useQuery(api.sessions.listJoinedSessionsServer);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createBook, setCreateBook] = useState<BookSeed | null>(null);
 
   if (sessions === undefined) {
     return (
@@ -145,9 +156,33 @@ export function JoinedSessionsList() {
                   Ended
                 </Badge>
               )}
-              <span className="text-xs uppercase tracking-[0.18em] text-muted-foreground/72">
-                Joined {formatDateLabel(session.joinedAt)}
-              </span>
+              <div className="flex items-center gap-1">
+                <span className="text-xs uppercase tracking-[0.18em] text-muted-foreground/72">
+                  Joined {formatDateLabel(session.joinedAt)}
+                </span>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="shrink-0 rounded-full text-muted-foreground/55 hover:text-foreground"
+                      aria-label={`Options for ${session.title ?? session.bookTitle}`}
+                    >
+                      <MoreVertical className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-60">
+                    <BookMenuItems
+                      sessionId={session._id}
+                      onNewSession={() => {
+                        setCreateBook(bookSeedFromSession(session));
+                        setCreateOpen(true);
+                      }}
+                    />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
 
             <Link href={buildSessionPathFromSessionId(session._id)} className="block">
@@ -176,6 +211,12 @@ export function JoinedSessionsList() {
           </CardContent>
         </Card>
       ))}
+      <CreateSessionModal
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        hideTrigger
+        initialBook={createBook}
+      />
     </div>
   );
 }

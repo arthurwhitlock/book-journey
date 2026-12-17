@@ -39,6 +39,11 @@ export function buildSessionPathFromSessionId(sessionId: string) {
   return `/s/${sessionId.trim()}`;
 }
 
+/** Opens a session's book in the standalone reader, to read it alone. */
+export function buildSoloReadPathFromSessionId(sessionId: string) {
+  return `/read?session=${encodeURIComponent(sessionId.trim())}`;
+}
+
 export function buildSessionInviteUrl(origin: string, sessionId: string) {
   return `${origin}${buildSessionInvitePathFromSessionId(sessionId)}`;
 }

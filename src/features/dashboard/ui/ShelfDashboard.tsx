@@ -15,7 +15,9 @@ import { CreateSessionModal } from "@/features/sessions/ui/CreateSessionModal";
 import {
   buildSessionInviteUrl,
   buildSessionPathFromSessionId,
+  buildSoloReadPathFromSessionId,
 } from "@/features/sessions/lib/inviteLinks";
+import { bookSeedFromSession, type BookSeed } from "@/features/sessions/lib/bookSeed";
 import {
   playRoomSound,
   readRoomSoundOn,
@@ -74,6 +76,12 @@ const TIPS_ID = "extra:tips";
 const SUPPORT_ID = "extra:support";
 const CREATE_ID = "create:new";
 
+/** What you can do with any session's book, next to entering its room. */
+const BOOK_BUTTONS = [
+  { id: "new-session", label: "New session" },
+  { id: "read-alone", label: "Read by myself" },
+];
+
 /**
  * The dashboard as a room: sessions are books on two bookcases. The 3D part is
  * drawn by ShelfStage inside the room; this component holds the state and the
@@ -94,6 +102,8 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   const [focusShelf, setFocusShelf] = useState<ShelfId | null>("mine");
   const [zoom] = useState<ShelfZoom>(() => ({ goal: FOCUS_ZOOM, value: 0 }));
   const [createOpen, setCreateOpen] = useState(false);
+  /** The book the new session starts with; null for the blank notebook. */
+  const [createBook, setCreateBook] = useState<BookSeed | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(true);
   soundRef.current = soundOn;
@@ -159,6 +169,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           ].filter(Boolean),
           buttons: [
             { id: "enter", label: active ? "Enter the room" : "Open the room", primary: true },
+            ...BOOK_BUTTONS,
             ...(active ? [{ id: "invite", label: "Copy invite link" }] : []),
             { id: "back", label: "Put it back" },
           ],
@@ -195,6 +206,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           ].filter(Boolean),
           buttons: [
             { id: "enter", label: "Enter the room", primary: true },
+            ...BOOK_BUTTONS,
             { id: "back", label: "Put it back" },
           ],
         },
@@ -221,6 +233,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           ],
           buttons: [
             { id: "enter", label: "Join this session", primary: true },
+            ...BOOK_BUTTONS,
             { id: "back", label: "Put it back" },
           ],
         },
@@ -269,6 +282,14 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     return list;
   }, [mine, joined, live, isGuest]);
 
+  const seedBySessionId = useMemo(
+    () =>
+      new Map<string, BookSeed>([
+        ...(live ?? []).map((s) => [s.id, bookSeedFromSession({ ...s, _id: s.id })] as const),
+        ...[...(joined ?? []), ...(mine ?? [])].map((s) => [s._id, bookSeedFromSession(s)] as const),
+      ]),
+    [mine, joined, live],
+  );
   const bookById = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const selected = selectedId ? bookById.get(selectedId) ?? null : null;
   const hovered = hoveredId ? bookById.get(hoveredId) ?? null : null;
@@ -384,6 +405,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     (id: string) => {
       if (id === CREATE_ID) {
         playRoomSound("open", soundRef.current);
+        setCreateBook(null);
         setCreateOpen(true);
         return;
       }
@@ -413,6 +435,15 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
       } else if (actionId === "enter" && sessionId) {
         playRoomSound("open", soundRef.current);
         router.push(buildSessionPathFromSessionId(sessionId));
+      } else if (actionId === "read-alone" && sessionId) {
+        playRoomSound("open", soundRef.current);
+        router.push(buildSoloReadPathFromSessionId(sessionId));
+      } else if (actionId === "new-session" && sessionId) {
+        const seed = seedBySessionId.get(sessionId);
+        if (!seed) return;
+        playRoomSound("open", soundRef.current);
+        setCreateBook(seed);
+        setCreateOpen(true);
       } else if (actionId === "invite" && sessionId) {
         const url = buildSessionInviteUrl(window.location.origin, sessionId);
         void navigator.clipboard
@@ -427,7 +458,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         turnPage(-1);
       }
     },
-    [putBack, router, turnPage],
+    [putBack, router, seedBySessionId, turnPage],
   );
 
   const handleFocusShelf = useCallback((shelf: ShelfId | null) => {
@@ -459,7 +490,8 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (createOpen) return;
+      // The Escape that closes a dialog has been used up by then.
+      if (createOpen || event.defaultPrevented) return;
       const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
       if (!typing && !event.metaKey && !event.ctrlKey && (event.key === "+" || event.key === "=")) {
         zoomBy(1);
@@ -556,7 +588,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         <div
           role="region"
           aria-label={`${selected.title}, taken off the shelf`}
-          className="pointer-events-auto flex max-w-3xl flex-wrap items-center justify-center gap-2 rounded-md border border-border bg-card/94 px-3 py-2 shadow-md backdrop-blur-sm"
+          className="pointer-events-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 rounded-md border border-border bg-card/94 px-3 py-2 shadow-md backdrop-blur-sm"
         >
           <div className="mr-1 min-w-0 max-w-64">
             <p className="truncate font-display text-base leading-tight text-foreground">{selected.title}</p>
@@ -714,7 +746,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         </ul>
       </nav>
 
-      <CreateSessionModal open={createOpen} onOpenChange={setCreateOpen} hideTrigger />
+      <CreateSessionModal open={createOpen} onOpenChange={setCreateOpen} hideTrigger initialBook={createBook} />
     </div>
   );
 }

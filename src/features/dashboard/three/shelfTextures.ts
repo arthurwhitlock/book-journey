@@ -376,22 +376,43 @@ export function makePageTexture({
   titleLines.forEach((line, i) => ctx.fillText(line, margin, 172 + i * 52));
   let y = 172 + titleLines.length * 52 + 18;
 
+  // The main button takes a whole row; the others share rows in pairs.
+  const rows: PageButton[][] = [];
+  for (const button of buttons) {
+    const last = rows[rows.length - 1];
+    if (!button.primary && last?.length === 1 && !last[0]!.primary) last.push(button);
+    else rows.push([button]);
+  }
+  const boxes: PageHitBox[] = [];
+  const buttonH = 58;
+  const gap = 14;
+  const top = h - 104 - rows.length * (buttonH + gap);
+
   ctx.font = `400 24px ${bodyFont()}`;
   ctx.fillStyle = "#4a3828";
   for (const text of lines) {
-    for (const line of wrapLines(ctx, text, w - margin * 2, 3)) {
+    const wrapped = wrapLines(ctx, text, w - margin * 2, 3);
+    // A line that would run into the buttons is left out whole.
+    if (y + (wrapped.length - 1) * 34 > top - 28) break;
+    for (const line of wrapped) {
       ctx.fillText(line, margin, y);
       y += 34;
     }
     y += 10;
   }
 
-  const boxes: PageHitBox[] = [];
-  const buttonH = 64;
-  let by = h - 80 - buttons.length * (buttonH + 16);
-  for (const button of buttons) {
-    const x0 = margin;
-    const x1 = w - margin;
+  const placed = rows.flatMap((row, r) => {
+    const buttonW = (w - margin * 2 - gap * (row.length - 1)) / row.length;
+    return row.map((button, c) => ({
+      button,
+      x0: margin + c * (buttonW + gap),
+      buttonW,
+      by: top + r * (buttonH + gap),
+      fontSize: row.length > 1 ? 21 : 24,
+    }));
+  });
+  for (const { button, x0, buttonW, by, fontSize } of placed) {
+    const x1 = x0 + buttonW;
     ctx.fillStyle = button.primary ? "#2a1d12" : "rgba(0,0,0,0)";
     ctx.strokeStyle = "#2a1d12";
     ctx.lineWidth = 2;
@@ -400,12 +421,11 @@ export function makePageTexture({
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = button.primary ? "#f4ecdb" : ink;
-    ctx.font = `600 24px ${bodyFont()}`;
+    ctx.font = `600 ${fontSize}px ${bodyFont()}`;
     ctx.textAlign = "center";
-    ctx.fillText(button.label, w / 2, by + buttonH / 2 + 8);
+    ctx.fillText(button.label, x0 + buttonW / 2, by + buttonH / 2 + 8);
     ctx.textAlign = "left";
     boxes.push({ id: button.id, u0: x0 / w, u1: x1 / w, v0: 1 - (by + buttonH) / h, v1: 1 - by / h });
-    by += buttonH + 16;
   }
   return { texture: makeTexture(canvas), boxes };
 }

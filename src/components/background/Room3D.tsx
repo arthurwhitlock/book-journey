@@ -434,7 +434,7 @@ function Scene({
           <meshStandardMaterial color={palette.spines[(i + 3) % palette.spines.length]!} roughness={0.8} />
         </mesh>
       ))}
-      <FloorLamp position={[3.0, 0, -2.4]} color={palette.lamp} isDark={isDark} />
+      <FloorLamp position={[4.05, 0, -2.4]} color={palette.lamp} isDark={isDark} />
 
       <Dust color={palette.lamp} lively={lively} />
       {stage ? stage : <CameraDrift lively={lively} />}

@@ -60,7 +60,9 @@ import {
 } from "@/features/sessions/lib/inviteLinks";
 import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
 import { cn } from "@/lib/utils";
+import { bookSeedFromSession, type BookSeed } from "../lib/bookSeed";
 import type { SessionListItem } from "../types";
+import { BookMenuItems } from "./BookMenuItems";
 import { CreateSessionModal } from "./CreateSessionModal";
 import { api } from "../../../../convex/_generated/api";
 import { userErrorMessage } from "@/lib/errorMessage";
@@ -526,9 +528,10 @@ type SessionCardProps = {
   viewMode: SessionsViewMode;
   now: number;
   index: number;
+  onNewSession: () => void;
 };
 
-function SessionCard({ session, viewMode, now, index }: SessionCardProps) {
+function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCardProps) {
   const deleteSession = useMutation(api.sessions.deleteSessionServer);
   const { itemShadow, orb, isDark } = useThemeGlow();
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
@@ -612,11 +615,14 @@ function SessionCard({ session, viewMode, now, index }: SessionCardProps) {
                     variant="ghost"
                     size="icon-sm"
                     className="shrink-0 rounded-full text-muted-foreground/55 hover:text-foreground"
+                    aria-label={`Options for ${session.title ?? session.bookTitle}`}
                   >
                     <MoreVertical className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuContent align="end" className="w-60">
+                  <BookMenuItems sessionId={session._id} onNewSession={onNewSession} />
+                  <DropdownMenuSeparator />
                   {session.status === "active" ? (
                     <>
                       <DropdownMenuItem onSelect={() => setIsEditOpen(true)}>
@@ -710,6 +716,8 @@ function SessionCard({ session, viewMode, now, index }: SessionCardProps) {
 export function MySessionsList() {
   const sessions = useQuery(api.sessions.listMySessionsServer);
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createBook, setCreateBook] = useState<BookSeed | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<SessionsViewMode>(() => {
@@ -1038,9 +1046,20 @@ export function MySessionsList() {
             viewMode={viewMode}
             now={now}
             index={index}
+            onNewSession={() => {
+              setCreateBook(bookSeedFromSession(session));
+              setCreateOpen(true);
+            }}
           />
         ))}
       </div>
+
+      <CreateSessionModal
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        hideTrigger
+        initialBook={createBook}
+      />
     </div>
   );
 }
