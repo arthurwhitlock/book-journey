@@ -235,7 +235,10 @@ function ShelfBook({
     if (selected) {
       camera.getWorldDirection(dir);
       down.set(0, -1, 0).applyQuaternion(camera.quaternion).multiplyScalar(0.04);
-      goalPos.copy(camera.position).addScaledVector(dir, INSPECT_DISTANCE).add(down);
+      // Close to the shelf there is less room, so the book comes nearer and is drawn smaller.
+      const room = (camera.position.z - (CASE_Z + 0.42)) / Math.max(0.3, -dir.z);
+      const distance = THREE.MathUtils.clamp(room, 0.45, INSPECT_DISTANCE);
+      goalPos.copy(camera.position).addScaledVector(dir, distance).add(down);
       const t = turn.current!;
       const tk = reducedMotion ? 1 : 1 - Math.exp(-dt * 10);
       t.yaw += (t.goalYaw - t.yaw) * tk;
@@ -243,7 +246,7 @@ function ShelfBook({
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
       goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
-      goalScale = INSPECT_SCALE;
+      goalScale = INSPECT_SCALE * (distance / INSPECT_DISTANCE);
     } else {
       goalPos.copy(slot.position);
       if (hovered) goalPos.z += 0.12;
