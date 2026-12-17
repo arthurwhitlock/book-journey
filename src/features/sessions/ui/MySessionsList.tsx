@@ -63,6 +63,7 @@ import { cn } from "@/lib/utils";
 import type { SessionListItem } from "../types";
 import { CreateSessionModal } from "./CreateSessionModal";
 import { api } from "../../../../convex/_generated/api";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionsViewMode = "compact" | "grid";
 type SessionStatusFilter = "all" | "active" | "ended";
@@ -394,7 +395,7 @@ function EditSessionDialog({
       onOpenChange(false);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to update session."
+        userErrorMessage(error, "Failed to update session.")
       );
     } finally {
       setIsSaving(false);
@@ -543,7 +544,7 @@ function SessionCard({ session, viewMode, now, index }: SessionCardProps) {
       toast.success("Session deleted");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to delete session."
+        userErrorMessage(error, "Failed to delete session.")
       );
     } finally {
       setIsDeleting(false);

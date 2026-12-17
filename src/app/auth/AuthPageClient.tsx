@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 function DiscordIcon({ className }: { className?: string }) {
   return (
@@ -51,7 +52,7 @@ export default function AuthPageClient() {
       await signIn("discord");
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "Failed to sign in."
+        userErrorMessage(error, "Failed to sign in.")
       );
     } finally {
       setActiveMethod(null);
@@ -65,7 +66,7 @@ export default function AuthPageClient() {
       await signIn("anonymous");
     } catch (error) {
       setErrorMessage(
-        error instanceof Error ? error.message : "Failed to sign in as guest."
+        userErrorMessage(error, "Failed to sign in as guest.")
       );
     } finally {
       setActiveMethod(null);

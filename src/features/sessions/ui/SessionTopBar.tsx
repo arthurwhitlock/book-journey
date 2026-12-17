@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { SessionNotificationsPopover } from "./SessionNotificationsPopover";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionTopBarProps = {
   sessionId: Id<"sessions">;
@@ -103,7 +104,7 @@ export function SessionTopBar({
       router.replace("/dashboard");
     } catch (error) {
       setEndSessionErrorMessage(
-        error instanceof Error ? error.message : "Failed to end session.",
+        userErrorMessage(error, "Failed to end session."),
       );
     } finally {
       setIsEndingSession(false);
@@ -118,7 +119,7 @@ export function SessionTopBar({
       router.replace("/dashboard");
     } catch (error) {
       setLeaveSessionErrorMessage(
-        error instanceof Error ? error.message : "Failed to leave session.",
+        userErrorMessage(error, "Failed to leave session."),
       );
     } finally {
       setIsLeavingSession(false);

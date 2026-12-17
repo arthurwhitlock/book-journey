@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 export function LoginButton() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -20,7 +21,7 @@ export function LoginButton() {
     try {
       await signOutCurrentUser();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to sign out.";
+      const message = userErrorMessage(error, "Failed to sign out.");
       setErrorMessage(message);
     } finally {
       setIsWorking(false);

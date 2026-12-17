@@ -12,6 +12,7 @@ import { getInitials } from "@/lib/formatters";
 
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 const STATUS_TEXT: Record<string, string> = {
   looking: "Looking at your Discord voice channel…",
@@ -89,7 +90,7 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
             try {
               await refresh({ sessionId });
             } catch (error) {
-              toast.error(error instanceof Error ? error.message : "Couldn't ask the Aura bot.");
+              toast.error(userErrorMessage(error, "Couldn't ask the Aura bot."));
             } finally {
               setIsAsking(false);
             }

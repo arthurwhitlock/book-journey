@@ -22,6 +22,7 @@ import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLin
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 const CLOTH_COLORS = ["#6b2d26", "#2f4a3a", "#28374f", "#7a5a2a", "#4f2f45", "#3d3a33"];
 
@@ -300,7 +301,7 @@ export function CreateSessionModal({
       setNewRoomName("");
       router.push(buildSessionPathFromSessionId(createdSessionId as string));
     } catch (error) {
-      const raw = error instanceof Error ? error.message : "";
+      const raw = userErrorMessage(error, "");
       const match = raw.match(/Uncaught Error: (.+?)(?:\n|$)/);
       setErrorMessage(match?.[1] ?? (raw || "Failed to create session."));
     } finally {
