@@ -3,6 +3,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
+import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import { findTextBlocks, type FocusPassage, samePassage } from "../lib/passage";
 import {
   type HighlightColor,
@@ -16,13 +17,8 @@ import {
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
 import { playReaderSound } from "../lib/readerSounds";
+import { sentenceAround, wordFrom } from "../lib/wordSelection";
 import type { ReaderViewProps } from "./types";
-
-type RelocatedLocation = {
-  start: { cfi: string; href: string; index?: number; percentage?: number };
-  atStart?: boolean;
-  atEnd?: boolean;
-};
 
 type TocItem = { label: string; href: string; subitems?: TocItem[] };
 
@@ -34,9 +30,6 @@ const STYLE_ID = "bj-focus-style";
 const PICKING_CLASS = "bj-picking";
 /** Chapters that already listen for a pick. */
 const pickListening = new WeakSet<Document>();
-
-// Built at runtime: the project targets ES2017, which has no \p{} in regex literals.
-const EDGE_PUNCTUATION = new RegExp("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "gu");
 
 const OPEN_TIMEOUT_MS = 30000;
 
@@ -58,19 +51,20 @@ function flattenToc(items: TocItem[], depth = 0): (TocItem & { depth: number })[
   return items.flatMap((item) => [{ ...item, depth }, ...flattenToc(item.subitems ?? [], depth + 1)]);
 }
 
-const THEME_STYLE_KEY = "bj-theme";
+const PAGE_STYLE_KEY = "bj-theme";
 
 /**
- * The page colours as one stylesheet. Each chapter gets a single style element that is
+ * The page colours and text size as one stylesheet. Each chapter gets a single style element that is
  * replaced on every change. epub.js themes add one sheet per theme and never remove the
  * old one, so switching back and forth left an earlier theme in charge.
  */
-function themeCss(theme: ReaderTheme) {
+function pageCss(theme: ReaderTheme, scale: number) {
   const colors = READER_THEME_COLORS[theme];
   const selection = theme === "contrast" ? "#ffff00" : "#b4c6ff";
   return `
 html, body { background: ${colors.background} !important; color: ${colors.foreground} !important; }
 body {
+  font-size: ${Math.round(scale * 112)}% !important;
   line-height: 1.65 !important;
   font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
   padding: 0 0.5em !important;
@@ -84,8 +78,17 @@ a, a * { color: ${colors.link} !important; }
 `;
 }
 
-function applyThemeTo(contents: Contents, theme: ReaderTheme) {
-  contents.addStylesheetCss(themeCss(theme), THEME_STYLE_KEY);
+function applyPageCss(contents: Contents, theme: ReaderTheme, scale: number) {
+  contents.addStylesheetCss(pageCss(theme, scale), PAGE_STYLE_KEY);
+}
+
+/**
+ * The same stylesheet inside a chapter's own source. epub.js works out where a spot is
+ * before it lets us style the chapter, so a style added later moved every page.
+ */
+function withPageCss(chapter: string, theme: ReaderTheme, scale: number) {
+  const style = `<style id="epubjs-inserted-css-${PAGE_STYLE_KEY}">${pageCss(theme, scale)}</style>`;
+  return chapter.replace(/<\/(?:\w+:)?head>/i, (end) => style + end);
 }
 
 /**
@@ -151,17 +154,23 @@ function blocksOf(doc: Document): Element[] {
   return blocks;
 }
 
-/** The sentence around a word, so a saved word keeps its meaning in context. */
-function sentenceAround(text: string, word: string) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= 240) return clean;
-  const at = clean.toLowerCase().indexOf(word.toLowerCase());
-  if (at < 0) return `${clean.slice(0, 237)}…`;
-  const from = Math.max(0, clean.lastIndexOf(".", at) + 1);
-  const stopAt = clean.indexOf(".", at + word.length);
-  const to = stopAt < 0 ? clean.length : stopAt + 1;
-  const sentence = clean.slice(from, to).trim();
-  return sentence.length <= 240 ? sentence : `${sentence.slice(0, 237)}…`;
+/** Where a paragraph's text starts. epub.js looks for the paragraph itself in a wrong way and logs an error. */
+function startOf(contents: Contents, block: Element) {
+  const text = contents.document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode();
+  if (!text) return contents.cfiFromNode(block);
+  const range = contents.document.createRange();
+  range.setStart(text, 0);
+  range.collapse(true);
+  return contents.cfiFromRange(range);
+}
+
+/** The room inside the frame that holds the book, without its padding. */
+function innerSize(host: HTMLElement) {
+  const style = window.getComputedStyle(host);
+  return {
+    width: Math.floor(host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)),
+    height: Math.floor(host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)),
+  };
 }
 
 export function EpubView({
@@ -210,6 +219,9 @@ export function EpubView({
   const turningRef = useRef(false);
   const languageRef = useRef<string | undefined>(undefined);
   const blockCountsRef = useRef(new Map<number, number>());
+  // Keeps the reader's place while the page is laid out again.
+  const placeRef = useRef<EpubPlace | null>(null);
+  const sizeRef = useRef({ width: 0, height: 0 });
 
   // The part after moving it past chapter ends; this is what the page shows.
   const [resolvedFocus, setResolvedFocus] = useState<FocusPassage | null>(null);
@@ -297,7 +309,10 @@ export function EpubView({
     const location = rendition.location as unknown as RelocatedLocation | undefined;
     if ((direction === 1 && location?.atEnd) || (direction === -1 && location?.atStart)) return;
     playReaderSound("turn");
-    const move = () => (direction === 1 ? rendition.next() : rendition.prev());
+    const move = () => {
+      placeRef.current?.turned();
+      return direction === 1 ? rendition.next() : rendition.prev();
+    };
     const { pageAnimation: animate, reducedMotion: reduce } = motionRef.current;
     if (!animate || reduce || !host || typeof host.animate !== "function" || turningRef.current) {
       void move();
@@ -342,10 +357,15 @@ export function EpubView({
     layoutRef.current = layout;
     const rendition = renditionRef.current;
     if (!rendition) return;
-    const location = rendition.location as unknown as RelocatedLocation | undefined;
-    const cfi = location?.start?.cfi;
-    rendition.spread(spreadSetting(layout), SPREAD_MIN_WIDTH);
-    if (isReady && cfi) void rendition.display(cfi)?.catch(() => {});
+    const spread = () => rendition.spread(spreadSetting(layout), SPREAD_MIN_WIDTH);
+    if (!isReady) {
+      spread();
+      return;
+    }
+    placeRef.current?.layOutAgain((place) => {
+      spread();
+      return rendition.display(place);
+    });
   }, [layout, isReady]);
 
   useEffect(() => {
@@ -360,7 +380,7 @@ export function EpubView({
 
     void (async () => {
       try {
-        const { default: ePub } = await import("epubjs");
+        const { default: ePub, EpubCFI } = await import("epubjs");
         if (cancelled) return;
 
         book = ePub(data.slice(0), { openAs: "binary" });
@@ -374,9 +394,14 @@ export function EpubView({
             onErrorRef.current("This EPUB couldn't be opened. The file may be damaged or DRM protected.");
           }
         });
+        // A size in pixels: with "100%" epub.js also lays the page out by itself on every
+        // window resize, at the same time as the observer below.
+        const size = innerSize(host);
+        const sized = size.width > 0 && size.height > 0;
+        if (sized) sizeRef.current = size;
         rendition = book.renderTo(host, {
-          width: "100%",
-          height: "100%",
+          width: sized ? size.width : "100%",
+          height: sized ? size.height : "100%",
           flow: "paginated",
           spread: spreadSetting(layoutRef.current),
           minSpreadWidth: SPREAD_MIN_WIDTH,
@@ -384,26 +409,27 @@ export function EpubView({
           allowScriptedContent: false,
         });
         renditionRef.current = rendition;
-
-        rendition.themes.fontSize(`${Math.round(scaleRef.current * 112)}%`);
+        const saved = loadPosition(bookKey);
+        const place = new EpubPlace(rendition, new EpubCFI(), saved);
+        placeRef.current = place;
 
         // Number the paragraphs of every chapter as it is drawn, and mark the current part.
         rendition.hooks.content.register((contents: Contents) => {
-          applyThemeTo(contents, themeRef.current);
+          applyPageCss(contents, themeRef.current, scaleRef.current);
           applyFocus(contents);
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
             pendingJumpRef.current = null;
             const target = blocksOf(contents.document)[pending.start];
             if (target) {
-              const cfi = contents.cfiFromNode(target);
-              window.setTimeout(() => void renditionRef.current?.display(cfi), 0);
+              const cfi = startOf(contents, target);
+              window.setTimeout(() => void placeRef.current?.goTo(cfi), 0);
             }
           }
         });
 
         rendition.on("relocated", (location: RelocatedLocation) => {
-          savePosition(bookKey, location.start.cfi);
+          savePosition(bookKey, place.reported(location));
           const chapter = toc.find((item) =>
             location.start.href.endsWith(item.href.split("#")[0] ?? ""),
           );
@@ -429,9 +455,7 @@ export function EpubView({
         rendition.on("selected", (_cfiRange: string, contents: Contents) => {
           if (pickRef.current.picking) return;
           const selection = contents.window?.getSelection();
-          const text = (selection?.toString() ?? "").replace(/\s+/g, " ").trim();
-          if (!text || text.length > 48 || text.split(" ").length > 3) return;
-          const word = text.replace(EDGE_PUNCTUATION, "");
+          const word = wordFrom(selection?.toString() ?? "");
           if (!word) return;
           const anchor = selection?.anchorNode ?? null;
           const element =
@@ -468,6 +492,12 @@ export function EpubView({
           return;
         }
 
+        // Only now: epub.js adds a step of its own while it opens the book, which would
+        // undo this one if it came first.
+        book.spine.hooks.serialize.register((_source: string, section: { output: string }) => {
+          section.output = withPageCss(section.output, themeRef.current, scaleRef.current);
+        });
+
         // epub.js reads page numbers from that same contents file while it reports the reading
         // position. When the file never loaded, give it an empty list so the position, the
         // progress bar and the saved place still work.
@@ -485,7 +515,6 @@ export function EpubView({
         }
         if (cancelled) return;
 
-        const saved = loadPosition(bookKey);
         const display = async () => {
           try {
             await rendition?.display(saved || undefined);
@@ -499,6 +528,7 @@ export function EpubView({
           onErrorRef.current("This EPUB took too long to open. Try again, or try another copy of the book.");
           return;
         }
+        if (saved) place.layOutAgain((target) => rendition?.display(target));
         setIsReady(true);
 
         // Percentages need a pass over the whole book; do it when the browser is idle.
@@ -515,6 +545,8 @@ export function EpubView({
 
     return () => {
       cancelled = true;
+      placeRef.current?.close();
+      placeRef.current = null;
       renditionRef.current = null;
       bookRef.current = null;
       pendingJumpRef.current = null;
@@ -527,22 +559,31 @@ export function EpubView({
       }
     };
     // applyFocus only reads refs
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, bookKey]);
 
   useEffect(() => {
+    if (themeRef.current === theme && scaleRef.current === scale) return;
+    const resized = scaleRef.current !== scale;
     themeRef.current = theme;
+    scaleRef.current = scale;
     const rendition = renditionRef.current;
     if (!rendition) return;
-    for (const contents of rendition.getContents() as unknown as Contents[]) {
-      applyThemeTo(contents, theme);
+    const apply = () => {
+      for (const contents of rendition.getContents() as unknown as Contents[]) {
+        applyPageCss(contents, theme, scale);
+        // The chapter got longer or shorter; epub.js would notice a moment too late.
+        if (resized) (contents as unknown as { resizeCheck: () => void }).resizeCheck();
+      }
+    };
+    if (!resized || !isReady) {
+      apply();
+      return;
     }
-  }, [theme]);
-
-  useEffect(() => {
-    scaleRef.current = scale;
-    renditionRef.current?.themes.fontSize(`${Math.round(scale * 112)}%`);
-  }, [scale]);
+    placeRef.current?.layOutAgain((place) => {
+      apply();
+      return rendition.display(place);
+    });
+  }, [theme, scale, isReady]);
 
   // How many paragraphs a chapter has, read from the file itself (same on every device).
   async function countBlocks(index: number): Promise<number> {
@@ -633,7 +674,7 @@ export function EpubView({
         const paragraphs = blocks
           .map((block) => (block.textContent ?? "").replace(/\s+/g, " ").trim())
           .filter(Boolean);
-        onFocusTextRef.current?.(paragraphs.length > 0 ? paragraphs : null);
+        onFocusTextRef.current?.(paragraphs.length > 0 ? paragraphs : null, languageRef.current);
       } catch {
         if (!cancelled) onFocusTextRef.current?.(null);
       }
@@ -679,14 +720,14 @@ export function EpubView({
     if (shown) {
       const target = blocksOf(shown.document)[resolvedFocus.start];
       if (target) {
-        void rendition.display(shown.cfiFromNode(target));
+        void placeRef.current?.goTo(startOf(shown, target));
         return;
       }
     }
     const section = book.spine.get(resolvedFocus.section);
     if (!section) return;
     pendingJumpRef.current = resolvedFocus;
-    void rendition.display(section.href);
+    if (section.href) void placeRef.current?.goTo(section.href);
   }, [isReady, resolvedFocus, jumpToken, resolvedFromKey, requestedKey]);
 
   // Re-flow when the frame size changes (present mode, window resize)
@@ -694,23 +735,21 @@ export function EpubView({
     const host = hostRef.current;
     if (!host) return;
     let timeout: number | undefined;
-    let last = { width: 0, height: 0 };
     const observer = new ResizeObserver(() => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
         const rendition = renditionRef.current;
-        const style = window.getComputedStyle(host);
-        const width = Math.floor(
-          host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-        );
-        const height = Math.floor(
-          host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
-        );
+        const { width, height } = innerSize(host);
         if (!rendition || width <= 0 || height <= 0) return;
         // Only re-flow on a real change; tiny changes caused resize loops.
+        const last = sizeRef.current;
         if (Math.abs(width - last.width) < 2 && Math.abs(height - last.height) < 2) return;
-        last = { width, height };
-        rendition.resize(width, height);
+        sizeRef.current = { width, height };
+        // epub.js takes the spot to come back to as a third value; its types leave it out.
+        const resizable = rendition as unknown as {
+          resize: (width: number, height: number, place?: string) => void;
+        };
+        placeRef.current?.layOutAgain((place) => resizable.resize(width, height, place));
       }, 150);
     });
     observer.observe(host);
@@ -725,14 +764,12 @@ export function EpubView({
     () => ({
       next: () => turn(1),
       prev: () => turn(-1),
-      goToChapter: (href: string) => {
-        void renditionRef.current?.display(href)?.catch(() => {});
-      },
+      goToChapter: (href: string) => void placeRef.current?.goTo(href),
       goToProgress: (progress: number) => {
         const book = bookRef.current;
         if (!book?.locations?.length()) return;
         const cfi = book.locations.cfiFromPercentage(Math.min(1, Math.max(0, progress)));
-        if (cfi) void renditionRef.current?.display(cfi)?.catch(() => {});
+        if (cfi) void placeRef.current?.goTo(cfi);
       },
       getVisibleStart: async () => {
         const rendition = renditionRef.current;

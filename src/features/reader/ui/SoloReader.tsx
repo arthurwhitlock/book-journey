@@ -1,0 +1,136 @@
+"use client";
+
+import { useConvexAuth, useQuery } from "convex/react";
+import { CloudDownload, Loader2, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { loadLastBook } from "../lib/readerStorage";
+import { downloadRoomBook, sameBook } from "../lib/roomBook";
+import { BookReader, type BookReaderHandle } from "./BookReader";
+
+/** The reader on its own page. `?session=` opens that session's book to read alone. */
+export function SoloReader() {
+  const sessionId = useSearchParams().get("session");
+  return sessionId ? (
+    <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />
+  ) : (
+    <BookReader />
+  );
+}
+
+/**
+ * A session's book, read alone: the reader's own copy when it is the last book on this
+ * device, else the room's file, which participants can open while the session runs.
+ * Pages turned here never reach the room.
+ */
+function SessionBookReader({ sessionId }: { sessionId: Id<"sessions"> }) {
+  const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
+  const signedInArgs = isAuthenticated ? { sessionId } : "skip";
+  const session = useQuery(api.sessions.getSessionMetadataPublic, { sessionId });
+  const reading = useQuery(api.reading.getReadingStateServer, signedInArgs);
+  const roomBookUrl = useQuery(api.reading.getSharedBookUrlServer, signedInArgs);
+  const ready =
+    session !== undefined &&
+    !authLoading &&
+    (!isAuthenticated || (reading !== undefined && roomBookUrl !== undefined));
+  const sharedBook = reading?.sharedBook ?? null;
+
+  const readerRef = useRef<BookReaderHandle | null>(null);
+  const [state, setState] = useState<"opening" | "idle" | "error">("opening");
+
+  const openBook = useCallback(async () => {
+    const own = sharedBook ? await loadLastBook() : null;
+    if (own && sameBook(own, sharedBook)) {
+      readerRef.current?.openBook(own);
+    } else if (sharedBook && roomBookUrl) {
+      const downloaded = await downloadRoomBook(roomBookUrl, sharedBook);
+      // A file opened while this one was on its way stays open.
+      if (!readerRef.current?.getOpenBook()) readerRef.current?.openBook(downloaded);
+    }
+  }, [roomBookUrl, sharedBook]);
+
+  // Open the book by itself once; someone who closes it keeps it closed.
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (!ready || openedRef.current) return;
+    openedRef.current = true;
+    openBook().then(
+      () => setState("idle"),
+      () => setState("error"),
+    );
+  }, [openBook, ready]);
+
+  const retry = () => {
+    setState("opening");
+    openBook().then(
+      () => setState("idle"),
+      () => setState("error"),
+    );
+  };
+
+  const opening = !ready || state === "opening";
+  const title = session?.bookTitle;
+  const isLive = session?.status === "active";
+
+  return (
+    <>
+      {isLive ? (
+        <p className="text-sm text-muted-foreground">
+          You are reading <span className="font-medium text-foreground">{title}</span> by yourself. The
+          room doesn&apos;t follow your page.{" "}
+          <Link
+            href={buildSessionPathFromSessionId(sessionId)}
+            className="rounded-sm font-medium text-foreground underline underline-offset-4"
+          >
+            Go to the room
+          </Link>
+        </p>
+      ) : null}
+      <BookReader
+        readerRef={readerRef}
+        emptyTitle={
+          opening
+            ? "Opening the book…"
+            : state === "error"
+              ? "The room's book couldn't be downloaded"
+              : title
+                ? `Read “${title}” by yourself`
+                : "This session is gone"
+        }
+        emptyDescription={
+          opening
+            ? "You can also open your own PDF or EPUB."
+            : state === "error"
+              ? "Check your connection and try again, or open your own copy."
+              : roomBookUrl
+                ? "Open the room's book, or your own PDF or EPUB."
+                : title
+                  ? isLive
+                    ? "Open your own PDF or EPUB of it. It stays on your device and is never uploaded."
+                    : "The room's file is only there while the session runs. Open your own PDF or EPUB of it. It stays on your device and is never uploaded."
+                  : "Ended sessions are deleted after 7 days. You can still open your own PDF or EPUB."
+        }
+        emptyAction={
+          roomBookUrl ? (
+            <Button type="button" size="lg" disabled={opening} onClick={retry}>
+              {opening ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : state === "error" ? (
+                <RotateCcw aria-hidden="true" />
+              ) : (
+                <CloudDownload aria-hidden="true" />
+              )}
+              {opening ? "Opening…" : state === "error" ? "Try again" : "Open the room's book"}
+            </Button>
+          ) : null
+        }
+      />
+    </>
+  );
+}

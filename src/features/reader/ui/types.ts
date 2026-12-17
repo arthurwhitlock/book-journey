@@ -72,6 +72,9 @@ export type ReaderViewProps = {
   picking?: boolean;
   onPick?: (anchor: PassageAnchor) => void;
   onPickCancel?: () => void;
-  /** The text of the part being read, one string per paragraph (EPUB) or page (PDF). */
-  onFocusText?: (paragraphs: string[] | null) => void;
+  /**
+   * The text of the part being read, one string per paragraph (EPUB) or page (PDF), and
+   * the book's language when the file names it.
+   */
+  onFocusText?: (paragraphs: string[] | null, language?: string) => void;
 };

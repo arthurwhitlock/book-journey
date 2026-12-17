@@ -3,7 +3,7 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import { Check, Copy, DoorOpen, Globe, KeyRound, Link2, Loader2, Plus, Radio, ShieldCheck, Shuffle } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -17,8 +17,10 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
+import { bookSeedKey, collectPastBooks, type BookSeed } from "@/features/sessions/lib/bookSeed";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -91,16 +93,20 @@ export function CreateSessionModal({
   open: openProp,
   onOpenChange,
   hideTrigger = false,
+  initialBook,
 }: {
   /** Control the dialog from outside (the 3D shelf's blank notebook opens it). */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
+  /** Book details to fill in when the dialog opens, such as from a past book cover. */
+  initialBook?: BookSeed | null;
 } = {}) {
   const router = useRouter();
   const createSession = useMutation(api.sessions.createSessionServer);
   const importBook = useAction(api.bookImport.importBookFromUrl);
   const createRoom = useMutation(api.rooms.createRoomServer);
+  const pastBookSelectId = useId();
 
   const [ownOpen, setOwnOpen] = useState(false);
   const open = openProp ?? ownOpen;
@@ -109,6 +115,12 @@ export function CreateSessionModal({
     onOpenChange?.(next);
   };
   const rooms = useQuery(api.rooms.listMyRoomsServer, open ? {} : "skip");
+  const hostedSessions = useQuery(api.sessions.listMySessionsServer, open ? {} : "skip");
+  const joinedSessions = useQuery(api.sessions.listJoinedSessionsServer, open ? {} : "skip");
+  const pastBooks = useMemo(
+    () => collectPastBooks(hostedSessions, joinedSessions),
+    [hostedSessions, joinedSessions],
+  );
   const [roomChoice, setRoomChoice] = useState<Id<"rooms"> | "new" | null>(null);
   const [newRoomName, setNewRoomName] = useState("");
   const [bookTitle, setBookTitle] = useState("");
@@ -132,7 +144,50 @@ export function CreateSessionModal({
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [importedCoverUrl, setImportedCoverUrl] = useState<string | undefined>(undefined);
+  const [pastBookChoice, setPastBookChoice] = useState("");
+  const appliedSeedRef = useRef<string | null>(null);
+  // True while the form holds another book's details rather than typed ones.
+  const hasImportedBookRef = useRef(false);
   const passcodeAnimationTimerRef = useRef<number | null>(null);
+
+  function fillBook(book: BookSeed) {
+    hasImportedBookRef.current = true;
+    setBookTitle(book.bookTitle);
+    setAuthorName(book.authorName ?? "");
+    setSynopsis(book.synopsis ?? "");
+    setImportedCoverUrl(book.bookCoverUrl);
+    setImportUrl("");
+    setImportError(null);
+    setImportSuccess(`Details filled in from “${book.bookTitle}”.`);
+  }
+
+  function clearBook() {
+    hasImportedBookRef.current = false;
+    setBookTitle("");
+    setAuthorName("");
+    setSynopsis("");
+    setImportedCoverUrl(undefined);
+    setImportUrl("");
+    setImportError(null);
+    setImportSuccess(null);
+    setPastBookChoice("");
+  }
+
+  // A book cover on the shelf can open this dialog with its book already filled in.
+  useEffect(() => {
+    if (!open) {
+      // The blank notebook starts blank again after a book's cover filled the form.
+      if (appliedSeedRef.current) clearBook();
+      appliedSeedRef.current = null;
+      return;
+    }
+    if (!initialBook) return;
+    const seedKey = bookSeedKey(initialBook);
+    if (!seedKey || appliedSeedRef.current === seedKey) return;
+    appliedSeedRef.current = seedKey;
+    setPastBookChoice("");
+    fillBook(initialBook);
+  }, [open, initialBook]);
 
   const freeRooms = useMemo(() => (rooms ?? []).filter((room) => !room.liveSessionId), [rooms]);
 
@@ -229,10 +284,14 @@ export function CreateSessionModal({
       const result = await importBook({ url });
       if (result) {
         setBookTitle(result.title);
-        if (result.author) setAuthorName(result.author);
-        if (result.coverUrl) setImportedCoverUrl(result.coverUrl);
-        if (result.synopsis) setSynopsis(result.synopsis);
+        // Details typed by hand stay when the link has none; another book's details don't.
+        const hadImportedBook = hasImportedBookRef.current;
+        hasImportedBookRef.current = true;
+        if (result.author || hadImportedBook) setAuthorName(result.author ?? "");
+        if (result.coverUrl || hadImportedBook) setImportedCoverUrl(result.coverUrl);
+        if (result.synopsis || hadImportedBook) setSynopsis(result.synopsis ?? "");
         setImportUrl("");
+        setPastBookChoice("");
         setImportSuccess(
           result.synopsis ? "Book info and synopsis imported!" : "Book info imported!",
         );
@@ -246,6 +305,12 @@ export function CreateSessionModal({
     } finally {
       setIsImporting(false);
     }
+  }
+
+  function handlePastBookSelect(key: string) {
+    setPastBookChoice(key);
+    const book = pastBooks.find((item) => item.key === key);
+    if (book) fillBook(book);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -286,17 +351,11 @@ export function CreateSessionModal({
       });
 
       setOpen(false);
-      setBookTitle("");
-      setAuthorName("");
+      clearBook();
       setTitle("");
-      setSynopsis("");
       setSessionAccessType("passcode");
       setSessionPasscode(buildRandomPasscode());
       setPasscodeCopyState("idle");
-      setImportUrl("");
-      setImportError(null);
-      setImportSuccess(null);
-      setImportedCoverUrl(undefined);
       setRoomChoice(null);
       setNewRoomName("");
       router.push(buildSessionPathFromSessionId(createdSessionId as string));
@@ -403,6 +462,28 @@ export function CreateSessionModal({
                   {importError ? <p className="text-xs text-destructive">{importError}</p> : null}
                   {importSuccess ? (
                     <p className="text-xs text-emerald-700 dark:text-emerald-400">{importSuccess}</p>
+                  ) : null}
+
+                  {pastBooks.length > 0 ? (
+                    <div className="space-y-1.5 [&_[data-slot=native-select-wrapper]]:w-full">
+                      <label htmlFor={pastBookSelectId} className="block text-xs font-medium text-muted-foreground">
+                        Or pick a book from a past session
+                      </label>
+                      <NativeSelect
+                        id={pastBookSelectId}
+                        value={pastBookChoice}
+                        onChange={(event) => handlePastBookSelect(event.target.value)}
+                        disabled={isImporting || isSubmitting}
+                      >
+                        <option value="">Choose a book…</option>
+                        {pastBooks.map((book) => (
+                          <option key={book.key} value={book.key}>
+                            {book.bookTitle}
+                            {book.authorName ? ` by ${book.authorName}` : ""}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
                   ) : null}
 
                   <div className="grid gap-3 sm:grid-cols-2">

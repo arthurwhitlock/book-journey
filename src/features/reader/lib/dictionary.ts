@@ -23,6 +23,8 @@ const cache = new Map<string, Promise<WordLookup>>();
 function plainText(html: string) {
   if (typeof window === "undefined") return html.replace(/<[^>]+>/g, "");
   const doc = new DOMParser().parseFromString(html, "text/html");
+  // Wiktionary puts style sheets inside some definitions; their rules are not text.
+  doc.querySelectorAll("style, script").forEach((element) => element.remove());
   return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 

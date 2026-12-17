@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Loader2, Minimize2 } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Check, Loader2, Minimize2, Pin, SkipForward } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
@@ -9,18 +9,54 @@ import { useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
 
 import { formatDuration } from "../lib/readingPace";
+import { sentenceAround, wordFrom } from "../lib/wordSelection";
+import type { SelectedWord } from "./types";
+import { WordPopup } from "./WordPopup";
 
 const MIN_FONT_PX = 15;
 const MAX_FONT_PX = 64;
+/** A selection that stays this long is meant, and not one still being dragged. */
+const SELECTION_PAUSE_MS = 250;
+/** Keys that turn the book's pages, which lie hidden under this page. */
+const BOOK_KEYS = ["ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"];
 
 /**
  * Sets the largest font size at which every paragraph fits in the box, so the
  * reader sees their whole part at once and never wonders whether it goes on.
  */
-function FitParagraphs({ paragraphs }: { paragraphs: string[] }) {
+function FitParagraphs({
+  paragraphs,
+  reducedMotion,
+  onWordSelected,
+}: {
+  paragraphs: string[];
+  reducedMotion: boolean;
+  onWordSelected: (word: string, context: string) => void;
+}) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+
+  // Selecting a word asks for its meaning, as on the book's own pages.
+  useEffect(() => {
+    let timer: number | undefined;
+    const onSelection = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const selection = document.getSelection();
+        const node = selection?.anchorNode;
+        const paragraph = (node instanceof Element ? node : node?.parentElement)?.closest("p");
+        if (!selection || !paragraph || !textRef.current?.contains(paragraph)) return;
+        const word = wordFrom(selection.toString());
+        if (word) onWordSelected(word, sentenceAround(paragraph.textContent ?? "", word));
+      }, SELECTION_PAUSE_MS);
+    };
+    document.addEventListener("selectionchange", onSelection);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("selectionchange", onSelection);
+    };
+  }, [onWordSelected]);
 
   useLayoutEffect(() => {
     const box = boxRef.current;
@@ -64,7 +100,12 @@ function FitParagraphs({ paragraphs }: { paragraphs: string[] }) {
   return (
     <div
       ref={boxRef}
-      className={cn("relative min-h-0 flex-1", overflows ? "overflow-y-auto" : "overflow-hidden")}
+      className={cn(
+        "relative min-h-0 flex-1",
+        overflows ? "overflow-y-auto" : "overflow-hidden",
+        // No duration class here: it would also animate the font size while it is measured.
+        !reducedMotion && "animate-in fade-in",
+      )}
     >
       <div
         ref={textRef}
@@ -79,8 +120,9 @@ function FitParagraphs({ paragraphs }: { paragraphs: string[] }) {
 }
 
 /**
- * The reader's own view on their turn: their whole part, filling the screen,
- * with the time left before "Done reading" works.
+ * The part being read, whole and filling the screen. On your own turn it shows the
+ * time left before "Done reading" works; on someone else's it only follows them. Kept
+ * open, it stays here from turn to turn, so it can be what a host shares on a call.
  */
 export function TurnFocusView({
   paragraphs,
@@ -88,41 +130,90 @@ export function TurnFocusView({
   wordCount,
   requiredMs,
   remainingMs,
+  reader,
   nextReaderName,
+  viewerIsNext,
+  stayOpen,
   busy,
+  moveOn,
   reducedMotion,
+  language,
+  wordsSavedCount,
+  onSaveWord,
+  onStayOpenChange,
   onDone,
   onClose,
 }: {
-  paragraphs: string[];
+  /** Null while the next part isn't there yet. */
+  paragraphs: string[] | null;
   partLabel: string | null;
   wordCount: number;
   requiredMs: number;
   remainingMs: number;
+  /** Whose turn it is, or null between readers. */
+  reader: { name: string; isViewer: boolean } | null;
   nextReaderName: string | null;
+  viewerIsNext: boolean;
+  /** Whether this page stays open when the turn changes. */
+  stayOpen: boolean;
   busy: boolean;
+  /** Moves the turn on, for the host and moderators while someone else reads. */
+  moveOn: { label: string; busy: boolean; disabled: boolean; onClick: () => void } | null;
   reducedMotion: boolean;
+  language?: string;
+  wordsSavedCount?: number;
+  onSaveWord?: (selection: SelectedWord) => Promise<void>;
+  onStayOpenChange: (stayOpen: boolean) => void;
   onDone: () => void;
   onClose: () => void;
 }) {
   const titleId = useId();
   // In full screen only the full-screen element is drawn, so this view goes inside it.
   const fullscreenElement = useFullscreenElement();
+  const viewRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const isOwnTurn = Boolean(reader?.isViewer);
   const locked = remainingMs > 0;
   const progress = requiredMs > 0 ? Math.min(1, 1 - remainingMs / requiredMs) : 1;
 
+  const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
+  const closeWord = useCallback(() => setSelectedWord(null), []);
+  const selectWord = useCallback(
+    (word: string, context: string) => setSelectedWord({ word, context, language }),
+    [language],
+  );
+
   useEffect(() => {
-    doneRef.current?.focus({ preventScroll: true });
+    // From turn to turn the focus stays where the reader put it.
+    if (viewRef.current?.contains(document.activeElement)) return;
+    (isOwnTurn ? doneRef : closeRef).current?.focus({ preventScroll: true });
+  }, [isOwnTurn]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (BOOK_KEYS.includes(event.key)) event.stopPropagation();
+      if (event.key !== "Escape") return;
+      // Marked as used, so the screen share view around this page stays.
+      event.preventDefault();
+      if (selectedWord) closeWord();
+      else onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    // Before the reader's own keys, which listen on the document.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [closeWord, onClose, selectedWord]);
+
+  const title = !reader
+    ? "Waiting for the next reader"
+    : isOwnTurn && !stayOpen
+      ? "Read this part out loud"
+      : // Kept open, others may be looking at this screen, so it names the reader.
+        `${reader.name} is reading`;
 
   return createPortal(
     <div
+      ref={viewRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -132,21 +223,61 @@ export function TurnFocusView({
       )}
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-6">
-        <span className="rounded-sm bg-[#ffd24a] px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-black">Your turn</span>
-        <h2 id={titleId} className="font-display text-lg font-medium sm:text-xl">
-          Read this part out loud
+        {isOwnTurn ? (
+          <span className="rounded-sm bg-[#ffd24a] px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-black">Your turn</span>
+        ) : null}
+        <h2
+          id={titleId}
+          aria-live="polite"
+          className="min-w-0 truncate font-display text-lg font-medium sm:text-xl"
+        >
+          {title}
         </h2>
-        <p className="text-sm text-muted-foreground">
-          {[partLabel, `${wordCount} ${wordCount === 1 ? "word" : "words"}`].filter(Boolean).join(" · ")}
-        </p>
-        <Button type="button" variant="outline" className="ml-auto" onClick={onClose}>
-          <Minimize2 aria-hidden="true" />
-          Show in the book
-        </Button>
+        {paragraphs ? (
+          <p className="text-sm text-muted-foreground">
+            {[partLabel, `${wordCount} ${wordCount === 1 ? "word" : "words"}`].filter(Boolean).join(" · ")}
+            <span className="hidden lg:inline"> · Select a word to see what it means</span>
+          </p>
+        ) : null}
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            type="button"
+            variant={stayOpen ? "secondary" : "ghost"}
+            aria-pressed={stayOpen}
+            title={stayOpen ? "This page stays open when the turn changes" : "Stay on this page when the turn changes"}
+            onClick={() => onStayOpenChange(!stayOpen)}
+          >
+            <Pin aria-hidden="true" className={stayOpen ? "fill-current" : undefined} />
+            Keep open
+          </Button>
+          <Button ref={closeRef} type="button" variant="outline" onClick={onClose}>
+            <Minimize2 aria-hidden="true" />
+            Show in the book
+          </Button>
+        </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-8">
-        <FitParagraphs paragraphs={paragraphs} />
+      <div className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-8">
+        {paragraphs ? (
+          <FitParagraphs
+            // A new part fades in; the page around it stays.
+            key={paragraphs[0]}
+            paragraphs={paragraphs}
+            reducedMotion={reducedMotion}
+            onWordSelected={selectWord}
+          />
+        ) : (
+          <p className="m-auto max-w-prose text-center text-lg text-muted-foreground">
+            The next part shows here as soon as it is picked in the book.
+          </p>
+        )}
+        <WordPopup
+          selection={selectedWord}
+          onClose={closeWord}
+          onSave={onSaveWord}
+          savedCount={wordsSavedCount}
+          reducedMotion={reducedMotion}
+        />
       </div>
 
       <footer className="shrink-0 border-t border-border px-4 py-3 sm:px-6">
@@ -174,26 +305,51 @@ export function TurnFocusView({
               <>
                 Done reading works in <span className="font-semibold tabular-nums text-foreground">{formatDuration(remainingMs)}</span>
               </>
+            ) : viewerIsNext && !isOwnTurn ? (
+              <span className="font-semibold text-foreground">You read next.</span>
             ) : nextReaderName ? (
               <>
-                When you finish, <span className="font-semibold text-foreground">{nextReaderName}</span> reads next.
+                {isOwnTurn ? "When you finish, " : null}
+                <span className="font-semibold text-foreground">{nextReaderName}</span> reads next.
               </>
-            ) : (
+            ) : isOwnTurn ? (
               "Press Done reading when you finish."
+            ) : reader ? (
+              "Follow along while they read."
+            ) : (
+              "No one is waiting to read."
             )}
           </p>
-          <Button
-            ref={doneRef}
-            type="button"
-            size="lg"
-            className={cn("ml-auto", locked && "cursor-not-allowed opacity-60")}
-            aria-disabled={locked || busy}
-            onClick={onDone}
-          >
-            {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
-            Done reading
-            {locked ? <span className="tabular-nums">· {formatDuration(remainingMs)}</span> : null}
-          </Button>
+          {isOwnTurn ? (
+            <Button
+              ref={doneRef}
+              type="button"
+              size="lg"
+              className={cn("ml-auto", locked && "cursor-not-allowed opacity-60")}
+              aria-disabled={locked || busy}
+              onClick={onDone}
+            >
+              {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Check aria-hidden="true" />}
+              Done reading
+              {locked ? <span className="tabular-nums">· {formatDuration(remainingMs)}</span> : null}
+            </Button>
+          ) : moveOn ? (
+            <Button
+              type="button"
+              size="lg"
+              variant="secondary"
+              className="ml-auto"
+              disabled={moveOn.disabled}
+              onClick={moveOn.onClick}
+            >
+              {moveOn.busy ? (
+                <Loader2 className="animate-spin" aria-hidden="true" />
+              ) : (
+                <SkipForward aria-hidden="true" />
+              )}
+              {moveOn.label}
+            </Button>
+          ) : null}
         </div>
       </footer>
     </div>,
