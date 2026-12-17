@@ -137,7 +137,7 @@ type BookReaderProps = {
   onPick?: (anchor: PassageAnchor) => void;
   onPickCancel?: () => void;
   /** The text of the part being read, as the open book has it. */
-  onFocusText?: (paragraphs: string[] | null) => void;
+  onFocusText?: (paragraphs: string[] | null, language?: string) => void;
   /** A panel that opens beside the page in screen share view, such as the turn queue. */
   sidePanel?: ReactNode;
   /** Name of that panel, used on its button and as its label. */
@@ -366,7 +366,7 @@ export function BookReader({
       setError(message);
       setBook(null);
       setPresenting(false);
-      if (lastBook) {
+      if (lastBook && lastBook.key === bookRef.current?.key) {
         void clearLastBook();
         setLastBook(null);
       }
@@ -448,6 +448,8 @@ export function BookReader({
           }
           break;
         case "Escape":
+          // Escape closes a word's meaning or the full-screen part first, when one is open.
+          if (selectedWord || event.defaultPrevented) break;
           if (presenting && !document.fullscreenElement) {
             event.preventDefault();
             setPresenting(false);
@@ -455,7 +457,7 @@ export function BookReader({
           break;
       }
     },
-    [presenting],
+    [presenting, selectedWord],
   );
 
   // While presenting, keys work wherever focus is.

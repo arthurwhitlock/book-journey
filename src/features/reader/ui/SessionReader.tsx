@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { type FocusPassage, type PassageAnchor, samePassage } from "../lib/passage";
-import { detectFormat, type StoredBook } from "../lib/readerStorage";
+import { bookId, downloadRoomBook, sameBook } from "../lib/roomBook";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
 import {
   countWords,
@@ -68,14 +68,6 @@ type SessionReaderProps = {
   queue: QueueEntry[];
   className?: string;
 };
-
-function sameBook(a: OpenedBook | null, b: OpenedBook | null | undefined) {
-  return Boolean(a && b && a.name === b.name && a.size === b.size && a.format === b.format);
-}
-
-function bookId(book: OpenedBook) {
-  return `${book.format}:${book.size}:${book.name}`;
-}
 
 const MIME_TYPES = { pdf: "application/pdf", epub: "application/epub+zip" } as const;
 
@@ -134,6 +126,7 @@ export function SessionReader({
   const viewerIsReading = Boolean(reading?.viewerIsReading);
   const canMovePart = !isSessionEnded && (isHostOrMod || viewerIsReading);
   const blurOutside = Boolean(reading?.focusBlur) && Boolean(focus);
+  const showEveryonePartFullScreen = Boolean(reading?.showEveryonePartFullScreen);
 
   const currentReader = queue.find((item) => item.status === "reading") ?? null;
   const nextReader = useMemo(() => {
@@ -152,6 +145,11 @@ export function SessionReader({
   // The reader's part as text, from their open book: shown whole on one screen, and
   // counted to set the least time before "Done reading" works.
   const [focusText, setFocusText] = useState<string[] | null>(null);
+  const [bookLanguage, setBookLanguage] = useState<string | undefined>(undefined);
+  const handleFocusText = useCallback((paragraphs: string[] | null, language?: string) => {
+    setFocusText(paragraphs);
+    setBookLanguage(language);
+  }, []);
   const pace: ReadingPace = reading?.readingPace ?? DEFAULT_READING_PACE;
   const wordCount = useMemo(() => (focusText ? countWords(focusText) : 0), [focusText]);
   const requiredMs = viewerIsReading && !isSessionEnded ? requiredReadingMs(wordCount, pace) : 0;
@@ -191,14 +189,66 @@ export function SessionReader({
   const remainingMs = unlocksAt === null ? 0 : Math.max(0, unlocksAt - now);
   const doneLocked = remainingMs > 0;
 
-  // The part opens full screen for the reader at the start of each turn; closing it
-  // keeps it closed for that turn, and the bar's button opens it again.
-  const [closedTurnKey, setClosedTurnKey] = useState<string | null>(null);
-  const canShowTurnView = Boolean(turnKey && focusText && focusText.length > 0 && !isSessionEnded);
-  const showTurnView = canShowTurnView && closedTurnKey !== turnKey;
+  // The part opens full screen for the reader at the start of each turn, and for
+  // everyone when the host turns that on. Closing it keeps it closed for that turn
+  // and part, and the bar's button opens it again.
+  const [closedTurnViewKey, setClosedTurnViewKey] = useState<string | null>(null);
+  const hasFocusText = Boolean(focusText && focusText.length > 0);
+  const focusKey = focus ? `${focus.section}:${focus.start}` : null;
+  const ownTurnViewKey =
+    !isSessionEnded && turnKey && hasFocusText ? `own:${turnKey}` : null;
+  const sharedTurnViewKey =
+    !isSessionEnded && showEveryonePartFullScreen && hasFocusText && focusKey && currentReader
+      ? `shared:${sessionId}:${currentReader.userId}:${focusKey}`
+      : null;
+  const turnViewKey = ownTurnViewKey ?? sharedTurnViewKey;
+  // Kept open, the page stays from turn to turn and only the reader and the text change.
+  // It is this device's own choice, so a host can share it while others read in the book.
+  const stayOpenKey = `bj-part-open:${sessionId}`;
+  const [stayOpen, setStayOpen] = useState(false);
+  useEffect(() => {
+    try {
+      setStayOpen(sessionStorage.getItem(stayOpenKey) === "yes");
+    } catch {
+      // Without storage the page has to be kept open again after a reload.
+    }
+  }, [stayOpenKey]);
+  const changeStayOpen = useCallback(
+    (next: boolean) => {
+      setStayOpen(next);
+      try {
+        if (next) sessionStorage.setItem(stayOpenKey, "yes");
+        else sessionStorage.removeItem(stayOpenKey);
+      } catch {
+        // Not remembered when storage is off.
+      }
+    },
+    [stayOpenKey],
+  );
+
+  const showTurnView =
+    !isSessionEnded &&
+    ((turnViewKey !== null && closedTurnViewKey !== turnViewKey) || (stayOpen && bookMatches));
+  const canShowTurnView = !isSessionEnded && hasFocusText;
+  const turnViewButtonLabel = viewerIsReading
+    ? "Show my part full screen"
+    : currentReader
+      ? `Show ${currentReader.name}'s part full screen`
+      : "Show the part full screen";
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useEffect(() => {
+    if (showTurnView) setSettingsOpen(false);
+  }, [showTurnView]);
+
+  useEffect(() => {
+    if (!showEveryonePartFullScreen && closedTurnViewKey?.startsWith("shared:")) {
+      setClosedTurnViewKey(null);
+    }
+  }, [showEveryonePartFullScreen, closedTurnViewKey]);
 
   // Turn everyone to the part whenever it starts somewhere new.
-  const partKey = focus ? `${focus.section}:${focus.start}` : null;
+  const partKey = focusKey;
   useEffect(() => {
     if (partKey) setJumpToken((token) => token + 1);
   }, [partKey]);
@@ -214,7 +264,15 @@ export function SessionReader({
     }
   }, []);
 
-  const closeTurnView = useCallback(() => setClosedTurnKey(turnKey), [turnKey]);
+  const closeTurnView = useCallback(() => {
+    changeStayOpen(false);
+    if (turnViewKey) setClosedTurnViewKey(turnViewKey);
+  }, [changeStayOpen, turnViewKey]);
+  /** Back to the full-screen part. Where it wouldn't open by itself, it is kept open. */
+  const openTurnView = () => {
+    if (turnViewKey) setClosedTurnViewKey(null);
+    else changeStayOpen(true);
+  };
 
   const finishTurn = useCallback(() => {
     if (busy !== null) return;
@@ -323,23 +381,10 @@ export function SessionReader({
   /** Download the room's book and open it, for everyone who doesn't have it open yet. */
   const openRoomBook = useCallback(async () => {
     if (!sharedBook || !roomBookUrl) return;
-    const id = bookId(sharedBook);
-    autoOpenedRef.current = id;
+    autoOpenedRef.current = bookId(sharedBook);
     setRoomBookState("loading");
     try {
-      const response = await fetch(roomBookUrl);
-      if (!response.ok) throw new Error("download failed");
-      const data = await response.arrayBuffer();
-      const format = detectFormat(data, `${sharedBook.name}.${sharedBook.format}`);
-      if (!format) throw new Error("not a book");
-      const stored: StoredBook = {
-        key: `room:${id}`,
-        name: sharedBook.name,
-        format,
-        size: sharedBook.size,
-        data,
-      };
-      readerRef.current?.openBook(stored);
+      readerRef.current?.openBook(await downloadRoomBook(roomBookUrl, sharedBook));
       setRoomBookState("idle");
     } catch {
       setRoomBookState("error");
@@ -517,9 +562,9 @@ export function SessionReader({
               type="button"
               size="icon"
               variant="ghost"
-              aria-label="Show my part full screen"
-              title="Show my part full screen"
-              onClick={() => setClosedTurnKey(null)}
+              aria-label={turnViewButtonLabel}
+              title={turnViewButtonLabel}
+              onClick={openTurnView}
             >
               <Maximize2 aria-hidden="true" />
             </Button>
@@ -544,7 +589,8 @@ export function SessionReader({
           ) : null}
 
           {showSettings ? (
-            <DropdownMenu>
+            // The menu would sit under the full-screen part and block it, so it closes first.
+            <DropdownMenu open={settingsOpen && !showTurnView} onOpenChange={setSettingsOpen}>
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
@@ -560,7 +606,13 @@ export function SessionReader({
                   )}
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuContent
+                align="end"
+                className="w-72"
+                onCloseAutoFocus={(event) => {
+                  if (showTurnView) event.preventDefault();
+                }}
+              >
                 {canPick ? (
                   <DropdownMenuItem disabled={busy !== null} onSelect={() => setPicking(true)}>
                     <MousePointerClick aria-hidden="true" />
@@ -623,6 +675,24 @@ export function SessionReader({
                       }
                     >
                       Blur outside the part
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem
+                      checked={showEveryonePartFullScreen}
+                      disabled={busy !== null}
+                      onSelect={keepOpen}
+                      onCheckedChange={(checked) =>
+                        void run(
+                          "everyone-fullscreen",
+                          () =>
+                            setSettings({
+                              sessionId,
+                              showEveryonePartFullScreen: checked,
+                            }),
+                          "The setting couldn't change.",
+                        )
+                      }
+                    >
+                      Show everyone&apos;s part full screen
                     </DropdownMenuCheckboxItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel>Reading time before Done reading</DropdownMenuLabel>
@@ -775,21 +845,38 @@ export function SessionReader({
       sidePanel={<PresentQueuePanel queue={queue} viewerUserId={viewerUserId} />}
       sidePanelLabel="Queue"
       sidePanelCount={waitingCount}
-      onFocusText={setFocusText}
+      onFocusText={handleFocusText}
       picking={picking}
       onPick={pickStart}
       onPickCancel={cancelPick}
     />
-    {showTurnView && focusText ? (
+    {showTurnView ? (
       <TurnFocusView
         paragraphs={focusText}
         partLabel={partLabel}
         wordCount={wordCount}
         requiredMs={requiredMs}
         remainingMs={remainingMs}
+        reader={currentReader ? { name: currentReader.name, isViewer: viewerIsReading } : null}
         nextReaderName={nextReader && !viewerIsNext ? nextReader.name : null}
+        viewerIsNext={viewerIsNext}
+        stayOpen={stayOpen}
         busy={busy === "finish"}
+        moveOn={
+          primaryAction && !viewerIsReading
+            ? {
+                label: primaryAction.label,
+                busy: busy === primaryAction.busyKey,
+                disabled: busy !== null || primaryAction.disabled,
+                onClick: primaryAction.onClick,
+              }
+            : null
+        }
         reducedMotion={reducedMotion}
+        language={bookLanguage}
+        wordsSavedCount={isParticipant ? wordsSavedCount : undefined}
+        onSaveWord={isParticipant && !isSessionEnded ? saveWord : undefined}
+        onStayOpenChange={changeStayOpen}
         onDone={finishTurn}
         onClose={closeTurnView}
       />
