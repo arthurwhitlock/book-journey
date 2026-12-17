@@ -7,13 +7,14 @@
  * after a click (browsers block sound before that) and never when sound is off.
  */
 
-export type RoomSound = "hover" | "slide" | "open" | "close";
+export type RoomSound = "hover" | "slide" | "open" | "close" | "page";
 
 const FILES: Record<RoomSound, string> = {
   hover: "/sounds/shelf-hover.mp3",
   slide: "/sounds/shelf-slide.mp3",
   open: "/sounds/shelf-open.mp3",
   close: "/sounds/shelf-close.mp3",
+  page: "/sounds/page-turn.mp3",
 };
 
 const VOLUME: Record<RoomSound, number> = {
@@ -21,6 +22,7 @@ const VOLUME: Record<RoomSound, number> = {
   slide: 0.3,
   open: 0.32,
   close: 0.3,
+  page: 0.35,
 };
 
 const AMBIENCE_FILE = "/sounds/room-ambience.mp3";

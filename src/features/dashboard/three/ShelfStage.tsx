@@ -9,20 +9,27 @@ import type { RoomPalette } from "@/components/background/themes";
 import {
   getPageEdgeTexture,
   makeCoverTexture,
+  makeInsidePageTexture,
   makeNoteTexture,
   makePageTexture,
   makeSignTexture,
   makeSpineTexture,
+  type InsidePage,
   type PageButton,
   type PageHitBox,
 } from "./shelfTextures";
+
+/** What is written inside the open book: its own text set as pages, or a short note. */
+export type ShelfInside = { pages: InsidePage[]; index: number; note?: string[] };
 
 /**
  * The dashboard inside the 3D room. The two bookcases on the back wall are the
  * menu: the left one holds the sessions you host (and a blank notebook to start a
  * new one), the right one holds sessions you can join. Each session is a book.
  * Take one out and it comes to you; drag it to turn it around, click it to open
- * it, and the first page shows what it is with buttons to act on it.
+ * it. Inside the cover is what it is, with buttons to act on it; the right-hand
+ * page holds the book's own text from where the group is reading, and the
+ * corners turn the pages.
  *
  * The page around it (ShelfDashboard) owns the state, so the same actions work
  * from the keyboard and screen readers.
@@ -44,6 +51,16 @@ export type ShelfBookItem = {
   /** A fixed cover colour; otherwise one from the room's palette. */
   color?: string;
   page: { heading: string; lines: string[]; buttons: PageButton[] };
+  /** Where the text inside the book comes from: a session's shared book file. */
+  source?: {
+    sessionId: string;
+    format?: "epub" | "pdf";
+    passage?: { section: number; start: number; end: number };
+    synopsis?: string;
+    /** Only people in the session can open its book file. */
+    member: boolean;
+    ended?: boolean;
+  };
 };
 
 export type ShelfStageProps = {
@@ -54,6 +71,8 @@ export type ShelfStageProps = {
   hoveredId: string | null;
   selectedId: string | null;
   opened: boolean;
+  /** The pages inside the book in your hands. */
+  inside: ShelfInside | null;
   focusShelf: ShelfId | null;
   reducedMotion: boolean;
   onHover: (id: string | null) => void;
@@ -75,6 +94,9 @@ const BOOK_DEPTH = 0.26;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
 const OPEN_ANGLE = -Math.PI * 0.86;
+/** A turning page comes to rest just above the open cover. */
+const LEAF_END = -Math.PI * 0.84;
+const LEAF_SPEED = 5.2;
 /** Board thickness, how far the boards stand past the pages, and how far the spine bulges. */
 const BOARD = 0.0075;
 const SQUARE = 0.006;
@@ -137,6 +159,7 @@ function ShelfBook({
   hovered,
   selected,
   opened,
+  inside,
   turn,
   reducedMotion,
   onHover,
@@ -151,6 +174,7 @@ function ShelfBook({
   hovered: boolean;
   selected: boolean;
   opened: boolean;
+  inside: ShelfInside | null;
   turn: RefObject<Turn>;
   reducedMotion: boolean;
   onHover: (id: string | null) => void;
@@ -197,6 +221,7 @@ function ShelfBook({
             lines: item.page.lines,
             buttons: item.page.buttons,
             accent,
+            side: "left",
           })
         : null,
     [selected, item.page, item.title, accent],
@@ -205,6 +230,90 @@ function ShelfBook({
   const hitBoxes = useRef<PageHitBox[]>([]);
   hitBoxes.current = page?.boxes ?? [];
 
+  // The book's own pages, drawn when first seen and kept while the book is open.
+  const insidePages = inside?.pages ?? null;
+  const insideNote = inside?.note ?? null;
+  const pageCache = useMemo(() => {
+    const made = new Map<number, ReturnType<typeof makeInsidePageTexture>>();
+    const get = (index: number) => {
+      let found = made.get(index);
+      if (!found) {
+        found = makeInsidePageTexture({
+          page: insidePages?.[index] ?? null,
+          number: index + 1,
+          total: insideNote ? 0 : insidePages?.length ?? 0,
+          title: item.title,
+          note: insideNote ?? undefined,
+          accent,
+        });
+        made.set(index, found);
+      }
+      return found;
+    };
+    return { get, made };
+  }, [insidePages, insideNote, item.title, accent]);
+  useEffect(
+    () => () => {
+      for (const made of pageCache.made.values()) made.texture.dispose();
+    },
+    [pageCache],
+  );
+
+  const rightMat = useRef<THREE.MeshStandardMaterial>(null);
+  const leafMat = useRef<THREE.MeshStandardMaterial>(null);
+  const leafGroup = useRef<THREE.Group>(null);
+  const shownIndex = useRef(0);
+  const textBoxes = useRef<PageHitBox[]>([]);
+  // A page in flight: it turns from one angle to the other, then the page under it settles.
+  const leaf = useRef<{ from: number; to: number; t: number; settle: number | null } | null>(null);
+  const wantedIndex = selected && inside ? Math.max(0, Math.min(inside.index, (inside.pages.length || 1) - 1)) : 0;
+
+  function showRight(index: number) {
+    shownIndex.current = index;
+    const made = pageCache.get(index);
+    textBoxes.current = made.boxes;
+    if (rightMat.current) {
+      rightMat.current.map = made.texture;
+      rightMat.current.needsUpdate = true;
+    }
+  }
+
+  // A new set of pages (another book, or the text has loaded) starts without a turn.
+  useEffect(() => {
+    if (!selected) return;
+    leaf.current = null;
+    if (leafGroup.current) leafGroup.current.visible = false;
+    showRight(wantedIndex);
+    invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageCache, selected]);
+
+  // Turning to another page: forward, the old page lifts off and travels to the left;
+  // back, the earlier page comes over from the left and lands on the right.
+  useEffect(() => {
+    if (!selected) return;
+    const from = shownIndex.current;
+    if (wantedIndex === from) return;
+    if (reducedMotion || !opened || !leafMat.current || !leafGroup.current) {
+      showRight(wantedIndex);
+      invalidate();
+      return;
+    }
+    const forward = wantedIndex > from;
+    leafMat.current.map = pageCache.get(forward ? from : wantedIndex).texture;
+    leafMat.current.needsUpdate = true;
+    if (forward) {
+      showRight(wantedIndex);
+      leaf.current = { from: 0, to: LEAF_END, t: 0, settle: null };
+    } else {
+      leaf.current = { from: LEAF_END, to: 0, t: 0, settle: wantedIndex };
+    }
+    leafGroup.current.visible = true;
+    leafGroup.current.rotation.y = leaf.current.from;
+    invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedIndex]);
+
   const goalPos = useMemo(() => new THREE.Vector3(), []);
   const goalQuat = useMemo(() => new THREE.Quaternion(), []);
   const faceCamera = useMemo(() => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2), []);
@@ -212,6 +321,7 @@ function ShelfBook({
   const turnEuler = useMemo(() => new THREE.Euler(0, 0, 0, "YXZ"), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
   const down = useMemo(() => new THREE.Vector3(), []);
+  const right = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     // Start on the shelf.
@@ -247,6 +357,11 @@ function ShelfBook({
       turnQuat.setFromEuler(turnEuler);
       goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
       goalScale = INSPECT_SCALE * (distance / INSPECT_DISTANCE);
+      // Open, the two pages meet at the spine; move the book so the spread is centred.
+      if (opened) {
+        right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+        goalPos.addScaledVector(right, (D / 2) * goalScale);
+      }
     } else {
       goalPos.copy(slot.position);
       if (hovered) goalPos.z += 0.12;
@@ -263,8 +378,23 @@ function ShelfBook({
       hinge.current.rotation.y += (hingeGoal - hinge.current.rotation.y) * hk;
     }
 
+    let turning = false;
+    const flying = leaf.current;
+    if (flying && leafGroup.current) {
+      flying.t = Math.min(1, flying.t + dt * LEAF_SPEED * 0.5);
+      const e = flying.t < 0.5 ? 2 * flying.t * flying.t : 1 - Math.pow(-2 * flying.t + 2, 2) / 2;
+      leafGroup.current.rotation.y = flying.from + (flying.to - flying.from) * e;
+      if (flying.t >= 1) {
+        if (flying.settle !== null) showRight(flying.settle);
+        leaf.current = null;
+        leafGroup.current.visible = false;
+      }
+      turning = true;
+    }
+
     const t = turn.current!;
     const moving =
+      turning ||
       g.position.distanceToSquared(goalPos) > 1e-7 ||
       Math.abs(g.quaternion.angleTo(goalQuat)) > 1e-4 ||
       Math.abs(goalScale - s) > 1e-4 ||
@@ -274,13 +404,25 @@ function ShelfBook({
   });
 
   // Dragging turns the book; a click without moving opens it, or presses a page button.
-  const press = useRef<{ x: number; y: number; moved: boolean; uv: THREE.Vector2 | null } | null>(null);
+  const press = useRef<{
+    x: number;
+    y: number;
+    moved: boolean;
+    uv: THREE.Vector2 | null;
+    side: "info" | "text" | null;
+  } | null>(null);
 
   function handlePointerDown(event: ThreeEvent<PointerEvent>) {
     event.stopPropagation();
     if (!selected) return;
-    const isPage = event.object.userData.page === true;
-    press.current = { x: event.clientX, y: event.clientY, moved: false, uv: isPage && event.uv ? event.uv.clone() : null };
+    const side = event.object.userData.page as "info" | "text" | undefined;
+    press.current = {
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+      uv: side && event.uv ? event.uv.clone() : null,
+      side: side ?? null,
+    };
     const startYaw = turn.current!.goalYaw;
     const startPitch = turn.current!.goalPitch;
     document.body.style.cursor = "grabbing";
@@ -307,7 +449,8 @@ function ShelfBook({
       press.current = null;
       if (!p || p.moved) return;
       if (opened && p.uv) {
-        const hit = hitBoxes.current.find(
+        const boxes = p.side === "text" ? textBoxes.current : hitBoxes.current;
+        const hit = boxes.find(
           (box) => p.uv!.x >= box.u0 && p.uv!.x <= box.u1 && p.uv!.y >= box.v0 && p.uv!.y <= box.v1,
         );
         if (hit) {
@@ -389,16 +532,29 @@ function ShelfBook({
           emissiveIntensity={hovered ? 0.22 : 0}
         />
       </mesh>
-      {/* first page, under the front cover */}
-      {page ? (
+      {/* right-hand page under the front cover: the book's own text */}
+      {selected ? (
         <mesh
           position={[T / 2 - BOARD - 0.0012, 0, spineZ - inner / 2 - 0.002]}
           rotation={[0, Math.PI / 2, 0]}
-          userData={{ page: true }}
+          userData={{ page: "text" }}
         >
           <planeGeometry args={[inner - SQUARE - 0.006, H - SQUARE * 2 - 0.006]} />
-          <meshStandardMaterial map={page.texture} roughness={0.95} />
+          <meshStandardMaterial ref={rightMat} color="#ffffff" roughness={0.95} />
         </mesh>
+      ) : null}
+      {/* a page being turned, hinged at the spine */}
+      {selected ? (
+        <group ref={leafGroup} position={[T / 2 - BOARD - 0.0006, 0, spineZ - 0.002]} visible={false}>
+          <mesh position={[0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]}>
+            <planeGeometry args={[inner - SQUARE - 0.006, H - SQUARE * 2 - 0.006]} />
+            <meshStandardMaterial ref={leafMat} color="#ffffff" roughness={0.95} />
+          </mesh>
+          <mesh position={[-0.0004, 0, -inner / 2]} rotation={[0, -Math.PI / 2, 0]}>
+            <planeGeometry args={[inner - SQUARE - 0.006, H - SQUARE * 2 - 0.006]} />
+            <meshStandardMaterial color="#efe5d1" roughness={0.95} />
+          </mesh>
+        </group>
       ) : null}
       {/* front board, hinged at the spine */}
       <group ref={hinge} position={[T / 2 - BOARD / 2, 0, spineZ]}>
@@ -411,10 +567,18 @@ function ShelfBook({
             <meshPhysicalMaterial map={cover} roughness={0.5} clearcoat={0.35} clearcoatRoughness={0.45} />
           </mesh>
         ) : null}
-        {/* the inside of the cover, seen when it is open */}
-        <mesh position={[-BOARD / 2 - 0.0004, 0, -inner / 2]} rotation={[0, -Math.PI / 2, 0]}>
+        {/* the inside of the cover, seen when it is open: what this book is, with its buttons */}
+        <mesh
+          position={[-BOARD / 2 - 0.0004, 0, -inner / 2]}
+          rotation={[0, -Math.PI / 2, 0]}
+          userData={page ? { page: "info" } : undefined}
+        >
           <planeGeometry args={[inner - 0.003, H - 0.003]} />
-          <meshStandardMaterial color="#e6d8bb" roughness={0.95} />
+          {page ? (
+            <meshStandardMaterial map={page.texture} roughness={0.95} />
+          ) : (
+            <meshStandardMaterial color="#e6d8bb" roughness={0.95} />
+          )}
         </mesh>
       </group>
     </group>
@@ -627,6 +791,7 @@ export default function ShelfStage({
   hoveredId,
   selectedId,
   opened,
+  inside,
   focusShelf,
   reducedMotion,
   onHover,
@@ -688,6 +853,7 @@ export default function ShelfStage({
             hovered={hoveredId === item.id}
             selected={selectedId === item.id}
             opened={opened}
+            inside={selectedId === item.id ? inside : null}
             turn={turn}
             reducedMotion={reducedMotion}
             onHover={onHover}

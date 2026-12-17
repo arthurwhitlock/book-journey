@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidate } from "@react-three/fiber";
-import { BookOpen, BookX, LayoutList, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
+import { BookOpen, BookX, ChevronLeft, ChevronRight, LayoutList, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
@@ -23,8 +23,11 @@ import {
   startRoomAmbience,
   stopRoomAmbience,
 } from "../lib/roomSounds";
-import type { ShelfBookItem, ShelfId, ShelfZoom } from "../three/ShelfStage";
+import { loadBookInside, type BookInsideText } from "../lib/bookInside";
+import type { ShelfBookItem, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
+import { layoutInsidePages } from "../three/shelfTextures";
 import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
 
 /** three.js and the shelves load only when the 3D dashboard is used. */
 const ShelfStage = lazy(() => import("../three/ShelfStage"));
@@ -50,6 +53,21 @@ function useReducedMotion() {
     return () => query.removeEventListener("change", update);
   }, []);
   return reduced;
+}
+
+/** The list queries send the whole session; these are the parts that say where its book file is. */
+type BookFileFields = {
+  sharedBook?: { format: "epub" | "pdf"; storageId?: string };
+  passage?: { section: number; start: number; end: number };
+};
+
+function bookFileOf(session: object) {
+  const fields = session as BookFileFields;
+  const passage = fields.passage;
+  return {
+    format: fields.sharedBook?.storageId ? fields.sharedBook.format : undefined,
+    passage: passage ? { section: passage.section, start: passage.start, end: passage.end } : undefined,
+  };
 }
 
 const TIPS_ID = "extra:tips";
@@ -123,6 +141,13 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         coverUrl: session.bookCoverUrl,
         live: active,
         seed: hashSeed(session._id),
+        source: {
+          sessionId: session._id,
+          ...bookFileOf(session),
+          synopsis: session.synopsis,
+          member: true,
+          ended: !active,
+        },
         page: {
           heading: active ? "You host this · live" : "You hosted this · ended",
           lines: [
@@ -130,6 +155,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
             `${readers} ${readers === 1 ? "reader" : "readers"} joined`,
             active && session.currentReaderName ? `Reading now: ${session.currentReaderName}` : "",
             active && session.activeQueueCount ? `${session.activeQueueCount} in the turn order` : "",
+            active && bookFileOf(session).passage ? "The marked lines on the right are being read now." : "",
           ].filter(Boolean),
           buttons: [
             { id: "enter", label: active ? "Enter the room" : "Open the room", primary: true },
@@ -154,9 +180,19 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         coverUrl: session.bookCoverUrl,
         live: true,
         seed: hashSeed(session._id),
+        source: {
+          sessionId: session._id,
+          ...bookFileOf(session),
+          synopsis: session.synopsis,
+          member: true,
+        },
         page: {
           heading: "You joined this · live",
-          lines: [session.hostName ? `Hosted by ${session.hostName}` : "", session.title && session.title !== session.bookTitle ? `Book: ${session.bookTitle}` : ""].filter(Boolean),
+          lines: [
+            session.hostName ? `Hosted by ${session.hostName}` : "",
+            session.title && session.title !== session.bookTitle ? `Book: ${session.bookTitle}` : "",
+            bookFileOf(session).passage ? "The marked lines on the right are being read now." : "",
+          ].filter(Boolean),
           buttons: [
             { id: "enter", label: "Enter the room", primary: true },
             { id: "back", label: "Put it back" },
@@ -176,6 +212,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         coverUrl: session.bookCoverUrl,
         live: true,
         seed: hashSeed(session.id),
+        source: { sessionId: session.id, member: false },
         page: {
           heading: session.isPasscodeProtected ? "Live · needs a passcode" : "Live · open to join",
           lines: [
@@ -237,6 +274,88 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   const hovered = hoveredId ? bookById.get(hoveredId) ?? null : null;
   const loading = mine === undefined || joined === undefined || live === undefined;
   const joinCount = books.filter((b) => b.shelf === "join").length;
+
+  // The text inside the book in your hands: its shared file, read from where the group is.
+  const source = selected?.source;
+  const fileUrl = useQuery(
+    api.reading.getSharedBookUrlServer,
+    source?.member && source.format && !source.ended ? { sessionId: source.sessionId as Id<"sessions"> } : "skip",
+  );
+  const passageKey = source?.passage ? `${source.passage.section}:${source.passage.start}:${source.passage.end}` : "";
+  const [insideText, setInsideText] = useState<{ key: string; text: BookInsideText | null; failed: boolean } | null>(
+    null,
+  );
+  const insideKey = fileUrl && source?.format ? `${source.sessionId}|${passageKey}` : "";
+  useEffect(() => {
+    if (!insideKey || !fileUrl || !source?.format) return;
+    let cancelled = false;
+    loadBookInside(fileUrl, source.format, source.passage)
+      .then((text) => {
+        if (!cancelled) setInsideText({ key: insideKey, text, failed: false });
+      })
+      .catch(() => {
+        if (!cancelled) setInsideText({ key: insideKey, text: null, failed: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // passageKey stands for source.passage
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insideKey, fileUrl]);
+
+  const srcId = source?.sessionId;
+  const srcMember = source?.member ?? false;
+  const srcEnded = source?.ended ?? false;
+  const srcFormat = source?.format;
+  const srcSynopsis = source?.synopsis;
+  const insideLayout = useMemo((): { pages: ShelfInside["pages"]; first: number; note?: string[] } | null => {
+    if (!selectedId) return null;
+    if (!srcId) return { pages: [{ lines: [] }], first: 0 };
+    if (!srcMember) return { pages: [], first: 0, note: ["Join the session", "to read the book inside."] };
+    if (srcEnded) return { pages: [], first: 0, note: ["This reading has ended,", "so its book is closed now."] };
+    if (!srcFormat) {
+      if (!srcSynopsis) return { pages: [], first: 0, note: ["The host hasn't added", "the book file yet."] };
+      const about = layoutInsidePages([
+        { text: "About this book", heading: true },
+        { text: srcSynopsis },
+        { text: "The host hasn't added the book file yet." },
+      ]);
+      return { pages: about.pages, first: 0 };
+    }
+    if (fileUrl === null) return { pages: [], first: 0, note: ["The book file isn't", "shared right now."] };
+    const ready = insideText && insideText.key === insideKey ? insideText : null;
+    if (!ready) return { pages: [], first: 0, note: ["Opening the book…"] };
+    if (ready.failed || !ready.text || ready.text.paragraphs.length === 0) {
+      return { pages: [], first: 0, note: ["This book couldn't be opened here.", "It still opens in the room."] };
+    }
+    const laid = layoutInsidePages(ready.text.paragraphs);
+    return { pages: laid.pages, first: laid.firstCurrentPage };
+  }, [selectedId, srcId, srcMember, srcEnded, srcFormat, srcSynopsis, insideText, insideKey, fileUrl]);
+
+  const [insideIndex, setInsideIndex] = useState(0);
+  const insideCount = insideLayout?.note ? 0 : insideLayout?.pages.length ?? 0;
+  const insideCountRef = useRef(0);
+  insideCountRef.current = insideCount;
+  // A new book, or new text, opens where the group is reading.
+  useEffect(() => {
+    setInsideIndex(insideLayout?.first ?? 0);
+  }, [insideLayout]);
+
+  const inside = useMemo<ShelfInside | null>(
+    () =>
+      insideLayout
+        ? { pages: insideLayout.pages, index: insideIndex, note: insideLayout.note }
+        : null,
+    [insideLayout, insideIndex],
+  );
+
+  const turnPage = useCallback((step: 1 | -1) => {
+    setInsideIndex((prev) => {
+      const next = Math.max(0, Math.min(insideCountRef.current - 1, prev + step));
+      if (next !== prev) playRoomSound("page", soundRef.current);
+      return next;
+    });
+  }, []);
 
   // A book that went away (session deleted) is put back.
   useEffect(() => {
@@ -302,9 +421,13 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           .catch(() => toast.error("The invite link couldn't be copied."));
       } else if (actionId === "support") {
         window.open(SUPPORT_URL, "_blank", "noopener,noreferrer");
+      } else if (actionId === "page-next") {
+        turnPage(1);
+      } else if (actionId === "page-prev") {
+        turnPage(-1);
       }
     },
-    [putBack, router],
+    [putBack, router, turnPage],
   );
 
   const handleFocusShelf = useCallback((shelf: ShelfId | null) => {
@@ -346,6 +469,11 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         zoomBy(-1);
         return;
       }
+      if (!typing && opened && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+        event.preventDefault();
+        turnPage(event.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
       if (event.key !== "Escape") return;
       if (opened) toggleOpen();
       else if (selectedId) putBack();
@@ -353,7 +481,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [opened, selectedId, focusShelf, createOpen, toggleOpen, putBack, zoomBy]);
+  }, [opened, selectedId, focusShelf, createOpen, toggleOpen, putBack, zoomBy, turnPage]);
 
   const emptyJoinText = !loading && joinCount === 0 ? ["No live sessions", "right now"] : null;
 
@@ -368,6 +496,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           hoveredId={hoveredId}
           selectedId={selectedId}
           opened={opened}
+          inside={inside}
           focusShelf={focusShelf}
           reducedMotion={reducedMotion}
           onHover={handleHover}
@@ -386,6 +515,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     hoveredId,
     selectedId,
     opened,
+    inside,
     focusShelf,
     reducedMotion,
     handleHover,
@@ -431,7 +561,11 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           <div className="mr-1 min-w-0 max-w-64">
             <p className="truncate font-display text-base leading-tight text-foreground">{selected.title}</p>
             <p className="truncate text-xs text-muted-foreground">
-              {opened ? "Press a button on the page, or here" : "Drag the book to turn it, click it to open"}
+              {opened
+                ? insideCount > 1
+                  ? `Page ${insideIndex + 1} of ${insideCount} · arrow keys turn the page`
+                  : "Press a button on the page, or here"
+                : "Drag the book to turn it, click it to open"}
             </p>
           </div>
           {selected.page.buttons
@@ -447,6 +581,30 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
                 {button.label}
               </Button>
             ))}
+          {opened && insideCount > 1 ? (
+            <>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                onClick={() => turnPage(-1)}
+                disabled={insideIndex === 0}
+                aria-label="Previous page"
+              >
+                <ChevronLeft aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                onClick={() => turnPage(1)}
+                disabled={insideIndex >= insideCount - 1}
+                aria-label="Next page"
+              >
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </>
+          ) : null}
           <Button type="button" size="sm" variant="ghost" onClick={toggleOpen} aria-pressed={opened}>
             {opened ? <BookX aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
             {opened ? "Close book" : "Open book"}
