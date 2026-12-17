@@ -37,6 +37,7 @@ import {
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionHeaderCardProps = {
   session: SessionListItem;
@@ -319,7 +320,7 @@ export const SessionHeaderCard = memo(function SessionHeaderCard({
       setIsEditOpen(false);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to update session",
+        userErrorMessage(error, "Failed to update session"),
       );
     } finally {
       setIsSaving(false);

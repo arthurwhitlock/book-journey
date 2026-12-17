@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
@@ -32,7 +32,7 @@ async function getSessionByIdOrThrow(
   const session = await ctx.db.get(sessionId);
 
   if (!session) {
-    throw new Error("Session not found.");
+    throw new ConvexError("Session not found.");
   }
 
   return session;
@@ -40,7 +40,7 @@ async function getSessionByIdOrThrow(
 
 function assertSessionActive(session: { status: "active" | "ended" }) {
   if (session.status === "ended") {
-    throw new Error("Session has ended.");
+    throw new ConvexError("Session has ended.");
   }
 }
 
@@ -65,7 +65,7 @@ async function getParticipantBySessionAndUserOrThrow(
   const participant = await getParticipantBySessionAndUser(ctx, sessionId, userId);
 
   if (!participant) {
-    throw new Error("Join session first.");
+    throw new ConvexError("Join session first.");
   }
 
   return participant;
@@ -185,7 +185,7 @@ async function assertPasscodeGrantForQueueMutation(
   const hasGrant = await hasActivePasscodeGrant(ctx, sessionId, viewerId);
 
   if (!hasGrant) {
-    throw new Error("Passcode verification required.");
+    throw new ConvexError("Passcode verification required.");
   }
 }
 
@@ -259,7 +259,7 @@ export const joinQueueServer = mutation({
     const inserted = await ctx.db.get(insertedId);
 
     if (!inserted) {
-      throw new Error("Failed to create queue entry.");
+      throw new ConvexError("Failed to create queue entry.");
     }
 
     await clearExtraReaders(ctx, args.sessionId);
@@ -355,11 +355,11 @@ export const skipMyTurnServer = mutation({
       .unique();
 
     if (!existing) {
-      throw new Error("Queue entry not found.");
+      throw new ConvexError("Queue entry not found.");
     }
 
     if (existing.status !== "reading") {
-      throw new Error("Only current reader can skip turn.");
+      throw new ConvexError("Only current reader can skip turn.");
     }
 
     await ctx.db.patch(existing._id, {
@@ -456,7 +456,7 @@ export const advanceQueueServer = mutation({
     );
 
     if (participant.role !== "host" && participant.role !== "moderator") {
-      throw new Error("Only host or moderator can advance queue.");
+      throw new ConvexError("Only host or moderator can advance queue.");
     }
 
     return advanceTurn(ctx, session);
@@ -483,7 +483,7 @@ export const finishMyTurnServer = mutation({
       .unique();
 
     if (item?.status !== "reading") {
-      throw new Error("It isn't your turn right now.");
+      throw new ConvexError("It isn't your turn right now.");
     }
 
     return advanceTurn(ctx, session);
@@ -507,7 +507,7 @@ export const addUserToQueueServer = mutation({
     );
 
     if (actorParticipant.role !== "host" && actorParticipant.role !== "moderator") {
-      throw new Error("Only host or moderator can add participants to queue.");
+      throw new ConvexError("Only host or moderator can add participants to queue.");
     }
 
     const targetParticipant = await getParticipantBySessionAndUser(
@@ -517,7 +517,7 @@ export const addUserToQueueServer = mutation({
     );
 
     if (!targetParticipant) {
-      throw new Error("Target user is not a participant.");
+      throw new ConvexError("Target user is not a participant.");
     }
 
     await normalizeQueuePositions(ctx, args.sessionId);
@@ -552,7 +552,7 @@ export const addUserToQueueServer = mutation({
     const inserted = await ctx.db.get(insertedId);
 
     if (!inserted) {
-      throw new Error("Failed to create queue entry.");
+      throw new ConvexError("Failed to create queue entry.");
     }
 
     await clearExtraReaders(ctx, args.sessionId);
@@ -578,7 +578,7 @@ export const removeFromQueueServer = mutation({
     );
 
     if (actorParticipant.role !== "host" && actorParticipant.role !== "moderator") {
-      throw new Error("Only host or moderator can remove participants from queue.");
+      throw new ConvexError("Only host or moderator can remove participants from queue.");
     }
 
     const existing = await ctx.db
@@ -652,7 +652,7 @@ export const setMySkipTagServer = mutation({
       .unique();
 
     if (!queueItem) {
-      throw new Error("Join queue first.");
+      throw new ConvexError("Join queue first.");
     }
 
     const normalizedReason = args.reason?.trim();
@@ -759,7 +759,7 @@ export const reorderQueueServer = mutation({
     );
 
     if (participant.role !== "host" && participant.role !== "moderator") {
-      throw new Error("Only host or moderator can reorder queue.");
+      throw new ConvexError("Only host or moderator can reorder queue.");
     }
 
     const queue = await getQueueItemsByPosition(ctx, args.sessionId);
@@ -773,7 +773,7 @@ export const reorderQueueServer = mutation({
     ];
 
     if (orderedUserIds.length !== queue.length) {
-      throw new Error("Reorder list must contain all queue members.");
+      throw new ConvexError("Reorder list must contain all queue members.");
     }
 
     const queueByUser = new Map(
@@ -784,7 +784,7 @@ export const reorderQueueServer = mutation({
       const item = queueByUser.get(orderedUserIds[i].toString());
 
       if (!item) {
-        throw new Error("User not found in queue.");
+        throw new ConvexError("User not found in queue.");
       }
 
       if (item.position !== i) {
@@ -803,7 +803,7 @@ async function assertCanManageQueue(ctx: MutationCtx, sessionId: Id<"sessions">)
   const actor = await upsertViewerProfile(ctx);
   const participant = await getParticipantBySessionAndUserOrThrow(ctx, sessionId, actor._id);
   if (participant.role !== "host" && participant.role !== "moderator") {
-    throw new Error("Only host or moderator can do this.");
+    throw new ConvexError("Only host or moderator can do this.");
   }
   return session;
 }
@@ -866,7 +866,7 @@ export const hostPostponeServer = mutation({
     const item = queue.find((entry) => entry.userId === args.targetUserId);
     if (!item || item.status === "done") return null;
     const next = queue.find((entry) => entry.position > item.position && canBeSelectedAsReader(entry));
-    if (!next) throw new Error("Nobody is waiting after them.");
+    if (!next) throw new ConvexError("Nobody is waiting after them, so there is no place to move them back to.");
 
     await ctx.db.patch(item._id, { position: next.position });
     await ctx.db.patch(next._id, { position: item.position });

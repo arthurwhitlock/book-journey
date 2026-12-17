@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type AdvanceQueueButtonProps = {
   isHost: boolean;
@@ -24,7 +25,7 @@ export function AdvanceQueueButton({ isHost, onAdvance }: AdvanceQueueButtonProp
     try {
       await onAdvance();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to advance queue.";
+      const message = userErrorMessage(error, "Failed to advance queue.");
       setErrorMessage(message);
     } finally {
       setIsSubmitting(false);

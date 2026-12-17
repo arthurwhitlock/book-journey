@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type JoinSessionButtonProps = {
   isParticipant: boolean;
@@ -29,7 +30,7 @@ export function JoinSessionButton({
     try {
       await onJoin();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to join session.";
+      const message = userErrorMessage(error, "Failed to join session.");
       setErrorMessage(message);
     } finally {
       setIsSubmitting(false);

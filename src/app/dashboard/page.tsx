@@ -27,6 +27,7 @@ import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { cn } from "@/lib/utils";
 import { api } from "../../../convex/_generated/api";
+import { userErrorMessage } from "@/lib/errorMessage";
 
 type DashboardLayout = "shelves" | "list";
 const LAYOUT_STORAGE_KEY = "bj-dashboard-layout";
@@ -107,7 +108,7 @@ export default function DashboardPage() {
         await upsertCurrentUser({});
       } catch (error) {
         const message =
-          error instanceof Error ? error.message : "Failed to sync profile.";
+          userErrorMessage(error, "Failed to sync profile.");
         setProfileSyncError(message);
       }
     }
