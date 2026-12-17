@@ -36,11 +36,11 @@ export function SessionStatePage({
       <div className={BACKDROP} aria-hidden="true" />
       <section
         aria-labelledby="session-state-title"
-        className="w-full max-w-md rounded-3xl border border-black/8 bg-white/70 p-7 text-center shadow-sm backdrop-blur-xl animate-in fade-in zoom-in-95 duration-300 motion-reduce:animate-none dark:border-white/12 dark:bg-[#0d1222]/70 sm:p-9"
+        className="w-full max-w-md rounded-md border border-border bg-card p-7 text-center shadow-sm animate-in fade-in zoom-in-95 duration-300 motion-reduce:animate-none sm:p-9"
       >
         <div
           className={cn(
-            "mx-auto mb-5 grid size-16 place-items-center rounded-2xl [&_svg]:size-8",
+            "mx-auto mb-5 grid size-16 place-items-center rounded-md [&_svg]:size-8",
             tone === "danger"
               ? "bg-red-500/12 text-red-600 dark:text-red-400"
               : tone === "warning"
@@ -91,8 +91,8 @@ export function SessionRoomSkeleton({ label = "Loading the session room" }: { la
         {label}…
       </p>
       <div className="mx-auto flex h-dvh w-full max-w-[1600px] flex-col gap-3 px-3 py-3 sm:px-5 sm:py-4">
-        <div className="flex items-center gap-3 rounded-2xl border border-black/8 bg-white/55 px-4 py-3 backdrop-blur-md dark:border-white/12 dark:bg-white/6">
-          <Skeleton className="size-9 rounded-xl" />
+        <div className="flex items-center gap-3 rounded-md border border-border bg-card px-4 py-3">
+          <Skeleton className="size-9 rounded-md" />
           <div className="flex-1 space-y-2">
             <Skeleton className="h-4 w-48" />
             <Skeleton className="h-3 w-32" />
@@ -100,8 +100,8 @@ export function SessionRoomSkeleton({ label = "Loading the session room" }: { la
           <Skeleton className="h-9 w-24 rounded-full" />
         </div>
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)]">
-          <div className="flex min-h-[50vh] flex-col gap-3 rounded-2xl border border-black/8 bg-white/55 p-4 backdrop-blur-md dark:border-white/12 dark:bg-white/6">
-            <Skeleton className="h-12 w-full rounded-xl" />
+          <div className="flex min-h-[50vh] flex-col gap-3 rounded-md border border-border bg-card p-4">
+            <Skeleton className="h-12 w-full rounded-md" />
             <div className="flex-1 space-y-3 px-2 py-4 sm:px-10">
               {["w-full", "w-11/12", "w-full", "w-10/12", "w-full", "w-9/12", "w-full", "w-11/12"].map(
                 (width, index) => (
@@ -109,10 +109,10 @@ export function SessionRoomSkeleton({ label = "Loading the session room" }: { la
                 ),
               )}
             </div>
-            <Skeleton className="h-10 w-full rounded-xl" />
+            <Skeleton className="h-10 w-full rounded-md" />
           </div>
-          <div className="hidden flex-col gap-3 rounded-2xl border border-black/8 bg-white/55 p-4 backdrop-blur-md dark:border-white/12 dark:bg-white/6 lg:flex">
-            <Skeleton className="h-9 w-full rounded-xl" />
+          <div className="hidden flex-col gap-3 rounded-md border border-border bg-card p-4 lg:flex">
+            <Skeleton className="h-9 w-full rounded-md" />
             {Array.from({ length: 5 }).map((_, index) => (
               <div key={index} className="flex items-center gap-3">
                 <Skeleton className="size-8 rounded-full" />

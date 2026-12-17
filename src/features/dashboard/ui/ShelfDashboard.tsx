@@ -3,7 +3,8 @@
 import { useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, BookX, LayoutList, Undo2, Volume2, VolumeX } from "lucide-react";
+import { invalidate } from "@react-three/fiber";
+import { BookOpen, BookX, LayoutList, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
@@ -22,13 +23,16 @@ import {
   startRoomAmbience,
   stopRoomAmbience,
 } from "../lib/roomSounds";
-import type { ShelfBookItem, ShelfId } from "../three/ShelfStage";
+import type { ShelfBookItem, ShelfId, ShelfZoom } from "../three/ShelfStage";
 import { api } from "../../../../convex/_generated/api";
 
 /** three.js and the shelves load only when the 3D dashboard is used. */
 const ShelfStage = lazy(() => import("../three/ShelfStage"));
 
 const MAX_PER_SHELF = 40;
+/** How close the camera starts to a bookcase you look at (0 far, 1 close). */
+const FOCUS_ZOOM = 0.55;
+const ZOOM_STEP = 0.2;
 
 function hashSeed(id: string) {
   let h = 0;
@@ -68,7 +72,9 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
-  const [focusShelf, setFocusShelf] = useState<ShelfId | null>(null);
+  // The dashboard opens at your own shelf, close enough to read the spines.
+  const [focusShelf, setFocusShelf] = useState<ShelfId | null>("mine");
+  const [zoom] = useState<ShelfZoom>(() => ({ goal: FOCUS_ZOOM, value: 0 }));
   const [createOpen, setCreateOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(true);
@@ -303,22 +309,51 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
 
   const handleFocusShelf = useCallback((shelf: ShelfId | null) => {
     setFocusShelf(shelf);
+    zoom.goal = shelf ? FOCUS_ZOOM : 0;
+    invalidate();
     if (!shelf) {
       setSelectedId(null);
       setOpened(false);
     }
-  }, []);
+  }, [zoom]);
+
+  const zoomBy = useCallback(
+    (direction: 1 | -1) => {
+      if (selectedId) return;
+      if (direction > 0 && !focusShelf) {
+        handleFocusShelf("mine");
+        return;
+      }
+      if (direction < 0 && focusShelf && zoom.goal <= 0.001) {
+        handleFocusShelf(null);
+        return;
+      }
+      zoom.goal = Math.min(1, Math.max(0, zoom.goal + direction * ZOOM_STEP));
+      invalidate();
+    },
+    [selectedId, focusShelf, handleFocusShelf, zoom],
+  );
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape" || createOpen) return;
+      if (createOpen) return;
+      const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
+      if (!typing && !event.metaKey && !event.ctrlKey && (event.key === "+" || event.key === "=")) {
+        zoomBy(1);
+        return;
+      }
+      if (!typing && !event.metaKey && !event.ctrlKey && (event.key === "-" || event.key === "_")) {
+        zoomBy(-1);
+        return;
+      }
+      if (event.key !== "Escape") return;
       if (opened) toggleOpen();
       else if (selectedId) putBack();
       else if (focusShelf) setFocusShelf(null);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [opened, selectedId, focusShelf, createOpen, toggleOpen, putBack]);
+  }, [opened, selectedId, focusShelf, createOpen, toggleOpen, putBack, zoomBy]);
 
   const emptyJoinText = !loading && joinCount === 0 ? ["No live sessions", "right now"] : null;
 
@@ -340,6 +375,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           onToggleOpen={toggleOpen}
           onAction={handleAction}
           onFocusShelf={handleFocusShelf}
+          zoom={zoom}
         />
       </Suspense>
     ));
@@ -357,6 +393,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     toggleOpen,
     handleAction,
     handleFocusShelf,
+    zoom,
   ]);
 
   useEffect(() => () => setStage(null), [setStage]);
@@ -452,6 +489,28 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           </Button>
         </div>
         <div className="flex items-center gap-1 rounded-md border border-border bg-card/92 p-1 shadow-sm backdrop-blur-sm">
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => zoomBy(-1)}
+            disabled={Boolean(selectedId) || !focusShelf}
+            aria-label="Step back from the shelf"
+            title="Step back (scroll down or press -)"
+          >
+            <ZoomOut aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => zoomBy(1)}
+            disabled={Boolean(selectedId)}
+            aria-label="Move closer to the shelf"
+            title="Move closer (scroll up or press +)"
+          >
+            <ZoomIn aria-hidden="true" />
+          </Button>
           <Button
             type="button"
             size="icon-sm"

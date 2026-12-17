@@ -6,7 +6,7 @@ type UserWelcomeCardProps = {
 
 export function UserWelcomeCard({ id, name, image }: UserWelcomeCardProps) {
   return (
-    <section className="rounded-xl border border-border/70 bg-card/70 p-4">
+    <section className="rounded-md border border-border/70 bg-card/70 p-4">
       <div className="flex items-center gap-3">
         {image ? (
           // eslint-disable-next-line @next/next/no-img-element

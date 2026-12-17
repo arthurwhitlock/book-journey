@@ -154,7 +154,7 @@ export default function PrivacyPage() {
             <h2 className="mb-3 text-base font-semibold text-slate-900 dark:text-white">
               What we store
             </h2>
-            <div className="rounded-xl border border-black/8 bg-black/3 p-4 dark:border-white/10 dark:bg-white/5">
+            <div className="rounded-md border border-border bg-muted p-4">
               <ul className="list-inside list-disc space-y-1 text-slate-600 dark:text-white/60">
                 <li>
                   <strong className="text-slate-700 dark:text-white/80">
@@ -327,7 +327,7 @@ export default function PrivacyPage() {
                 <p className="text-slate-600 dark:text-white/70">
                   Used only when you choose to connect Discord for a persistent
                   account. We request only the{" "}
-                  <code className="rounded bg-black/6 px-1 py-0.5 font-mono text-[12px] dark:bg-white/10">
+                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">
                     identify
                   </code>{" "}
                   scope. This gives us your username, display name, and avatar.
@@ -389,7 +389,7 @@ export default function PrivacyPage() {
           </section>
         </div>
 
-        <div className="mt-12 border-t border-black/8 pt-6 text-xs text-slate-600 dark:border-white/10 dark:text-white/25">
+        <div className="mt-12 border-t border-border pt-6 text-xs text-slate-600 dark:text-white/25">
           <Link
             href="/"
             className="underline-offset-4 hover:text-slate-600 hover:underline dark:hover:text-white/75"

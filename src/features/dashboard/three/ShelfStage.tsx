@@ -3,9 +3,11 @@
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 import type { RoomPalette } from "@/components/background/themes";
 import {
+  getPageEdgeTexture,
   makeCoverTexture,
   makeNoteTexture,
   makePageTexture,
@@ -59,6 +61,8 @@ export type ShelfStageProps = {
   onToggleOpen: () => void;
   onAction: (bookId: string, actionId: string) => void;
   onFocusShelf: (shelf: ShelfId | null) => void;
+  /** Camera distance to the focused shelf; changed by the wheel here and by the page's buttons. */
+  zoom: ShelfZoom;
 };
 
 const CASE_X: Record<ShelfId, number> = { mine: -3.4, join: 3.4 };
@@ -71,12 +75,16 @@ const BOOK_DEPTH = 0.26;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
 const OPEN_ANGLE = -Math.PI * 0.86;
+/** Board thickness, how far the boards stand past the pages, and how far the spine bulges. */
+const BOARD = 0.0075;
+const SQUARE = 0.006;
+const SPINE_BULGE = 0.42;
 
 type Slot = { position: THREE.Vector3; thickness: number; height: number };
 
 function bookSize(item: ShelfBookItem) {
-  const thickness = item.kind === "create" ? 0.1 : 0.072 + (item.seed % 4) * 0.008;
-  const height = item.kind === "create" ? 0.46 : 0.5 - (item.seed % 3) * 0.025;
+  const thickness = item.kind === "create" ? 0.1 : 0.07 + (item.seed % 5) * 0.008;
+  const height = item.kind === "create" ? 0.46 : 0.5 - (item.seed % 4) * 0.022;
   return { thickness, height };
 }
 
@@ -227,7 +235,10 @@ function ShelfBook({
     if (selected) {
       camera.getWorldDirection(dir);
       down.set(0, -1, 0).applyQuaternion(camera.quaternion).multiplyScalar(0.04);
-      goalPos.copy(camera.position).addScaledVector(dir, INSPECT_DISTANCE).add(down);
+      // Close to the shelf there is less room, so the book comes nearer and is drawn smaller.
+      const room = (camera.position.z - (CASE_Z + 0.42)) / Math.max(0.3, -dir.z);
+      const distance = THREE.MathUtils.clamp(room, 0.45, INSPECT_DISTANCE);
+      goalPos.copy(camera.position).addScaledVector(dir, distance).add(down);
       const t = turn.current!;
       const tk = reducedMotion ? 1 : 1 - Math.exp(-dt * 10);
       t.yaw += (t.goalYaw - t.yaw) * tk;
@@ -235,7 +246,7 @@ function ShelfBook({
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
       goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
-      goalScale = INSPECT_SCALE;
+      goalScale = INSPECT_SCALE * (distance / INSPECT_DISTANCE);
     } else {
       goalPos.copy(slot.position);
       if (hovered) goalPos.z += 0.12;
@@ -312,8 +323,29 @@ function ShelfBook({
     window.addEventListener("pointercancel", onUp);
   }
 
-  const boardColor = color;
-  const pagesColor = "#efe4cc";
+  // Shapes: two rounded boards, a page block set in between them, and a spine
+  // that bulges out a little like a real hardback.
+  const inner = D - 0.004;
+  const shapes = useMemo(() => {
+    const board = new RoundedBoxGeometry(BOARD, H, inner, 2, 0.0028);
+    const pagesW = Math.max(0.01, T - BOARD * 2 - 0.002);
+    const pagesD = inner - SQUARE;
+    const pages = new THREE.BoxGeometry(pagesW, H - SQUARE * 2, pagesD);
+    const spineShape = new THREE.CylinderGeometry(T / 2, T / 2, H, 24, 1, true, -Math.PI / 2, Math.PI);
+    return { board, pages, pagesD, spine: spineShape };
+  }, [T, H, inner]);
+  useEffect(
+    () => () => {
+      shapes.board.dispose();
+      shapes.pages.dispose();
+      shapes.spine.dispose();
+    },
+    [shapes],
+  );
+  const edge = useMemo(() => getPageEdgeTexture(), []);
+  const boardDark = useMemo(() => new THREE.Color(color).multiplyScalar(0.82).getStyle(), [color]);
+  const spineZ = D / 2 - 0.004;
+  const boardZ = spineZ - inner / 2;
 
   return (
     <group
@@ -334,52 +366,54 @@ function ShelfBook({
       }}
       onPointerDown={handlePointerDown}
     >
-      {/* page block */}
-      <mesh position={[0, 0, -0.004]}>
-        <boxGeometry args={[T - 0.012, H - 0.016, D - 0.012]} />
-        <meshStandardMaterial color={pagesColor} roughness={0.95} />
+      {/* page block: plain sides under the boards, paper lines on the top, bottom and fore-edge */}
+      <mesh geometry={shapes.pages} position={[0, 0, spineZ - shapes.pagesD / 2 - 0.001]}>
+        <meshStandardMaterial attach="material-0" color="#efe4cc" roughness={0.95} />
+        <meshStandardMaterial attach="material-1" color="#efe4cc" roughness={0.95} />
+        <meshStandardMaterial attach="material-2" map={edge} roughness={0.92} />
+        <meshStandardMaterial attach="material-3" map={edge} roughness={0.92} />
+        <meshStandardMaterial attach="material-4" color="#e2d4b6" roughness={0.95} />
+        <meshStandardMaterial attach="material-5" map={edge} roughness={0.92} />
       </mesh>
       {/* back board */}
-      <mesh position={[-T / 2 + 0.003, 0, 0]}>
-        <boxGeometry args={[0.006, H, D]} />
-        <meshStandardMaterial color={boardColor} roughness={0.7} />
+      <mesh geometry={shapes.board} position={[-T / 2 + BOARD / 2, 0, boardZ]}>
+        <meshStandardMaterial color={boardDark} roughness={0.68} />
       </mesh>
-      {/* spine */}
-      <mesh position={[0, 0, D / 2 - 0.003]}>
-        <boxGeometry args={[T, H, 0.006]} />
-        <meshStandardMaterial color={boardColor} roughness={0.7} />
-      </mesh>
-      <mesh position={[0, 0, D / 2 + 0.0002]}>
-        <planeGeometry args={[T, H]} />
+      {/* rounded spine */}
+      <mesh geometry={shapes.spine} position={[0, 0, spineZ]} scale={[1, 1, SPINE_BULGE]}>
         <meshStandardMaterial
           map={spine}
-          roughness={0.7}
+          roughness={0.62}
+          side={THREE.DoubleSide}
           emissive={hovered ? accent : "#000000"}
-          emissiveIntensity={hovered ? 0.18 : 0}
+          emissiveIntensity={hovered ? 0.22 : 0}
         />
       </mesh>
       {/* first page, under the front cover */}
       {page ? (
-        <mesh position={[T / 2 - 0.0055, 0, -0.004]} rotation={[0, Math.PI / 2, 0]} userData={{ page: true }}>
-          <planeGeometry args={[D - 0.014, H - 0.02]} />
+        <mesh
+          position={[T / 2 - BOARD - 0.0012, 0, spineZ - inner / 2 - 0.002]}
+          rotation={[0, Math.PI / 2, 0]}
+          userData={{ page: true }}
+        >
+          <planeGeometry args={[inner - SQUARE - 0.006, H - SQUARE * 2 - 0.006]} />
           <meshStandardMaterial map={page.texture} roughness={0.95} />
         </mesh>
       ) : null}
       {/* front board, hinged at the spine */}
-      <group ref={hinge} position={[T / 2 - 0.003, 0, D / 2]}>
-        <mesh position={[0, 0, -D / 2]}>
-          <boxGeometry args={[0.006, H, D]} />
-          <meshStandardMaterial color={boardColor} roughness={0.7} />
+      <group ref={hinge} position={[T / 2 - BOARD / 2, 0, spineZ]}>
+        <mesh geometry={shapes.board} position={[0, 0, -inner / 2]}>
+          <meshStandardMaterial color={boardDark} roughness={0.68} />
         </mesh>
         {cover ? (
-          <mesh position={[0.0032, 0, -D / 2]} rotation={[0, Math.PI / 2, 0]}>
-            <planeGeometry args={[D, H]} />
-            <meshStandardMaterial map={cover} roughness={0.6} />
+          <mesh position={[BOARD / 2 + 0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]}>
+            <planeGeometry args={[inner - 0.003, H - 0.003]} />
+            <meshPhysicalMaterial map={cover} roughness={0.5} clearcoat={0.35} clearcoatRoughness={0.45} />
           </mesh>
         ) : null}
         {/* the inside of the cover, seen when it is open */}
-        <mesh position={[-0.0032, 0, -D / 2]} rotation={[0, -Math.PI / 2, 0]}>
-          <planeGeometry args={[D, H]} />
+        <mesh position={[-BOARD / 2 - 0.0004, 0, -inner / 2]} rotation={[0, -Math.PI / 2, 0]}>
+          <planeGeometry args={[inner - 0.003, H - 0.003]} />
           <meshStandardMaterial color="#e6d8bb" roughness={0.95} />
         </mesh>
       </group>
@@ -449,14 +483,49 @@ function ShelfNote({ lines }: { lines: string[] }) {
   );
 }
 
-/** Walks the camera between the whole room and one bookcase, with a little pointer sway. */
-function CameraRig({ focusShelf, selected, reducedMotion }: { focusShelf: ShelfId | null; selected: boolean; reducedMotion: boolean }) {
-  const { camera, invalidate } = useThree();
+/** How close the camera stands to the focused bookcase: 0 is a step back, 1 is nose to the spines. */
+export type ShelfZoom = { goal: number; value: number };
+export const SHELF_ZOOM_DEFAULT = 0.5;
+
+function edgePan(p: number) {
+  // The middle of the screen stays still so books can be aimed at; near the
+  // edges the camera looks further along the shelf.
+  const a = Math.min(1, Math.max(0, (Math.abs(p) - 0.16) / 0.32));
+  return Math.sign(p) * a * a * (3 - 2 * a);
+}
+
+/**
+ * Walks the camera between the whole room and one bookcase. The scroll wheel
+ * (or a trackpad pinch) moves it in toward the books and back out again; from
+ * the whole room, scrolling in walks up to the bookcase under the pointer.
+ */
+function CameraRig({
+  focusShelf,
+  selected,
+  reducedMotion,
+  zoom,
+  onFocusShelf,
+}: {
+  focusShelf: ShelfId | null;
+  selected: boolean;
+  reducedMotion: boolean;
+  zoom: ShelfZoom;
+  onFocusShelf: (shelf: ShelfId | null) => void;
+}) {
+  const { camera, invalidate, gl } = useThree();
   const pointer = useRef(new THREE.Vector2(0, 0));
   const look = useRef(new THREE.Vector3(0, 1.5, -4.5));
+  const pan = useRef(new THREE.Vector2(0, 0));
   const goalPos = useMemo(() => new THREE.Vector3(), []);
   const goalLook = useMemo(() => new THREE.Vector3(), []);
+  const farPos = useMemo(() => new THREE.Vector3(), []);
+  const farLook = useMemo(() => new THREE.Vector3(), []);
+  const nearPos = useMemo(() => new THREE.Vector3(), []);
+  const nearLook = useMemo(() => new THREE.Vector3(), []);
+  const lightOffset = useMemo(() => new THREE.Vector3(0.4, 0.5, 0), []);
   const light = useRef<THREE.PointLight>(null);
+  const live = useRef({ focusShelf, selected, onFocusShelf });
+  live.current = { focusShelf, selected, onFocusShelf };
 
   useEffect(() => {
     function onMove(event: PointerEvent) {
@@ -468,33 +537,83 @@ function CameraRig({ focusShelf, selected, reducedMotion }: { focusShelf: ShelfI
   }, [invalidate]);
 
   useEffect(() => {
+    const el = gl.domElement;
+    let outAtEdge = 0;
+    function onWheel(event: WheelEvent) {
+      const now = live.current;
+      if (now.selected) return;
+      event.preventDefault();
+      const lines = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? 400 : 1;
+      // A trackpad pinch arrives as a wheel event with ctrlKey and small steps.
+      const step = (event.ctrlKey ? 0.01 : 0.0012) * event.deltaY * lines;
+      if (!now.focusShelf) {
+        if (step < 0) {
+          const shelf: ShelfId = pointer.current.x < 0 ? "mine" : "join";
+          now.onFocusShelf(shelf);
+          zoom.goal = 0.2;
+        }
+      } else if (step > 0 && zoom.goal <= 0) {
+        outAtEdge += step;
+        if (outAtEdge > 0.15) {
+          outAtEdge = 0;
+          now.onFocusShelf(null);
+        }
+      } else {
+        outAtEdge = 0;
+        zoom.goal = THREE.MathUtils.clamp(zoom.goal - step, 0, 1);
+      }
+      invalidate();
+    }
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [gl, invalidate, zoom]);
+
+  useEffect(() => {
     invalidate();
   }, [focusShelf, selected, invalidate]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     const k = reducedMotion ? 1 : 1 - Math.exp(-dt * 3.2);
-    const sway = selected ? 0.05 : focusShelf ? 0.15 : 0.45;
+    zoom.value += (zoom.goal - zoom.value) * (reducedMotion ? 1 : 1 - Math.exp(-dt * 5));
+    const z = zoom.value;
+    const ease = z * z * (3 - 2 * z);
+
     if (focusShelf) {
       const side = focusShelf === "mine" ? -1 : 1;
-      goalPos.set(side * 1.55 + pointer.current.x * sway, 1.78 - pointer.current.y * sway * 0.4, 0.4);
-      goalLook.set(side * 3.1, 1.72, CASE_Z);
+      if (!selected) {
+        const pk = reducedMotion ? 1 : 1 - Math.exp(-dt * 2.5);
+        pan.current.x += (edgePan(pointer.current.x) - pan.current.x) * pk;
+        pan.current.y += (edgePan(pointer.current.y) - pan.current.y) * pk;
+      }
+      const sway = selected ? 0.03 : 0.12;
+      farPos.set(side * 1.55 + pointer.current.x * sway, 1.78 - pointer.current.y * sway * 0.4, 0.4);
+      farLook.set(side * 3.1, 1.72, CASE_Z);
+      const px = CASE_X[focusShelf] + pan.current.x * 1.35 * ease;
+      const py = 1.72 - pan.current.y * 0.85 * ease;
+      nearPos.set(px, py, CASE_Z + 1.05);
+      nearLook.set(px, py - 0.04, CASE_Z);
+      goalPos.copy(farPos).lerp(nearPos, ease);
+      goalLook.copy(farLook).lerp(nearLook, ease);
     } else {
+      pan.current.set(0, 0);
+      const sway = selected ? 0.05 : 0.45;
       goalPos.set(pointer.current.x * sway, 1.65 - pointer.current.y * 0.25, 4.2);
       goalLook.set(0, 1.5, -4.5);
     }
     camera.position.lerp(goalPos, k);
     look.current.lerp(goalLook, k);
     camera.lookAt(look.current);
+    const lightGoal = selected ? 3 : focusShelf ? 0.6 + ease * 0.9 : 0;
     if (light.current) {
-      light.current.position.copy(camera.position).add(new THREE.Vector3(0.4, 0.5, 0));
-      const goal = selected ? 3 : 0;
-      light.current.intensity += (goal - light.current.intensity) * k;
+      light.current.position.copy(camera.position).add(lightOffset);
+      light.current.intensity += (lightGoal - light.current.intensity) * k;
     }
     const settling =
       camera.position.distanceToSquared(goalPos) > 1e-6 ||
       look.current.distanceToSquared(goalLook) > 1e-6 ||
-      (light.current ? Math.abs((selected ? 3 : 0) - light.current.intensity) > 1e-3 : false);
+      Math.abs(zoom.goal - zoom.value) > 1e-4 ||
+      (light.current ? Math.abs(lightGoal - light.current.intensity) > 1e-3 : false);
     if (settling) invalidate();
   });
 
@@ -515,6 +634,7 @@ export default function ShelfStage({
   onToggleOpen,
   onAction,
   onFocusShelf,
+  zoom,
 }: ShelfStageProps) {
   const slots = useMemo(() => layoutSlots(books), [books]);
   const turn = useRef<Turn>({ yaw: 0, pitch: 0, goalYaw: 0, goalPitch: 0 });
@@ -544,7 +664,13 @@ export default function ShelfStage({
 
   return (
     <>
-      <CameraRig focusShelf={focusShelf} selected={selectedId !== null} reducedMotion={reducedMotion} />
+      <CameraRig
+        focusShelf={focusShelf}
+        selected={selectedId !== null}
+        reducedMotion={reducedMotion}
+        zoom={zoom}
+        onFocusShelf={onFocusShelf}
+      />
       <ShelfSign shelf="mine" text="My sessions" wood={signWood} ink={signInk} active={focusShelf === "mine"} onFocusShelf={onFocusShelf} />
       <ShelfSign shelf="join" text="Join a session" wood={signWood} ink={signInk} active={focusShelf === "join"} onFocusShelf={onFocusShelf} />
       {emptyJoinText ? <ShelfNote lines={emptyJoinText} /> : null}

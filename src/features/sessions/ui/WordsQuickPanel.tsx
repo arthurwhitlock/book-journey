@@ -61,9 +61,9 @@ export function WordsQuickPanel({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-72 border-white/30 bg-white/90 p-0 backdrop-blur-xl dark:border-white/12 dark:bg-[#0d1222]/90"
+        className="w-72 border-border bg-card p-0"
       >
-        <div className="border-b border-black/8 px-3 py-2.5 dark:border-white/8">
+        <div className="border-b border-border px-3 py-2.5">
           <p className="text-xs font-semibold text-foreground">Session Words</p>
           <p className="text-xs text-muted-foreground">
             {words.length} word{words.length !== 1 ? "s" : ""} saved
@@ -81,7 +81,7 @@ export function WordsQuickPanel({
               <button
                 type="button"
                 onClick={() => handleCopy(w._id, w.word)}
-                className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-black/8 hover:text-foreground dark:hover:bg-white/10"
+                className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 aria-label={`Copy ${w.word}`}
               >
                 {copiedId === w._id ? (
@@ -94,7 +94,7 @@ export function WordsQuickPanel({
           ))}
         </div>
         {words.length > 5 && (
-          <div className="border-t border-black/8 px-3 py-2 dark:border-white/8">
+          <div className="border-t border-border px-3 py-2">
             <p className="text-xs text-muted-foreground">
               +{words.length - 5} more in the Words tab
             </p>

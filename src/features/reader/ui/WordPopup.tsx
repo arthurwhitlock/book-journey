@@ -85,7 +85,7 @@ export function WordPopup({
       aria-modal="false"
       aria-label={`Meaning of ${selection.word}`}
       className={cn(
-        "absolute right-3 top-3 z-30 flex max-h-[min(70vh,32rem)] w-[min(22rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-xl",
+        "absolute right-3 top-3 z-30 flex max-h-[min(70vh,32rem)] w-[min(22rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-xl",
         !reducedMotion && "animate-in fade-in-0 slide-in-from-top-2 duration-200",
         presenting && "right-5 top-20 text-base",
       )}

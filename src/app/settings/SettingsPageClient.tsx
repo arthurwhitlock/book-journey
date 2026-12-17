@@ -196,7 +196,7 @@ export default function SettingsPageClient() {
   if (isLoading) {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
-        <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl items-center justify-center rounded-3xl border border-black/10 bg-white/60 p-6 text-sm text-slate-600 backdrop-blur-xl dark:border-white/15 dark:bg-black/40 dark:text-white/75">
+        <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl items-center justify-center rounded-md border border-border bg-card p-6 text-sm text-slate-600 dark:text-white/75">
           Loading...
         </div>
       </main>
@@ -206,7 +206,7 @@ export default function SettingsPageClient() {
   if (!isAuthenticated) {
     return (
       <main className="relative min-h-screen overflow-hidden px-4 py-10">
-        <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl flex-col items-center justify-center gap-3 rounded-3xl border border-black/10 bg-white/60 p-6 text-center backdrop-blur-xl dark:border-white/15 dark:bg-black/40">
+        <div className="mx-auto flex min-h-[80vh] w-full max-w-2xl flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-6 text-center">
           <p className="text-sm text-slate-600 dark:text-white/60">You are not signed in.</p>
           <LoginButton />
         </div>
@@ -222,14 +222,14 @@ export default function SettingsPageClient() {
     <main className="relative min-h-screen overflow-hidden">
       <div className="relative z-10 mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
         <section
-          className="space-y-6 rounded-3xl border border-black/8 bg-white/52 p-5 backdrop-blur-2xl animate-in fade-in zoom-in-95 duration-500 sm:p-7 dark:border-white/15 dark:bg-black/35"
+          className="space-y-6 rounded-md border border-border bg-card p-5 animate-in fade-in zoom-in-95 duration-500 sm:p-7"
           style={{ boxShadow: sectionShadow }}
         >
           {/* Header */}
           <div className="flex items-center gap-3">
             <Link
               href="/dashboard"
-              className="rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+              className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <ArrowLeft className="size-4" />
             </Link>
@@ -240,7 +240,7 @@ export default function SettingsPageClient() {
 
           {/* Profile card */}
           <Card
-            className="border-white/45 bg-white/66 backdrop-blur-md dark:border-white/15 dark:bg-white/7"
+            className="border-border bg-card"
             style={{ boxShadow: cardShadow }}
           >
             <CardHeader>
@@ -248,7 +248,7 @@ export default function SettingsPageClient() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center gap-3">
-                <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
+                <Avatar className="ring-1 ring-card">
                   <AvatarImage src={userImage ?? undefined} alt={userName} />
                   <AvatarFallback>{initials}</AvatarFallback>
                 </Avatar>
@@ -332,7 +332,7 @@ export default function SettingsPageClient() {
           </Card>
 
           <Card
-            className="border-white/45 bg-white/66 backdrop-blur-md dark:border-white/15 dark:bg-white/7"
+            className="border-border bg-card"
             style={{ boxShadow: cardShadow }}
           >
             <CardHeader>
@@ -359,7 +359,7 @@ export default function SettingsPageClient() {
                       setConnectionError(null);
                       setIsDiscordModalOpen(true);
                     }}
-                    className="gap-2 border-black/10 bg-white/60 text-slate-700 hover:bg-white/80 hover:text-slate-900 dark:border-white/12 dark:bg-white/6 dark:text-white/80 dark:hover:bg-white/10 dark:hover:text-white"
+                    className="gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
                   >
                     <DiscordIcon className="size-4 text-[#5865F2]" />
                     Connect Discord
@@ -372,7 +372,7 @@ export default function SettingsPageClient() {
                     This profile is now persistent, so signing out will not delete
                     your account data.
                   </p>
-                  <div className="inline-flex w-fit items-center gap-2 rounded-full border border-black/10 bg-white/55 px-3 py-1.5 text-xs font-medium text-foreground backdrop-blur-md dark:border-white/12 dark:bg-white/8">
+                  <div className="inline-flex w-fit items-center gap-2 rounded-sm border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
                     <DiscordIcon className="size-3.5 text-[#5865F2]" />
                     Connected with Discord
                   </div>
@@ -391,7 +391,7 @@ export default function SettingsPageClient() {
 
           {/* Privacy card */}
           <Card
-            className="border-white/45 bg-white/66 backdrop-blur-md dark:border-white/15 dark:bg-white/7"
+            className="border-border bg-card"
             style={{ boxShadow: cardShadow }}
           >
             <CardHeader>
@@ -430,11 +430,11 @@ export default function SettingsPageClient() {
 
           <SupportBookJourneyCard compact />
 
-          <Separator className="bg-white/55 dark:bg-white/10" />
+          <Separator className="bg-card" />
 
           {/* Danger zone */}
           <Card
-            className="border-red-200/60 bg-red-50/40 backdrop-blur-md dark:border-red-500/20 dark:bg-red-500/5"
+            className="border-red-200/60 bg-red-50/40 dark:border-red-500/20 dark:bg-red-500/5"
             style={{ boxShadow: cardShadow }}
           >
             <CardHeader>
@@ -521,7 +521,7 @@ export default function SettingsPageClient() {
       </AlertDialog>
 
       <Dialog open={isDiscordModalOpen} onOpenChange={setIsDiscordModalOpen}>
-        <DialogContent className="border-white/35 bg-white/78 shadow-2xl backdrop-blur-2xl dark:border-white/12 dark:bg-[#0d1222]/86">
+        <DialogContent className="border-border bg-card shadow-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <DiscordIcon className="size-5 text-[#5865F2]" />
@@ -534,7 +534,7 @@ export default function SettingsPageClient() {
           </DialogHeader>
 
           <div className="space-y-3 text-sm text-muted-foreground">
-            <div className="rounded-xl border border-black/8 bg-black/3 px-4 py-3 dark:border-white/10 dark:bg-white/5">
+            <div className="rounded-md border border-border bg-muted px-4 py-3">
               <p className="font-medium text-foreground">
                 What changes after connecting
               </p>
@@ -545,7 +545,7 @@ export default function SettingsPageClient() {
               </ul>
             </div>
 
-            <div className="rounded-xl border border-black/8 bg-black/3 px-4 py-3 dark:border-white/10 dark:bg-white/5">
+            <div className="rounded-md border border-border bg-muted px-4 py-3">
               <p className="font-medium text-foreground">Requested Discord scope</p>
               <p className="mt-1">
                 We only request <strong className="text-foreground">identify</strong>.

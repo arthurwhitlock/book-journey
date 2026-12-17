@@ -16,7 +16,7 @@ export function ThemeToggle() {
       size="icon"
       aria-label="Toggle theme"
       onClick={() => setTheme(isDark ? "light" : "dark")}
-      className="relative rounded-full border border-white/40 bg-white/65 backdrop-blur-md transition-all hover:bg-white/80 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/20"
+      className="relative rounded-full border border-border bg-card transition-all hover:bg-muted"
     >
       <Sun className="absolute size-4 rotate-0 scale-100 transition-all duration-200 dark:-rotate-90 dark:scale-0" />
       <Moon className="absolute size-4 rotate-90 scale-0 transition-all duration-200 dark:rotate-0 dark:scale-100" />

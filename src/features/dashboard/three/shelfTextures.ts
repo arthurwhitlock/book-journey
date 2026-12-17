@@ -58,7 +58,17 @@ function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
   return lines;
 }
 
-/** The spine, read from top to bottom like most printed books. */
+function shade(color: string, amount: number) {
+  const c = new THREE.Color(color);
+  if (amount < 0) c.multiplyScalar(1 + amount);
+  else c.lerp(new THREE.Color("#ffffff"), amount);
+  return `#${c.getHexString()}`;
+}
+
+/**
+ * The spine, read from top to bottom like most printed books. It wraps round a
+ * curved spine, so the sides are shaded darker and raised bands catch the light.
+ */
 export function makeSpineTexture({
   title,
   color,
@@ -70,50 +80,155 @@ export function makeSpineTexture({
   live?: boolean;
   accent: string;
 }) {
-  const w = 96;
-  const h = 576;
+  const w = 160;
+  const h = 960;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
   const ink = inkFor(color);
+  const lightInk = ink !== "#2a1d12";
+
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, w, h);
-  // cloth grain
-  ctx.globalAlpha = 0.06;
-  for (let y = 0; y < h; y += 3) {
-    ctx.fillStyle = y % 6 === 0 ? "#000" : "#fff";
+
+  // cloth weave
+  for (let y = 0; y < h; y += 2) {
+    ctx.globalAlpha = 0.035 + ((y * 7) % 5) * 0.006;
+    ctx.fillStyle = (y / 2) % 2 === 0 ? "#000" : "#fff";
     ctx.fillRect(0, y, w, 1);
   }
+  for (let x = 0; x < w; x += 3) {
+    ctx.globalAlpha = 0.025;
+    ctx.fillStyle = x % 6 === 0 ? "#000" : "#fff";
+    ctx.fillRect(x, 0, 1, h);
+  }
   ctx.globalAlpha = 1;
-  // gilt bands
-  ctx.fillStyle = accent;
-  for (const y of [26, 34, h - 40, h - 32]) ctx.fillRect(8, y, w - 16, 3);
 
+  // wear at the head and tail
+  const wear = ctx.createLinearGradient(0, 0, 0, h);
+  wear.addColorStop(0, "rgba(0,0,0,0.28)");
+  wear.addColorStop(0.03, "rgba(0,0,0,0)");
+  wear.addColorStop(0.97, "rgba(0,0,0,0)");
+  wear.addColorStop(1, "rgba(0,0,0,0.3)");
+  ctx.fillStyle = wear;
+  ctx.fillRect(0, 0, w, h);
+
+  // raised bands: a dark groove under a light ridge
+  const band = (y: number) => {
+    const g = ctx.createLinearGradient(0, y - 7, 0, y + 7);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(0.35, "rgba(255,255,255,0.22)");
+    g.addColorStop(0.6, "rgba(0,0,0,0.32)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y - 7, w, 14);
+  };
+  band(70);
+  band(h - 78);
+
+  // gilt rules beside the bands
+  const gilt = ctx.createLinearGradient(0, 0, w, 0);
+  gilt.addColorStop(0, shade(accent, -0.35));
+  gilt.addColorStop(0.5, shade(accent, 0.35));
+  gilt.addColorStop(1, shade(accent, -0.35));
+  ctx.fillStyle = gilt;
+  for (const y of [48, 54, 92, h - 100, h - 56, h - 50]) ctx.fillRect(14, y, w - 28, 2.5);
+
+  // title, set in the middle of the spine with a soft shadow so it reads at a distance
   ctx.save();
-  ctx.translate(w / 2, 52);
+  ctx.translate(w / 2, 118);
   ctx.rotate(Math.PI / 2);
-  ctx.fillStyle = ink;
   ctx.textBaseline = "middle";
-  let size = 34;
-  ctx.font = `500 ${size}px ${displayFont()}`;
-  const room = h - 130;
-  while (ctx.measureText(title).width > room && size > 20) {
+  const room = h - 250;
+  let size = 64;
+  ctx.font = `600 ${size}px ${displayFont()}`;
+  while (ctx.measureText(title).width > room && size > 40) {
     size -= 2;
-    ctx.font = `500 ${size}px ${displayFont()}`;
+    ctx.font = `600 ${size}px ${displayFont()}`;
   }
   let text = title;
-  while (ctx.measureText(text).width > room && text.length > 2) text = `${text.slice(0, -2)}…`;
-  ctx.fillText(text, 0, 0);
+  if (ctx.measureText(text).width > room) {
+    // a long title goes onto two lines before it is cut
+    ctx.font = `600 ${size - 8}px ${displayFont()}`;
+    const lines = wrapLines(ctx, title, room, 2);
+    const gap = size * 0.5;
+    lines.forEach((line, i) => {
+      const y = (i - (lines.length - 1) / 2) * gap * 1.9;
+      ctx.fillStyle = lightInk ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.35)";
+      ctx.fillText(line, 2, y + 2);
+      ctx.fillStyle = ink;
+      ctx.fillText(line, 0, y);
+    });
+    text = "";
+  }
+  if (text) {
+    ctx.fillStyle = lightInk ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.35)";
+    ctx.fillText(text, 2, 2);
+    ctx.fillStyle = ink;
+    ctx.fillText(text, 0, 0);
+  }
   ctx.restore();
 
   if (live) {
     ctx.fillStyle = "#3fbf7f";
     ctx.beginPath();
-    ctx.arc(w / 2, h - 62, 8, 0, Math.PI * 2);
+    ctx.arc(w / 2, h - 132, 11, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.35)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
   }
-  return makeTexture(canvas);
+
+  // the curve: darker toward both edges, a soft highlight off-centre
+  const round = ctx.createLinearGradient(0, 0, w, 0);
+  round.addColorStop(0, "rgba(0,0,0,0.42)");
+  round.addColorStop(0.18, "rgba(0,0,0,0.08)");
+  round.addColorStop(0.4, "rgba(255,255,255,0.07)");
+  round.addColorStop(0.62, "rgba(0,0,0,0)");
+  round.addColorStop(0.84, "rgba(0,0,0,0.1)");
+  round.addColorStop(1, "rgba(0,0,0,0.45)");
+  ctx.fillStyle = round;
+  ctx.fillRect(0, 0, w, h);
+
+  const texture = makeTexture(canvas);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** The edges of the pages: fine paper lines that run parallel to the covers. */
+let pageEdgeTexture: THREE.CanvasTexture | null = null;
+export function getPageEdgeTexture() {
+  if (pageEdgeTexture) return pageEdgeTexture;
+  const w = 256;
+  const h = 16;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#efe4cc";
+  ctx.fillRect(0, 0, w, h);
+  let seed = 7;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let x = 0; x < w; x += 1) {
+    const r = rand();
+    ctx.fillStyle = r > 0.55 ? `rgba(120,96,60,${0.08 + r * 0.12})` : `rgba(255,252,240,${0.15 + r * 0.2})`;
+    ctx.fillRect(x, 0, 1, h);
+  }
+  // shade toward the boards
+  const g = ctx.createLinearGradient(0, 0, w, 0);
+  g.addColorStop(0, "rgba(60,40,20,0.25)");
+  g.addColorStop(0.08, "rgba(60,40,20,0)");
+  g.addColorStop(0.92, "rgba(60,40,20,0)");
+  g.addColorStop(1, "rgba(60,40,20,0.25)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  pageEdgeTexture = makeTexture(canvas);
+  pageEdgeTexture.anisotropy = 8;
+  return pageEdgeTexture;
 }
 
 /** The front cover. Draws the book's own cover image when the site allows it. */

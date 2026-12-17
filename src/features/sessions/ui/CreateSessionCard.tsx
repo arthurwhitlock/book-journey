@@ -197,7 +197,7 @@ export function CreateSessionCard({ isReady, onCreated }: CreateSessionCardProps
   }
 
   return (
-    <Card className="border-white/45 bg-white/66 backdrop-blur-md dark:border-white/15 dark:bg-white/7" style={{ boxShadow: cardShadow }}>
+    <Card className="border-border bg-card" style={{ boxShadow: cardShadow }}>
       <CardHeader>
         <CardTitle>Create Session</CardTitle>
         <CardDescription>Start a live room for your reading group.</CardDescription>
@@ -251,7 +251,7 @@ export function CreateSessionCard({ isReady, onCreated }: CreateSessionCardProps
           </div>
 
           {sessionAccessType === "passcode" ? (
-            <div className="space-y-2 rounded-xl border border-white/40 bg-white/60 p-3 dark:border-white/[0.14] dark:bg-white/6">
+            <div className="space-y-2 rounded-md border border-border bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-foreground">Session passcode</p>
               </div>

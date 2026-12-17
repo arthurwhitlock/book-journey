@@ -93,7 +93,7 @@ export const ParticipantsList = memo(function ParticipantsList({
   const [kickTarget, setKickTarget] = useState<{ userId: string; name: string } | null>(null);
   const isExpanded = controlledExpanded ?? uncontrolledExpanded;
 
-  const cardClass = "border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8";
+  const cardClass = "border-border bg-card";
 
   if (isLoading) {
     return (
@@ -105,9 +105,9 @@ export const ParticipantsList = memo(function ParticipantsList({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Skeleton className="h-12 rounded-xl" />
-          <Skeleton className="h-12 rounded-xl" />
-          <Skeleton className="h-12 rounded-xl" />
+          <Skeleton className="h-12 rounded-md" />
+          <Skeleton className="h-12 rounded-md" />
+          <Skeleton className="h-12 rounded-md" />
         </CardContent>
       </Card>
     );
@@ -179,7 +179,7 @@ export const ParticipantsList = memo(function ParticipantsList({
             type="button"
             onClick={() => handleExpandedChange(!isExpanded)}
             aria-label={isExpanded ? "Collapse participants" : "Expand participants"}
-            className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+            className="rounded-sm p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <ChevronUp
               className={`size-4 transition-transform duration-200 ${isExpanded ? "" : "rotate-180"}`}
@@ -199,7 +199,7 @@ export const ParticipantsList = memo(function ParticipantsList({
                   className={`ring-2 ${
                     p.role === "moderator"
                       ? "ring-amber-400/60 dark:ring-amber-500/40"
-                      : "ring-white/90 dark:ring-black/50"
+                      : "ring-card"
                   }`}
                 >
                   <AvatarImage src={p.image ?? undefined} alt={p.name} />
@@ -207,7 +207,7 @@ export const ParticipantsList = memo(function ParticipantsList({
                 </Avatar>
               ))}
               {overflowCount > 0 && (
-                <div className="flex size-8 items-center justify-center rounded-full border border-black/10 bg-white/80 text-xs font-semibold text-muted-foreground ring-2 ring-white/90 dark:border-white/15 dark:bg-white/15 dark:ring-black/50">
+                <div className="flex size-8 items-center justify-center rounded-full border border-border bg-card text-xs font-semibold text-muted-foreground ring-2 ring-card">
                   +{overflowCount}
                 </div>
               )}
@@ -221,19 +221,19 @@ export const ParticipantsList = memo(function ParticipantsList({
           {participants.map((participant, index) => (
             <div
               key={participant.userId}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
+              className={`flex items-center justify-between gap-2 rounded-md border px-3 py-2.5 ${
                 participant.role === "host"
                   ? "border-indigo-300/60 bg-indigo-50/60 dark:border-indigo-400/35 dark:bg-indigo-500/10"
                   : participant.role === "moderator"
                     ? "border-amber-300/60 bg-amber-50/60 dark:border-amber-400/35 dark:bg-amber-500/10"
-                    : "border-white/35 bg-white/56 dark:border-white/12 dark:bg-white/6"
+                    : "border-border bg-card"
               }`}
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-white/65 bg-white/75 text-xs font-semibold text-muted-foreground dark:border-white/15 dark:bg-white/12">
+                <div className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-card text-xs font-semibold text-muted-foreground">
                   {index + 1}
                 </div>
-                <Avatar className="ring-1 ring-white/70 dark:ring-white/20">
+                <Avatar className="ring-1 ring-card">
                   <AvatarImage src={participant.image ?? undefined} alt={participant.name} />
                   <AvatarFallback>{getInitials(participant.name)}</AvatarFallback>
                 </Avatar>

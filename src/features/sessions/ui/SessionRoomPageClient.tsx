@@ -248,7 +248,7 @@ export function SessionRoomPageClient({
         />
         <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-md border border-border bg-card/70 p-4 sm:p-5"
             style={shellStyle}
           >
             <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center gap-5">
@@ -261,7 +261,7 @@ export function SessionRoomPageClient({
                 </p>
               </div>
 
-              <div className="w-full rounded-2xl border border-black/8 bg-white/62 p-6 text-center backdrop-blur-xl dark:border-white/12 dark:bg-white/8">
+              <div className="w-full rounded-md border border-border bg-card p-6 text-center">
                 <p className="mb-1 text-sm font-medium text-foreground">
                   Sign in with Discord
                 </p>
@@ -272,12 +272,12 @@ export function SessionRoomPageClient({
               </div>
 
               <div className="flex w-full items-center gap-3">
-                <div className="h-px flex-1 bg-black/8 dark:bg-white/12" />
+                <div className="h-px flex-1 bg-border" />
                 <span className="text-xs text-muted-foreground">or</span>
-                <div className="h-px flex-1 bg-black/8 dark:bg-white/12" />
+                <div className="h-px flex-1 bg-border" />
               </div>
 
-              <div className="w-full rounded-2xl border border-black/8 bg-white/62 p-6 backdrop-blur-xl dark:border-white/12 dark:bg-white/8">
+              <div className="w-full rounded-md border border-border bg-card p-6">
                 <p className="mb-1 text-sm font-medium text-foreground">
                   Join as Guest
                 </p>
@@ -518,7 +518,7 @@ export function SessionRoomPageClient({
         />
         <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
           <section
-            className="rounded-[2rem] border border-black/8 bg-white/18 p-4 backdrop-blur-md dark:border-white/12 dark:bg-black/18 sm:p-5"
+            className="rounded-md border border-border bg-card/70 p-4 sm:p-5"
             style={shellStyle}
           >
             <motion.div
@@ -532,11 +532,11 @@ export function SessionRoomPageClient({
                   className="flex flex-wrap items-center gap-2"
                   variants={itemVariants}
                 >
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/62 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground dark:border-white/12 dark:bg-white/8">
+                  <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                     <ShieldCheck className="size-3.5 text-indigo-500" />
                     {accessLabel}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-black/8 bg-white/62 px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground dark:border-white/12 dark:bg-white/8">
+                  <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
                     <UsersRound className="size-3.5 text-indigo-500" />
                     {safeParticipants.length} member
                     {safeParticipants.length === 1 ? "" : "s"}
@@ -561,7 +561,7 @@ export function SessionRoomPageClient({
                   variants={itemVariants}
                 >
                   <motion.div
-                    className="rounded-2xl border border-black/8 bg-white/62 px-4 py-3 dark:border-white/12 dark:bg-white/8"
+                    className="rounded-md border border-border bg-card px-4 py-3"
                     variants={itemVariants}
                   >
                     <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
@@ -572,7 +572,7 @@ export function SessionRoomPageClient({
                     </p>
                   </motion.div>
                   <motion.div
-                    className="rounded-2xl border border-black/8 bg-white/62 px-4 py-3 dark:border-white/12 dark:bg-white/8"
+                    className="rounded-md border border-border bg-card px-4 py-3"
                     variants={itemVariants}
                   >
                     <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
@@ -583,7 +583,7 @@ export function SessionRoomPageClient({
                     </p>
                   </motion.div>
                   <motion.div
-                    className="rounded-2xl border border-black/8 bg-white/62 px-4 py-3 dark:border-white/12 dark:bg-white/8"
+                    className="rounded-md border border-border bg-card px-4 py-3"
                     variants={itemVariants}
                   >
                     <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
@@ -609,7 +609,7 @@ export function SessionRoomPageClient({
                   animate="animate"
                 />
                 <Card
-                  className="w-full border-white/45 bg-white/68 backdrop-blur-md dark:border-white/15 dark:bg-white/8"
+                  className="w-full border-border bg-card"
                   style={{ boxShadow: cardShadow }}
                 >
                   <CardHeader className="space-y-2">
