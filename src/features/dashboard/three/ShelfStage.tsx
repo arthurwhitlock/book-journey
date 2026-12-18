@@ -30,8 +30,8 @@ export type ShelfInside = { pages: InsidePage[]; index: number; note?: string[] 
 
 /**
  * The dashboard inside the 3D room. The two bookcases on the back wall hold My Books,
- * with a blank notebook to add one. Take a book out and it comes to you; drag it to turn
- * it around, click it to open it. Inside the cover is what it is, with buttons to act on
+ * with a blank notebook to add one. Take a book out and it comes to you; drag it to tilt
+ * it (it springs back when you let go), click it to open it. Inside the cover is what it is, with buttons to act on
  * it; the pages hold the book's own text, and the corners turn them.
  *
  * The page around it (ShelfDashboard) owns the state, so the same actions work
@@ -84,9 +84,8 @@ const ROW_H = 3.9 / 6;
 const BOOK_DEPTH = 0.26;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
-const OPEN_ANGLE = -Math.PI * 0.86;
-/** A turning page comes to rest just above the open cover. */
-const LEAF_END = -Math.PI * 0.84;
+/** Open, the cover lies almost flat, so its page lines up with the right page as one spread. */
+const OPEN_ANGLE = -Math.PI * 0.975;
 const LEAF_SPEED = 5.2;
 /** Board thickness, how far the boards stand past the pages, and how far the spine bulges. */
 const BOARD = 0.0075;
@@ -109,8 +108,44 @@ function layoutSlots(books: ShelfBookItem[]) {
   return slots;
 }
 
-/** Shared drag state for the book in your hands. */
-type Turn = { yaw: number; pitch: number; goalYaw: number; goalPitch: number };
+/**
+ * Shared drag state for the book in your hands. The angle follows the goal on a
+ * spring: stiff while you drag, softer when you let go and it swings back to rest.
+ */
+type Turn = {
+  yaw: number;
+  pitch: number;
+  goalYaw: number;
+  goalPitch: number;
+  vYaw: number;
+  vPitch: number;
+  dragging: boolean;
+};
+
+const restingTurn = (): Turn => ({ yaw: 0, pitch: 0, goalYaw: 0, goalPitch: 0, vYaw: 0, vPitch: 0, dragging: false });
+
+/** How far a drag may turn the book, in radians, closed and open. Past it the book resists. */
+const TURN_LIMIT = { closed: { yaw: 1.15, pitch: 0.6 }, open: { yaw: 0.42, pitch: 0.26 } };
+/** Spring while dragging (follows the hand) and after letting go (settles with a small overshoot). */
+const SPRING_HELD = { stiffness: 320, damping: 36 };
+const SPRING_FREE = { stiffness: 140, damping: 13 };
+
+/** Turns `raw` into a value that eases toward ±limit instead of stopping hard. */
+function rubberBand(raw: number, limit: number) {
+  return limit * Math.tanh(raw / limit);
+}
+
+/** Moves one angle a step along its spring; returns the new angle and speed. */
+function springStep(value: number, speed: number, goal: number, dt: number, spring: { stiffness: number; damping: number }) {
+  // A few small steps keep the spring steady when a frame runs long.
+  const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+  const h = dt / steps;
+  for (let i = 0; i < steps; i += 1) {
+    speed += (spring.stiffness * (goal - value) - spring.damping * speed) * h;
+    value += speed * h;
+  }
+  return [value, speed] as const;
+}
 
 function ShelfBook({
   item,
@@ -246,6 +281,17 @@ function ShelfBook({
   // How much of the page block has been turned over to the left, from 0 to 1.
   const pagesW = Math.max(0.01, T - BOARD * 2 - 0.004);
   const turnedShare = (spread: number) => (spreadCount > 1 ? spread / (spreadCount - 1) : 0);
+  /**
+   * Where a turning page comes to rest: just above the pages piled on the open cover.
+   * The pile stands higher than the right page by the board and twice what was turned,
+   * and the cover's slight tilt lifts its far edge a little more.
+   */
+  const leafEnd = (spread: number) => {
+    const across = D - 0.004;
+    const lift = BOARD + 0.002 + 2 * pagesW * turnedShare(spread);
+    const rise = Math.min(0.95, lift / across + Math.sin(Math.PI + OPEN_ANGLE) + 0.02);
+    return -(Math.PI - Math.asin(rise));
+  };
 
   /** The right side: its top page and the pages still to read under it. */
   function showRight(spread: number) {
@@ -331,10 +377,10 @@ function ShelfBook({
     leafBackMat.current.needsUpdate = true;
     if (forward) {
       showRight(wantedSpread);
-      leaf.current = { from: 0, to: LEAF_END, t: 0, settle: { side: "left", spread: wantedSpread } };
+      leaf.current = { from: 0, to: leafEnd(wantedSpread), t: 0, settle: { side: "left", spread: wantedSpread } };
     } else {
       showLeft(wantedSpread);
-      leaf.current = { from: LEAF_END, to: 0, t: 0, settle: { side: "right", spread: wantedSpread } };
+      leaf.current = { from: leafEnd(from), to: 0, t: 0, settle: { side: "right", spread: wantedSpread } };
     }
     leafGroup.current.visible = true;
     leafGroup.current.rotation.y = leaf.current.from;
@@ -382,9 +428,16 @@ function ShelfBook({
       right.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(box.cx * perPixel);
       goalPos.copy(camera.position).addScaledVector(dir, distance).add(up).add(right);
       const t = turn.current!;
-      const tk = reducedMotion ? 1 : 1 - Math.exp(-dt * 10);
-      t.yaw += (t.goalYaw - t.yaw) * tk;
-      t.pitch += (t.goalPitch - t.pitch) * tk;
+      if (reducedMotion) {
+        t.yaw = t.goalYaw;
+        t.pitch = t.goalPitch;
+        t.vYaw = 0;
+        t.vPitch = 0;
+      } else {
+        const spring = t.dragging ? SPRING_HELD : SPRING_FREE;
+        [t.yaw, t.vYaw] = springStep(t.yaw, t.vYaw, t.goalYaw, dt, spring);
+        [t.pitch, t.vPitch] = springStep(t.pitch, t.vPitch, t.goalPitch, dt, spring);
+      }
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
       goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
@@ -438,7 +491,11 @@ function ShelfBook({
       Math.abs(g.quaternion.angleTo(goalQuat)) > 1e-4 ||
       Math.abs(goalScale - s) > 1e-4 ||
       (hinge.current ? Math.abs(hingeGoal - hinge.current.rotation.y) > 1e-4 : false) ||
-      (selected && (Math.abs(t.goalYaw - t.yaw) > 1e-4 || Math.abs(t.goalPitch - t.pitch) > 1e-4));
+      (selected &&
+        (Math.abs(t.goalYaw - t.yaw) > 1e-4 ||
+          Math.abs(t.goalPitch - t.pitch) > 1e-4 ||
+          Math.abs(t.vYaw) > 1e-3 ||
+          Math.abs(t.vPitch) > 1e-3));
     if (moving) invalidate();
   });
 
@@ -462,8 +519,8 @@ function ShelfBook({
       uv: side && event.uv ? event.uv.clone() : null,
       side: side ?? null,
     };
-    const startYaw = turn.current!.goalYaw;
-    const startPitch = turn.current!.goalPitch;
+    // Every drag starts from rest: the book turns as far as the hand moves, within limits.
+    const limit = opened ? TURN_LIMIT.open : TURN_LIMIT.closed;
     document.body.style.cursor = "grabbing";
 
     const onMove = (e: PointerEvent) => {
@@ -472,10 +529,11 @@ function ShelfBook({
       const dx = e.clientX - p.x;
       const dy = e.clientY - p.y;
       if (!p.moved && Math.hypot(dx, dy) > 5) p.moved = true;
-      if (p.moved && !opened) {
+      if (p.moved) {
         const t = turn.current!;
-        t.goalYaw = startYaw + dx * 0.012;
-        t.goalPitch = THREE.MathUtils.clamp(startPitch + dy * 0.008, -1.1, 1.1);
+        t.dragging = true;
+        t.goalYaw = rubberBand(dx * 0.006, limit.yaw);
+        t.goalPitch = rubberBand(dy * 0.004, limit.pitch);
         invalidate();
       }
     };
@@ -484,6 +542,12 @@ function ShelfBook({
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
       document.body.style.cursor = "";
+      // Let go, and the book springs back to face you.
+      const t = turn.current!;
+      t.dragging = false;
+      t.goalYaw = 0;
+      t.goalPitch = 0;
+      invalidate();
       const p = press.current;
       press.current = null;
       if (!p || p.moved) return;
@@ -869,11 +933,11 @@ export default function ShelfStage({
   zoom,
 }: ShelfStageProps) {
   const slots = useMemo(() => layoutSlots(books), [books]);
-  const turn = useRef<Turn>({ yaw: 0, pitch: 0, goalYaw: 0, goalPitch: 0 });
+  const turn = useRef<Turn>(restingTurn());
   const accent = palette.lamp;
 
   useEffect(() => {
-    turn.current = { yaw: 0, pitch: 0, goalYaw: 0, goalPitch: 0 };
+    turn.current = restingTurn();
   }, [selectedId]);
 
   useEffect(() => {

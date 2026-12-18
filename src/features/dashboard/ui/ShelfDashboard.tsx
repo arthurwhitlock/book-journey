@@ -753,7 +753,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
                   ? pageCount > 1
                     ? `${spread === 0 ? "Page 1" : spread * 2 + 1 <= pageCount ? `Pages ${spread * 2}–${spread * 2 + 1}` : `Page ${spread * 2}`} of ${pageCount} · arrow keys turn`
                     : "Press a button on the page"
-                  : "Drag to turn it, click to open"}
+                  : "Drag to tilt it, click to open"}
               </p>
             </div>
             {opened && spreadCount > 1 ? (
