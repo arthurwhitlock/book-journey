@@ -156,7 +156,8 @@ async function markPresence(
   hostId: Id<"profiles">,
   present: Set<Id<"profiles">>,
   now: number,
-) {
+): Promise<boolean> {
+  let changed = false;
   const queue = await ctx.db
     .query("queueItems")
     .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
@@ -171,12 +172,14 @@ async function markPresence(
       const seen = present.has(item.userId);
       if (seen ? !item.inVoiceAt || now - item.inVoiceAt > SEEN_WRITE_MS : item.inVoiceAt) {
         await ctx.db.patch(item._id, { inVoiceAt: seen ? now : undefined });
+        changed = true;
       }
       continue;
     }
     if (present.has(item.userId)) {
       if (item.awaySince || !item.inVoiceAt || now - item.inVoiceAt > SEEN_WRITE_MS) {
         await ctx.db.patch(item._id, { inVoiceAt: now, awaySince: undefined });
+        changed = true;
       }
       continue;
     }
@@ -185,6 +188,7 @@ async function markPresence(
     if (item.awaySince) {
       if (now - item.awaySince >= LEAVE_AFTER_MS) {
         await ctx.db.patch(item._id, { leftAt: now, inVoiceAt: undefined });
+        changed = true;
       }
       continue;
     }
@@ -199,6 +203,7 @@ async function markPresence(
         awaySince: item.awaySince ?? now,
         leftAt: now,
       });
+      changed = true;
       if (item.status === "reading") leftReader = item;
       continue;
     }
@@ -208,19 +213,23 @@ async function markPresence(
     } else {
       await ctx.db.patch(item._id, { awaySince: now });
     }
+    changed = true;
   }
+  // Nothing moved: the queue below is as it was, so there is no reader to hand on to.
+  if (!changed) return false;
 
   const fresh = await ctx.db
     .query("queueItems")
     .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
     .order("asc")
     .collect();
-  if (fresh.some((item) => item.status === "reading")) return;
+  if (fresh.some((item) => item.status === "reading")) return true;
   const free = (item: (typeof fresh)[number]) =>
     item.status === "waiting" && !item.isSkipped && !item.awaySince;
   const after = leftReader ? leftReader.position : -1;
   const next = fresh.find((item) => free(item) && item.position > after) ?? fresh.find(free);
   if (next && leftReader) await ctx.db.patch(next._id, { status: "reading" });
+  return true;
 }
 
 /**
@@ -248,6 +257,9 @@ export const applyVoiceRoomInternal = internalMutation({
 
     const added: string[] = [];
     const notOnBookJourney: string[] = [];
+    // Each check runs every 20 seconds. Writing only what changed keeps every open
+    // page that reads this session from being sent the same data again.
+    let changed = false;
     for (const member of members.slice(0, MAX_MEMBERS)) {
       presentDiscordIds.add(member.discordUserId);
       const account = await ctx.db
@@ -272,13 +284,17 @@ export const applyVoiceRoomInternal = internalMutation({
             role: "reader",
             joinedAt: Date.now(),
           });
+          changed = true;
         }
         const before = await ctx.db
           .query("queueItems")
           .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
           .unique();
         await appendToQueue(ctx, sessionId, profile._id);
-        if (!before) added.push(member.discordUserId);
+        if (!before) {
+          added.push(member.discordUserId);
+          changed = true;
+        }
         continue;
       }
 
@@ -289,8 +305,12 @@ export const applyVoiceRoomInternal = internalMutation({
         )
         .first();
       if (guest) {
-        await ctx.db.patch(guest._id, { name: member.name, avatarUrl: member.avatarUrl });
+        if (guest.name !== member.name || (guest.avatarUrl ?? undefined) !== (member.avatarUrl ?? undefined)) {
+          await ctx.db.patch(guest._id, { name: member.name, avatarUrl: member.avatarUrl });
+          changed = true;
+        }
       } else {
+        changed = true;
         await ctx.db.insert("sessionVoiceGuests", {
           sessionId,
           discordUserId: member.discordUserId,
@@ -302,7 +322,7 @@ export const applyVoiceRoomInternal = internalMutation({
       notOnBookJourney.push(member.discordUserId);
     }
 
-    await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now);
+    if (await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now)) changed = true;
 
     // Voice guests who left the channel are no longer waiting to sign in.
     const guests = await ctx.db
@@ -310,8 +330,20 @@ export const applyVoiceRoomInternal = internalMutation({
       .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
       .collect();
     for (const guest of guests) {
-      if (!presentDiscordIds.has(guest.discordUserId)) await ctx.db.delete(guest._id);
+      if (!presentDiscordIds.has(guest.discordUserId)) {
+        await ctx.db.delete(guest._id);
+        changed = true;
+      }
     }
+
+    const last = session.voiceRoom;
+    const sameStatus =
+      isSync &&
+      last?.status === "added" &&
+      last.syncToken === syncToken &&
+      added.length === 0 &&
+      last.notOnBookJourney === notOnBookJourney.length;
+    if (sameStatus && !changed) return { added, notOnBookJourney };
 
     await ctx.db.patch(sessionId, {
       voiceRoom: {
@@ -322,7 +354,7 @@ export const applyVoiceRoomInternal = internalMutation({
         syncToken,
       },
     });
-    await scheduleBoardRefresh(ctx, sessionId);
+    if (changed || !isSync) await scheduleBoardRefresh(ctx, sessionId);
     return { added, notOnBookJourney };
   },
 });

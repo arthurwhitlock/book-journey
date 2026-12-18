@@ -129,6 +129,8 @@ export default defineSchema({
       v.object({ name: v.string(), size: v.number(), format: v.union(v.literal("epub"), v.literal("pdf")) }),
     ),
     hidden: v.optional(v.boolean()),
+    /** Keys it had before it was renamed, so its past sessions still find it. */
+    aka: v.optional(v.array(v.string())),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

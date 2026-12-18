@@ -171,7 +171,7 @@ export default function DashboardPage() {
           // Over the room: one strip of card stock, like the notebook and the bars below.
           <header
             data-book-avoid="top"
-            className="bj-paper bj-paper-bar pointer-events-auto flex items-center justify-between gap-4 px-4 py-2 animate-in fade-in duration-500"
+            className="bj-paper bj-paper-bar bj-drop pointer-events-auto flex items-center justify-between gap-4 px-4 py-2"
           >
             <div className="flex min-w-0 items-baseline gap-3">
               <p className="shrink-0 text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-[var(--paper-soft)]">
@@ -231,7 +231,7 @@ export default function DashboardPage() {
         ) : (
         <header
           className={cn(
-            "flex flex-col gap-4 animate-in fade-in duration-500 sm:flex-row sm:items-end sm:justify-between",
+            "bj-drop flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between",
           )}
         >
           <div>

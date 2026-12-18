@@ -1,7 +1,7 @@
 "use client";
 
-import { BookOpen, Copy, DoorOpen, FileUp, Lock, NotebookPen, Plus, Trash2, Users, X } from "lucide-react";
-import { useRef, type ComponentProps, type ReactNode } from "react";
+import { BookOpen, Check, Copy, DoorOpen, FileUp, Lock, NotebookPen, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import type { BookSession, MyBook } from "../lib/myBooks";
@@ -25,8 +25,16 @@ type NotebookProps = {
   onAskDelete: (book: MyBook) => void;
   onCancelDelete: () => void;
   onDelete: (book: MyBook) => void;
+  /** Edits the book's details: the notebook shows a small form in place of the buttons. */
+  editAsked: boolean;
+  onAskEdit: (book: MyBook) => void;
+  onCancelEdit: () => void;
+  /** Saves the edit; resolves true when it was saved. */
+  onSaveEdit: (book: MyBook, details: BookDetails) => Promise<boolean>;
   onAddBook: () => void;
 };
+
+export type BookDetails = { title: string; authorName: string; coverUrl: string; synopsis: string };
 
 function PaperButton({
   children,
@@ -109,10 +117,97 @@ function SessionRow({
   );
 }
 
+function EditBookForm({
+  book,
+  hasFile,
+  onPickFile,
+  onCancel,
+  onSave,
+}: {
+  book: MyBook;
+  hasFile: boolean;
+  onPickFile: () => void;
+  onCancel: () => void;
+  onSave: (details: BookDetails) => Promise<boolean>;
+}) {
+  const [title, setTitle] = useState(book.title);
+  const [authorName, setAuthorName] = useState(book.authorName ?? "");
+  const [coverUrl, setCoverUrl] = useState(book.coverUrl ?? "");
+  const [synopsis, setSynopsis] = useState(book.synopsis ?? "");
+  const [saving, setSaving] = useState(false);
+  const coverOk = !coverUrl.trim() || /^https?:\/\//i.test(coverUrl.trim());
+  const canSave = Boolean(title.trim()) && coverOk && !saving;
+
+  return (
+    <form
+      aria-label={`Edit ${book.title}`}
+      className="bj-rise flex flex-col gap-2.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!canSave) return;
+        setSaving(true);
+        void onSave({ title, authorName, coverUrl, synopsis }).then((saved) => {
+          if (!saved) setSaving(false);
+        });
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <label className="flex flex-col gap-1 text-xs text-[var(--paper-soft)]">
+        Title
+        <input className="bj-paper-field" value={title} maxLength={200} required autoFocus onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-[var(--paper-soft)]">
+        Author
+        <input className="bj-paper-field" value={authorName} maxLength={120} onChange={(e) => setAuthorName(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-[var(--paper-soft)]">
+        Cover picture address
+        <input
+          className="bj-paper-field"
+          value={coverUrl}
+          inputMode="url"
+          placeholder="https://…"
+          maxLength={2000}
+          aria-invalid={!coverOk || undefined}
+          onChange={(e) => setCoverUrl(e.target.value)}
+        />
+        {!coverOk ? <span className="text-[#8f2f24]">Start it with https://</span> : null}
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-[var(--paper-soft)]">
+        What it&apos;s about
+        <textarea className="bj-paper-field min-h-20 resize-y" value={synopsis} maxLength={2000} onChange={(e) => setSynopsis(e.target.value)} />
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <PaperButton onClick={onPickFile}>
+          <FileUp className="size-4" aria-hidden="true" />
+          {hasFile ? "Change its file" : "Add its file"}
+        </PaperButton>
+        {book.file ? <span className="min-w-0 truncate text-xs text-[var(--paper-soft)]">{book.file.name}</span> : null}
+      </div>
+      <div className="flex flex-wrap gap-2 pt-1">
+        <PaperButton primary type="submit" disabled={!canSave}>
+          <Check className="size-4" aria-hidden="true" />
+          {saving ? "Saving…" : "Save changes"}
+        </PaperButton>
+        <PaperButton onClick={onCancel}>Cancel</PaperButton>
+      </div>
+    </form>
+  );
+}
+
 /**
  * The notebook that slides out from the left over the room: starting, entering and
  * joining sessions, for the book in your hands or for any live session.
  */
+/** How long the notebook takes to slide out; matches .bj-notebook-leave. */
+const NOTEBOOK_LEAVE_MS = 220;
+
 export function SessionNotebook({
   open,
   onOpenChange,
@@ -129,6 +224,10 @@ export function SessionNotebook({
   onAskDelete,
   onCancelDelete,
   onDelete,
+  editAsked,
+  onAskEdit,
+  onCancelEdit,
+  onSaveEdit,
   onAddBook,
 }: NotebookProps) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -137,12 +236,25 @@ export function SessionNotebook({
   const bookPast = book ? book.sessions.filter((s) => !s.live && s.role === "host").slice(0, 4) : [];
   const otherLive = book ? liveSessions.filter((s) => !book.sessions.some((b) => b.id === s.id)) : liveSessions;
 
-  if (!open) {
+  // On closing, the notebook stays drawn a moment longer, to slide back out.
+  const [shown, setShown] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setShown(true);
+      return;
+    }
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => setShown(false), still ? 0 : NOTEBOOK_LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+  const leaving = !open && shown;
+
+  if (!open && !leaving) {
     return (
       <button
         type="button"
         onClick={() => onOpenChange(true)}
-        className="bj-paper pointer-events-auto fixed top-1/2 left-0 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-r-[3px] px-2 py-4 text-[var(--paper-ink)]"
+        className="bj-paper bj-pop pointer-events-auto fixed top-1/2 left-0 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-r-[3px] px-2 py-4 text-[var(--paper-ink)]"
         aria-label={`Open the sessions notebook${liveCount ? `, ${liveCount} live` : ""}`}
       >
         <NotebookPen className="size-4" aria-hidden="true" />
@@ -162,7 +274,11 @@ export function SessionNotebook({
     <aside
       aria-label="Sessions notebook"
       data-book-avoid="left"
-      className="bj-paper bj-paper-margin bj-notebook-enter pointer-events-auto fixed bottom-5 left-0 z-20 flex w-[var(--bj-notebook-width)] flex-col rounded-r-[4px]"
+      aria-hidden={leaving || undefined}
+      className={cn(
+        "bj-paper bj-paper-margin pointer-events-auto fixed bottom-5 left-0 z-20 flex w-[var(--bj-notebook-width)] flex-col rounded-r-[4px]",
+        leaving ? "bj-notebook-leave" : "bj-notebook-enter",
+      )}
       style={{ top: "calc(var(--bj-room-top, 4.5rem) + 0.75rem)" }}
     >
       {/* the binding */}
@@ -282,11 +398,26 @@ export function SessionNotebook({
                     <PaperButton onClick={onCancelDelete}>Keep it</PaperButton>
                   </div>
                 </div>
+              ) : editAsked ? (
+                <EditBookForm
+                  key={book.key}
+                  book={book}
+                  hasFile={canRead}
+                  onPickFile={() => fileInput.current?.click()}
+                  onCancel={onCancelEdit}
+                  onSave={(details) => onSaveEdit(book, details)}
+                />
               ) : (
-                <PaperButton danger onClick={() => onAskDelete(book)}>
-                  <Trash2 className="size-4" aria-hidden="true" />
-                  Delete this book
-                </PaperButton>
+                <div className="flex flex-wrap gap-2">
+                  <PaperButton onClick={() => onAskEdit(book)}>
+                    <Pencil className="size-4" aria-hidden="true" />
+                    Edit this book
+                  </PaperButton>
+                  <PaperButton danger onClick={() => onAskDelete(book)}>
+                    <Trash2 className="size-4" aria-hidden="true" />
+                    Delete this book
+                  </PaperButton>
+                </div>
               )}
             </div>
           </>

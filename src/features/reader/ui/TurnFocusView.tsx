@@ -36,6 +36,36 @@ function FitParagraphs({
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
+  /** The paragraph being read aloud, to keep one's place; null until it is set. */
+  const [current, setCurrent] = useState<number | null>(null);
+
+  // Down and up move the place marker, so a reader never loses the line.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]")) return;
+      // Kept from the book's own keys, which listen on the document under this page.
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setCurrent((prev) => {
+        const next = prev === null ? (step > 0 ? 0 : paragraphs.length - 1) : prev + step;
+        return Math.min(paragraphs.length - 1, Math.max(0, next));
+      });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [paragraphs.length]);
+
+  useEffect(() => {
+    if (current === null) return;
+    const line = textRef.current?.children[current];
+    if (line instanceof HTMLElement) {
+      line.scrollIntoView({ block: "nearest", behavior: reducedMotion ? "auto" : "smooth" });
+    }
+  }, [current, reducedMotion]);
 
   // Selecting a word asks for its meaning, as on the book's own pages.
   useEffect(() => {
@@ -112,7 +142,17 @@ function FitParagraphs({
         className="mx-auto w-full max-w-[72ch] space-y-[0.7em] font-serif leading-[1.55] text-foreground"
       >
         {paragraphs.map((paragraph, index) => (
-          <p key={index} className="whitespace-pre-line">
+          <p
+            key={index}
+            className="bj-line whitespace-pre-line"
+            data-state={current === null ? undefined : index < current ? "read" : index === current ? "current" : undefined}
+            aria-current={index === current ? "location" : undefined}
+            onClick={() => {
+              // A word picked for its meaning leaves the place marker where it was.
+              if (document.getSelection()?.isCollapsed === false) return;
+              setCurrent((prev) => (prev === index ? null : index));
+            }}
+          >
             {paragraph}
           </p>
         ))}
@@ -226,7 +266,14 @@ export function TurnFocusView({
     >
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-6">
         {isOwnTurn ? (
-          <span className="rounded-sm bg-[#ffd24a] px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-black">Your turn</span>
+          <span
+            className={cn(
+              "rounded-sm bg-[#ffd24a] px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-black",
+              !reducedMotion && "bj-ring",
+            )}
+          >
+            Your turn
+          </span>
         ) : null}
         <h2
           id={titleId}
@@ -238,7 +285,7 @@ export function TurnFocusView({
         {paragraphs ? (
           <p className="text-sm text-muted-foreground">
             {[partLabel, `${wordCount} ${wordCount === 1 ? "word" : "words"}`].filter(Boolean).join(" · ")}
-            <span className="hidden lg:inline"> · Select a word to see what it means</span>
+            <span className="hidden lg:inline"> · Select a word to see what it means · Click a paragraph or press ↓ to keep your place</span>
           </p>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
@@ -293,10 +340,11 @@ export function TurnFocusView({
             aria-valuenow={Math.round(progress * 100)}
           >
             <div
-              className="h-full bg-[#e0a800]"
+              className="h-full origin-left bg-[#e0a800]"
               style={{
-                width: `${progress * 100}%`,
-                transition: reducedMotion ? undefined : "width 500ms linear",
+                // Scaled, not resized, so the bar moves without new layout each tick.
+                transform: `scaleX(${progress})`,
+                transition: reducedMotion ? undefined : "transform 500ms linear",
               }}
             />
           </div>

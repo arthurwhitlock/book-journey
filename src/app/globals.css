@@ -364,6 +364,26 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
   background: #74241b;
 }
 
+.bj-paper-field {
+  width: 100%;
+  border: 1px solid rgba(43, 31, 20, 0.28);
+  border-radius: 2px;
+  background: rgba(255, 252, 244, 0.7);
+  color: var(--paper-ink);
+  padding: 0.35rem 0.55rem;
+  font-size: 0.875rem;
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+.bj-paper-field::placeholder {
+  color: rgba(107, 84, 64, 0.7);
+}
+.bj-paper-field:focus {
+  outline: none;
+  border-color: var(--paper-ink);
+  background: rgba(255, 252, 244, 0.95);
+  box-shadow: 0 0 0 2px rgba(43, 31, 20, 0.12);
+}
+
 /* Bars over the room (top bar, bookcase bar, the book in your hands): plain
    card stock with no ruled lines, and quiet ink tools instead of white buttons. */
 .bj-paper.bj-paper-bar {
@@ -382,7 +402,7 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
   border-radius: 2px;
   color: var(--paper-ink);
   font-weight: 500;
-  transition: background-color 120ms ease, box-shadow 120ms ease;
+  transition: background-color 120ms ease, box-shadow 120ms ease, scale 140ms var(--bj-ease-out);
 }
 .bj-paper-bar [data-slot="button"]:hover:not(:disabled),
 .bj-tool:hover:not(:disabled) {
@@ -423,4 +443,93 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
 }
 @media (prefers-reduced-motion: reduce) {
   .bj-notebook-enter { animation: none; }
+}
+
+/* ── Motion ─────────────────────────────────────────────────────
+   One-shot and short, made of opacity and transform only, so it stays smooth
+   on slow machines and sharp on a screen share. Nothing loops. The rule near
+   the top turns all of it off for people who ask their system for less motion. */
+:root {
+  --bj-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --bj-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+/* Buttons give a little under the finger. */
+[data-slot="button"]:active:not(:disabled):not([aria-disabled="true"]) {
+  scale: 0.97;
+}
+
+/* A new page fades in. Opacity only: a transform here would pin fixed panels to the page. */
+@keyframes bj-route-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.bj-route-in {
+  animation: bj-route-in 280ms var(--bj-ease-out);
+}
+
+/* Cards and bars rise into place, one after another when --bj-i is set. */
+@keyframes bj-rise {
+  from { opacity: 0; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.bj-rise {
+  animation: bj-rise 420ms var(--bj-ease-out) both;
+  animation-delay: calc(var(--bj-i, 0) * 55ms);
+}
+@keyframes bj-drop {
+  from { opacity: 0; translate: 0 -10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.bj-drop {
+  animation: bj-drop 420ms var(--bj-ease-out) both;
+  animation-delay: calc(var(--bj-i, 0) * 55ms);
+}
+
+/* Small things that appear: a badge, a count, a notice. */
+@keyframes bj-pop {
+  from { opacity: 0; scale: 0.9; }
+  to { opacity: 1; scale: 1; }
+}
+.bj-pop {
+  animation: bj-pop 320ms var(--bj-ease-spring) both;
+}
+
+/* The notebook slides back out to the left when it closes. */
+@keyframes bj-notebook-out {
+  from { translate: 0 0; opacity: 1; }
+  to { translate: -104% 0; rotate: -1.5deg; opacity: 0.6; }
+}
+.bj-notebook-leave {
+  animation: bj-notebook-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+/* "Your turn": a ring goes out once from the badge. */
+@keyframes bj-ring {
+  from { box-shadow: 0 0 0 0 rgba(224, 168, 0, 0.55); }
+  to { box-shadow: 0 0 0 14px rgba(224, 168, 0, 0); }
+}
+.bj-ring {
+  animation: bj-pop 320ms var(--bj-ease-spring) both, bj-ring 900ms ease-out 200ms 2;
+}
+
+/* The paragraph being read aloud, in the full-screen part. */
+.bj-line {
+  transition: opacity 260ms var(--bj-ease-out), background-color 260ms var(--bj-ease-out), box-shadow 260ms var(--bj-ease-out);
+  border-radius: 3px;
+  padding: 0.05em 0.45em;
+  cursor: pointer;
+}
+.bj-line[data-state="read"] {
+  opacity: 0.45;
+}
+.bj-line[data-state="current"] {
+  background-color: color-mix(in oklab, #ffd24a 18%, transparent);
+  box-shadow: inset 3px 0 0 #e0a800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="button"]:active { scale: none; }
+  .bj-route-in, .bj-rise, .bj-drop, .bj-pop, .bj-ring, .bj-notebook-leave { animation: none; }
 }
