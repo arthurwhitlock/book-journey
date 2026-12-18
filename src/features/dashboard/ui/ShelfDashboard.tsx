@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LayoutList,
+  Trash2,
   Undo2,
   Volume2,
   VolumeX,
@@ -46,7 +47,7 @@ import {
   startRoomAmbience,
   stopRoomAmbience,
 } from "../lib/roomSounds";
-import { loadBookInside, type BookInsideText } from "../lib/bookInside";
+import { loadBookInside, titlesMatch, type BookInsideText } from "../lib/bookInside";
 import { collectMyBooks, collectSessions, type MyBook } from "../lib/myBooks";
 import { placeBooks } from "../lib/shelfLayout";
 import type { ShelfBookItem, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
@@ -129,6 +130,8 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   /** The book the new session starts with; null for a blank one. */
   const [createBook, setCreateBook] = useState<BookSeed | null>(null);
   const [notebookOpen, setNotebookOpen] = useState(false);
+  /** The book whose delete waits for a yes in the notebook. */
+  const [deleteAsk, setDeleteAsk] = useState<string | null>(null);
   const [localFiles, setLocalFiles] = useState<Set<string>>(() => new Set());
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(true);
@@ -336,7 +339,18 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     if (ready.failed || !ready.text || ready.text.paragraphs.length === 0) {
       return { pages: [], first: 0, note: ["This book couldn't be opened here.", "It still opens in the reader."] };
     }
-    const laid = layoutInsidePages(ready.text.paragraphs);
+    // Say so when the file holds another book, so a mix-up shows at once.
+    const fileTitle = ready.text.fileTitle;
+    const otherBook = fileTitle && !titlesMatch(fileTitle, selectedBook.title);
+    const laid = layoutInsidePages(
+      otherBook
+        ? [
+            { text: `This file is “${fileTitle}”`, heading: true },
+            { text: `It doesn't look like “${selectedBook.title}”. Add the right file in the notebook.` },
+            ...ready.text.paragraphs,
+          ]
+        : ready.text.paragraphs,
+    );
     return { pages: laid.pages, first: laid.firstCurrentPage };
   }, [selectedId, selectedBook, sourceKind, synopsis, insideText, insideKey, fileUrl]);
 
@@ -505,8 +519,14 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     [ensureLibraryRow, setBookFile],
   );
 
-  const takeOff = useCallback(
+  const askDelete = useCallback((book: MyBook) => {
+    setDeleteAsk(book.key);
+    setNotebookOpen(true);
+  }, []);
+
+  const deleteBook = useCallback(
     (book: MyBook) => {
+      setDeleteAsk(null);
       putBack();
       void removeBook({ title: book.title, authorName: book.authorName })
         .then(() => {
@@ -518,9 +538,9 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
               return next;
             });
           }
-          toast.success(`“${book.title}” is off your shelves`);
+          toast.success(`“${book.title}” is deleted from My Books`);
         })
-        .catch(() => toast.error("The book couldn't be taken off."));
+        .catch(() => toast.error("The book couldn't be deleted. Please try again."));
     },
     [putBack, removeBook],
   );
@@ -593,15 +613,35 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         turnPage(event.key === "ArrowRight" ? 1 : -1);
         return;
       }
+      if (!typing && selectedBook && (event.key === "Delete" || event.key === "Backspace")) {
+        event.preventDefault();
+        askDelete(selectedBook);
+        return;
+      }
       if (event.key !== "Escape") return;
-      if (opened) toggleOpen();
+      if (deleteAsk) setDeleteAsk(null);
+      else if (opened) toggleOpen();
       else if (selectedId) putBack();
       else if (notebookOpen) setNotebookOpen(false);
       else if (focusShelf) setFocusShelf(null);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [opened, selectedId, focusShelf, createOpen, addOpen, notebookOpen, toggleOpen, putBack, zoomBy, turnPage]);
+  }, [
+    opened,
+    selectedId,
+    selectedBook,
+    deleteAsk,
+    focusShelf,
+    createOpen,
+    addOpen,
+    notebookOpen,
+    toggleOpen,
+    putBack,
+    zoomBy,
+    turnPage,
+    askDelete,
+  ]);
 
   const emptyText = useMemo(
     () => (!loading && myBooks.length === 0 ? ["Your shelves are empty.", "Click the notebook to add a book."] : null),
@@ -678,11 +718,17 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         onStartSession={startSession}
         onReadAlone={readAlone}
         onAddFile={(book, file) => void addFile(book, file)}
-        onRemove={takeOff}
+        deleteAsked={Boolean(selectedBook && deleteAsk === selectedBook.key)}
+        onAskDelete={askDelete}
+        onCancelDelete={() => setDeleteAsk(null)}
+        onDelete={deleteBook}
         onAddBook={openAddBook}
       />
 
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5">
+      <div
+        data-book-avoid="bottom"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5"
+      >
         {/* What you point at */}
         {caption && !selected ? (
           <div className="bj-paper rounded-[3px] px-4 py-2 text-center">
@@ -761,6 +807,18 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
               <Undo2 className="size-4" aria-hidden="true" />
               Put back
             </button>
+            {selectedBook ? (
+              <button
+                type="button"
+                data-danger="true"
+                className="bj-paper-button inline-flex items-center gap-1.5 px-3 py-1.5 text-sm"
+                onClick={() => askDelete(selectedBook)}
+                aria-label={`Delete ${selectedBook.title}`}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                Delete
+              </button>
+            ) : null}
           </div>
         ) : null}
 

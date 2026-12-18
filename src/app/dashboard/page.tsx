@@ -163,6 +163,7 @@ export default function DashboardPage() {
     <main className={cn("relative min-h-screen", shelfMode && "pointer-events-none")}>
       <div className="relative z-10 mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-10">
         <header
+          data-book-avoid={shelfMode ? "top" : undefined}
           className={cn(
             "flex flex-col gap-4 animate-in fade-in duration-500 sm:flex-row sm:items-end sm:justify-between",
             shelfMode &&

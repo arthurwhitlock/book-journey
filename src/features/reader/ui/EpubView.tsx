@@ -128,6 +128,7 @@ function pageCss(theme: ReaderTheme, scale: number) {
   const selection = theme === "contrast" ? "#ffff00" : "#b4c6ff";
   return `
 html, body { background: ${colors.background} !important; color: ${colors.foreground} !important; }
+#pg-header, #pg-footer, #pg-machine-header, #pg-start-separator, #pg-end-separator, .pg-boilerplate { display: none !important; }
 body {
   font-size: ${Math.round(scale * 112)}% !important;
   line-height: 1.65 !important;
