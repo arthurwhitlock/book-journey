@@ -18,7 +18,7 @@ const FILES: Record<RoomSound, string> = {
 };
 
 const VOLUME: Record<RoomSound, number> = {
-  hover: 0.12,
+  hover: 0.06,
   slide: 0.3,
   open: 0.32,
   close: 0.3,
@@ -32,6 +32,15 @@ const STORAGE_KEY = "bj-room-sound";
 const cache = new Map<RoomSound, HTMLAudioElement>();
 let ambience: HTMLAudioElement | null = null;
 let lastHoverAt = 0;
+let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+const lastHoverById = new Map<string, number>();
+
+/** The pointer must rest on a book this long before its tap plays. */
+const HOVER_DWELL_MS = 160;
+/** At most one hover tap in this window, however fast the pointer moves. */
+const HOVER_GAP_MS = 700;
+/** The same book stays quiet for this long after its tap. */
+const HOVER_SAME_BOOK_MS = 5000;
 
 export function readRoomSoundOn(): boolean {
   try {
@@ -52,11 +61,6 @@ export function saveRoomSoundOn(on: boolean) {
 
 export function playRoomSound(sound: RoomSound, on: boolean) {
   if (!on || typeof Audio === "undefined") return;
-  if (sound === "hover") {
-    const now = Date.now();
-    if (now - lastHoverAt < 90) return;
-    lastHoverAt = now;
-  }
   try {
     let audio = cache.get(sound);
     if (!audio) {
@@ -66,10 +70,40 @@ export function playRoomSound(sound: RoomSound, on: boolean) {
       cache.set(sound, audio);
     }
     audio.currentTime = 0;
+    if (sound === "hover") {
+      // A small change in pitch and level each time, so the tap doesn't sound
+      // like the same recording over and over.
+      (audio as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = false;
+      audio.playbackRate = 0.9 + Math.random() * 0.2;
+      audio.volume = VOLUME.hover * (0.75 + Math.random() * 0.25);
+    }
     void audio.play().catch(() => {});
   } catch {
     // Sound is a nicety; the room works without it.
   }
+}
+
+/**
+ * Called whenever the pointer moves onto a book (id) or off all books (null).
+ * The tap plays only once the pointer rests on a book, at most once in a short
+ * window, and not again for the same book for a few seconds, so sweeping the
+ * pointer along a shelf stays quiet.
+ */
+export function hoverRoomBook(id: string | null, on: boolean) {
+  if (hoverTimer) {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+  }
+  if (!id || !on) return;
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null;
+    const now = Date.now();
+    if (now - lastHoverAt < HOVER_GAP_MS) return;
+    if (now - (lastHoverById.get(id) ?? 0) < HOVER_SAME_BOOK_MS) return;
+    lastHoverAt = now;
+    lastHoverById.set(id, now);
+    playRoomSound("hover", on);
+  }, HOVER_DWELL_MS);
 }
 
 /** Starts the quiet room tone. Call only from a click or key press. */
