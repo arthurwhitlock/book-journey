@@ -211,6 +211,9 @@ export default defineSchema({
     error: v.optional(v.string()),
     // After the session ended: when the receipt went to the server's log channel.
     receiptAt: v.optional(v.number()),
+    // While one update of the message runs, others wait, so a move to the bottom never leaves two messages.
+    pushToken: v.optional(v.string()),
+    pushingUntil: v.optional(v.number()),
   }).index("by_sessionId", ["sessionId"]),
 
   sessionPasscodeGrants: defineTable({

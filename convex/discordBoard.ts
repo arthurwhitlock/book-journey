@@ -5,7 +5,7 @@ import { internalAction, internalMutation, internalQuery, mutation } from "./_ge
 import { upsertViewerProfile } from "./lib/authProfile";
 import { botConfig, callBot } from "./lib/auraBot";
 import { assertHost } from "./lib/permissions";
-import { boardRowOf, buildBoard, queueBoardValidator } from "./lib/queueBoard";
+import { boardNews, boardRowOf, buildBoard, queueBoardValidator } from "./lib/queueBoard";
 import { discordIdOfAuthUser } from "./lib/voiceGuests";
 
 /**
@@ -19,6 +19,8 @@ const RETRY_AFTER_MS = 45_000;
 const RETRY_AFTER_REFUSAL_MS = 5 * 60_000;
 // The fill that runs when a session starts posts the message; page visits wait for it.
 const START_GRACE_MS = 20_000;
+// How long one update may hold the message before another may take over.
+const PUSH_LEASE_MS = 30_000;
 
 /** The board, and the message it is posted in, if any. */
 export const boardInternal = internalQuery({
@@ -77,14 +79,43 @@ export const saveAnnouncedInternal = internalMutation({
   },
 });
 
-/** After an edit: remembers what the message shows, and edits again if the queue moved meanwhile. */
+/** One update of the message at a time: returns a token to hand back when done, or null while another runs. */
+export const claimPushInternal = internalMutation({
+  args: { sessionId: v.id("sessions") },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { sessionId }) => {
+    const row = await boardRowOf(ctx, sessionId);
+    if (!row?.messageId) return null;
+    const now = Date.now();
+    if (row.pushToken && (row.pushingUntil ?? 0) > now) return null;
+    const token = crypto.randomUUID();
+    await ctx.db.patch(row._id, { pushToken: token, pushingUntil: now + PUSH_LEASE_MS });
+    return token;
+  },
+});
+
+export const releasePushInternal = internalMutation({
+  args: { sessionId: v.id("sessions"), token: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { sessionId, token }) => {
+    const row = await boardRowOf(ctx, sessionId);
+    if (row?.pushToken === token) await ctx.db.patch(row._id, { pushToken: undefined, pushingUntil: undefined });
+    return null;
+  },
+});
+
+/**
+ * After an edit: remembers what the message shows, and edits again if the queue moved meanwhile.
+ * When the bot moved the message to the bottom, the new message's id replaces the old one.
+ */
 export const saveBoardInternal = internalMutation({
-  args: { sessionId: v.id("sessions"), messageId: v.string(), lastBoard: v.string() },
+  args: { sessionId: v.id("sessions"), messageId: v.string(), lastBoard: v.string(), newMessageId: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const row = await boardRowOf(ctx, args.sessionId);
     if (!row || row.messageId !== args.messageId) return null;
-    await ctx.db.patch(row._id, { lastBoard: args.lastBoard });
+    const moved = args.newMessageId && SNOWFLAKE.test(args.newMessageId) ? args.newMessageId : undefined;
+    await ctx.db.patch(row._id, { lastBoard: args.lastBoard, ...(moved ? { messageId: moved } : {}) });
     const session = await ctx.db.get(args.sessionId);
     if (session && JSON.stringify(await buildBoard(ctx, session)) !== args.lastBoard) {
       await ctx.scheduler.runAfter(1_000, internal.discordBoard.pushBoard, { sessionId: args.sessionId });
@@ -158,39 +189,67 @@ export const postReceipt = internalAction({
   },
 });
 
-/** Edits the Discord message to show the queue as it is now. */
+/**
+ * Brings the Discord message up to date. When someone new arrived or the turn
+ * moved, the bot posts it again at the bottom of the chat (greeting newcomers,
+ * pinging the new reader) and deletes the old one; otherwise it edits it, and
+ * moves it down only when the chat has buried it. With `check`, nothing changed
+ * here: the bot only looks whether the message is buried (the voice sync asks
+ * every 20 seconds).
+ */
 export const pushBoard = internalAction({
-  args: { sessionId: v.id("sessions") },
+  args: { sessionId: v.id("sessions"), check: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { sessionId }): Promise<null> => {
+  handler: async (ctx, { sessionId, check }): Promise<null> => {
     const config = botConfig();
     if (!config) return null;
-    const target = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
-    if (!target?.existing || target.json === target.lastBoard) return null;
-    let answer: unknown;
-    try {
-      answer = await callBot(`${config.base}/api/bookjourney/voice-room/board`, config.secret, {
-        ...target.existing,
-        board: target.board,
-      });
-    } catch (error) {
-      console.warn("[discord-board] edit failed:", (error as Error).message);
+    const token = await ctx.runMutation(internal.discordBoard.claimPushInternal, { sessionId });
+    if (!token) {
+      // Another update is running; a real change tries again shortly, a check waits for the next sync.
+      if (!check) await ctx.scheduler.runAfter(2_000, internal.discordBoard.pushBoard, { sessionId });
       return null;
     }
-    const result = answer as { ok?: unknown; error?: unknown } | null;
-    if (result?.ok === true) {
-      await ctx.runMutation(internal.discordBoard.saveBoardInternal, {
-        sessionId,
-        messageId: target.existing.messageId,
-        lastBoard: target.json,
-      });
-    } else if (result?.error === "gone") {
-      await ctx.runMutation(internal.discordBoard.forgetBoardInternal, {
-        sessionId,
-        messageId: target.existing.messageId,
-      });
+    try {
+      const target = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
+      if (!target?.existing || target.receiptAt) return null;
+      if (!check && target.json === target.lastBoard) return null;
+      if (check && target.board.ended) return null;
+      const news = check ? { welcome: [], pingReader: false } : boardNews(target.lastBoard, target.board);
+      const repost = news.welcome.length > 0 || news.pingReader;
+      let answer: unknown;
+      try {
+        answer = await callBot(`${config.base}/api/bookjourney/voice-room/board`, config.secret, {
+          ...target.existing,
+          board: target.board,
+          keepAtBottom: true,
+          ...(check ? { onlyIfBuried: true } : {}),
+          ...(repost ? { repost: true, welcome: news.welcome, pingReader: news.pingReader } : {}),
+        });
+      } catch (error) {
+        console.warn("[discord-board] edit failed:", (error as Error).message);
+        return null;
+      }
+      const result = answer as { ok?: unknown; error?: unknown; moved?: unknown; messageId?: unknown } | null;
+      if (result?.ok === true) {
+        const moved = result.moved === true && typeof result.messageId === "string" ? result.messageId : undefined;
+        // A check that found the message in view changed nothing.
+        if (check && !moved) return null;
+        await ctx.runMutation(internal.discordBoard.saveBoardInternal, {
+          sessionId,
+          messageId: target.existing.messageId,
+          lastBoard: target.json,
+          newMessageId: moved,
+        });
+      } else if (result?.error === "gone") {
+        await ctx.runMutation(internal.discordBoard.forgetBoardInternal, {
+          sessionId,
+          messageId: target.existing.messageId,
+        });
+      }
+      return null;
+    } finally {
+      await ctx.runMutation(internal.discordBoard.releasePushInternal, { sessionId, token });
     }
-    return null;
   },
 });
 

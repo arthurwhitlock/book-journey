@@ -446,6 +446,8 @@ export const syncVoiceRoom = internalAction({
     } catch (error) {
       console.warn("[voice-room] sync failed:", (error as Error).message);
     }
+    // Moves the queue message to the bottom of the chat if messages have piled up under it.
+    await ctx.scheduler.runAfter(0, internal.discordBoard.pushBoard, { sessionId, check: true });
     await ctx.scheduler.runAfter(SYNC_EVERY_MS, internal.voiceRoom.syncVoiceRoom, { sessionId, syncToken });
     return null;
   },
