@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { lookUpWord, type WordLookup } from "../lib/dictionary";
 import type { SelectedWord } from "./types";
+import { WordSounds } from "./WordSounds";
 
 type WordPopupProps = {
   selection: SelectedWord | null;
@@ -111,6 +112,12 @@ export function WordPopup({
           <X aria-hidden="true" />
         </Button>
       </header>
+
+      <WordSounds
+        word={selection.word}
+        language={selection.language ?? lookup?.language ?? null}
+        meaning={isLooking ? undefined : lookup?.senses[0]?.definition}
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
         {isLooking ? (
