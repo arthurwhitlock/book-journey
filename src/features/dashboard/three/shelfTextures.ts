@@ -307,28 +307,42 @@ export function makeCoverTexture({
   const texture = makeTexture(canvas);
 
   if (coverUrl) {
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    image.referrerPolicy = "no-referrer";
-    image.onload = () => {
-      try {
-        const scale = Math.max(w / image.width, h / image.height);
-        const dw = image.width * scale;
-        const dh = image.height * scale;
-        ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
-        drawBadge();
-        // Reading back throws when the site did not allow it; then keep the plain cover.
-        ctx.getImageData(0, 0, 1, 1);
-        texture.needsUpdate = true;
-        onUpdate();
-      } catch {
-        drawPlain();
-        drawBadge();
-        texture.needsUpdate = true;
-        onUpdate();
-      }
+    // First straight from the cover's site. Many sites (and many AVIF covers) don't
+    // let other sites read their pictures, so then once more through our own
+    // /api/cover, which hands the same picture back from this site.
+    const sources = [coverUrl];
+    if (/^https?:\/\//i.test(coverUrl)) sources.push(`/api/cover?url=${encodeURIComponent(coverUrl)}`);
+    const tryNext = (index: number) => {
+      const src = sources[index];
+      if (!src) return;
+      const image = new Image();
+      image.crossOrigin = "anonymous";
+      image.referrerPolicy = "no-referrer";
+      image.decoding = "async";
+      image.onerror = () => tryNext(index + 1);
+      image.onload = () => {
+        try {
+          if (!image.width || !image.height) throw new Error("empty");
+          const scale = Math.max(w / image.width, h / image.height);
+          const dw = image.width * scale;
+          const dh = image.height * scale;
+          ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
+          drawBadge();
+          // Reading back throws when the site did not allow it; then try the next source.
+          ctx.getImageData(0, 0, 1, 1);
+          texture.needsUpdate = true;
+          onUpdate();
+        } catch {
+          drawPlain();
+          drawBadge();
+          texture.needsUpdate = true;
+          onUpdate();
+          tryNext(index + 1);
+        }
+      };
+      image.src = src;
     };
-    image.src = coverUrl;
+    tryNext(0);
   }
   return texture;
 }
