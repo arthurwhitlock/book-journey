@@ -30,12 +30,21 @@ function DiscordIcon({ className }: { className?: string }) {
   );
 }
 
+function AuraIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="2">
+      <circle cx="12" cy="12" r="9" opacity="0.45" />
+      <circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export default function AuthPageClient() {
   const { signIn } = useAuthActions();
   const { isLoading, isAuthenticated } = useConvexAuth();
   const router = useRouter();
 
-  const [activeMethod, setActiveMethod] = useState<"guest" | "discord" | null>(null);
+  const [activeMethod, setActiveMethod] = useState<"guest" | "discord" | "aura" | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDiscordModalOpen, setIsDiscordModalOpen] = useState(false);
 
@@ -54,6 +63,18 @@ export default function AuthPageClient() {
       setErrorMessage(
         userErrorMessage(error, "Failed to sign in.")
       );
+    } finally {
+      setActiveMethod(null);
+    }
+  }
+
+  async function handleAuraSignIn() {
+    setActiveMethod("aura");
+    setErrorMessage(null);
+    try {
+      await signIn("aura");
+    } catch (error) {
+      setErrorMessage(userErrorMessage(error, "Failed to sign in with Aura."));
     } finally {
       setActiveMethod(null);
     }
@@ -97,7 +118,7 @@ export default function AuthPageClient() {
               Sign in to BookJourney
             </h1>
             <p className="text-sm text-muted-foreground">
-              Start instantly as a guest, or use Discord for a persistent profile.
+              Start instantly as a guest, or use Discord or Aura for a persistent profile.
             </p>
           </div>
 
@@ -134,6 +155,23 @@ export default function AuthPageClient() {
             </Button>
             <p className="text-center text-xs text-muted-foreground">
               Optional: keep a persistent identity across sessions.
+            </p>
+          </div>
+
+          {/* Aura login */}
+          <div className="space-y-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleAuraSignIn()}
+              disabled={activeMethod !== null}
+              className="w-full gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
+            >
+              <AuraIcon className="size-4" />
+              {activeMethod === "aura" ? "Redirecting..." : "Continue with Aura"}
+            </Button>
+            <p className="text-center text-xs text-muted-foreground">
+              Uses your Aura account. BookJourney sees only your Aura name and picture.
             </p>
           </div>
 

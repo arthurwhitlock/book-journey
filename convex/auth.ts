@@ -115,6 +115,8 @@ function buildGuestAvatarDataUrl(seed: string) {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
+const AURA_URL = "https://aurafocus.life";
+
 function pickOptionalString(value: unknown) {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
@@ -164,6 +166,33 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         },
       },
     }),
+    // Sign in with Aura (aurafocus.life). Aura lists BookJourney as one of its
+    // own sites, with this deployment's callback URLs, so no keys are needed.
+    // It is a public client: Aura checks PKCE and ignores the placeholder
+    // secret, which Convex Auth only needs to send client_id in the form.
+    // The token reads only the Aura name and picture.
+    {
+      id: "aura",
+      name: "Aura",
+      type: "oauth",
+      authorization: {
+        url: `${AURA_URL}/oauth/authorize`,
+        params: { scope: "profile" },
+      },
+      token: `${AURA_URL}/oauth/token`,
+      userinfo: `${AURA_URL}/oauth/userinfo`,
+      clientId: "bookjourney",
+      clientSecret: "public-client",
+      client: { token_endpoint_auth_method: "client_secret_post" },
+      checks: ["pkce", "state"],
+      profile(profile: { sub: string; name?: string; picture?: string }) {
+        return {
+          id: profile.sub,
+          name: pickOptionalString(profile.name),
+          image: pickOptionalString(profile.picture),
+        };
+      },
+    },
     Anonymous({
       profile() {
         const name = buildGuestName();
