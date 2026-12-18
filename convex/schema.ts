@@ -111,6 +111,30 @@ export default defineSchema({
     .index("by_createdBy_createdAt", ["createdBy", "createdAt"])
     .index("by_roomId_status", ["roomId", "status"]),
 
+  /**
+   * A person's own library ("My Books"). The book file itself never leaves their
+   * device; only the details are kept here. `hidden` rows take a book that came from
+   * a past session off the shelves.
+   */
+  books: defineTable({
+    ownerId: v.id("profiles"),
+    /** Lowercase "title|author", one row per book and owner. */
+    key: v.string(),
+    title: v.string(),
+    authorName: v.optional(v.string()),
+    coverUrl: v.optional(v.string()),
+    synopsis: v.optional(v.string()),
+    /** Set when a file was added on some device: its name, size and format. */
+    file: v.optional(
+      v.object({ name: v.string(), size: v.number(), format: v.union(v.literal("epub"), v.literal("pdf")) }),
+    ),
+    hidden: v.optional(v.boolean()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_ownerId_updatedAt", ["ownerId", "updatedAt"])
+    .index("by_ownerId_key", ["ownerId", "key"]),
+
   /** A host's lasting reading room. Sessions are started in a room. */
   rooms: defineTable({
     ownerId: v.id("profiles"),

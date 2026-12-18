@@ -1,0 +1,299 @@
+"use client";
+
+import { BookOpen, Copy, DoorOpen, FileUp, Lock, NotebookPen, Plus, Trash2, Users, X } from "lucide-react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+import type { BookSession, MyBook } from "../lib/myBooks";
+
+type NotebookProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The book in your hands, or null when you only look at the shelves. */
+  book: MyBook | null;
+  /** Its file is on this device, or a room you are in shares one. */
+  canRead: boolean;
+  liveSessions: BookSession[];
+  loading: boolean;
+  onEnter: (sessionId: string) => void;
+  onInvite: (sessionId: string) => void;
+  onStartSession: (book: MyBook | null) => void;
+  onReadAlone: (book: MyBook) => void;
+  onAddFile: (book: MyBook, file: File) => void;
+  onRemove: (book: MyBook) => void;
+  onAddBook: () => void;
+};
+
+function PaperButton({
+  children,
+  primary,
+  className,
+  ...props
+}: ComponentProps<"button"> & { primary?: boolean }) {
+  return (
+    <button
+      type="button"
+      data-primary={primary ? "true" : undefined}
+      className={cn("bj-paper-button inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm", className)}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Heading({ children }: { children: ReactNode }) {
+  return (
+    <h3 className="mt-5 mb-1.5 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--paper-soft)]">
+      {children}
+    </h3>
+  );
+}
+
+function describe(session: BookSession) {
+  if (!session.live) return "Ended";
+  const parts: string[] = [];
+  if (session.role === "host") parts.push("You host it");
+  else if (session.hostName) parts.push(`Hosted by ${session.hostName}`);
+  if (session.readingNow) parts.push(`${session.readingNow} is reading`);
+  else if (session.readers !== undefined) parts.push(`${session.readers} ${session.readers === 1 ? "reader" : "readers"}`);
+  if (session.waiting) parts.push(`${session.waiting} in line`);
+  return parts.join(" · ");
+}
+
+function SessionRow({
+  session,
+  showBook,
+  onEnter,
+  onInvite,
+}: {
+  session: BookSession;
+  showBook: boolean;
+  onEnter: (id: string) => void;
+  onInvite: (id: string) => void;
+}) {
+  const label = session.role === "open" ? "Join" : session.live ? "Enter" : "Open";
+  return (
+    <li className="flex items-center gap-2 border-b border-[rgba(43,31,20,0.12)] py-2 last:border-b-0">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "mt-0.5 size-2 shrink-0 self-start rounded-full",
+          session.live ? "bg-[#b0483a]" : "bg-[rgba(43,31,20,0.25)]",
+        )}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-display text-[1.05rem] leading-tight">
+          {showBook ? session.bookTitle : session.title}
+        </span>
+        <span className="flex items-center gap-1 truncate text-xs text-[var(--paper-soft)]">
+          {session.needsPasscode ? <Lock className="size-3 shrink-0" aria-label="Needs a passcode" /> : null}
+          {describe(session)}
+        </span>
+      </span>
+      {session.live && session.role !== "open" ? (
+        <PaperButton className="px-2" onClick={() => onInvite(session.id)} aria-label={`Copy the invite link to ${session.title}`} title="Copy invite link">
+          <Copy className="size-3.5" aria-hidden="true" />
+        </PaperButton>
+      ) : null}
+      <PaperButton primary={session.live} onClick={() => onEnter(session.id)}>
+        {label}
+      </PaperButton>
+    </li>
+  );
+}
+
+/**
+ * The notebook that slides out from the left over the room: starting, entering and
+ * joining sessions, for the book in your hands or for any live session.
+ */
+export function SessionNotebook({
+  open,
+  onOpenChange,
+  book,
+  canRead,
+  liveSessions,
+  loading,
+  onEnter,
+  onInvite,
+  onStartSession,
+  onReadAlone,
+  onAddFile,
+  onRemove,
+  onAddBook,
+}: NotebookProps) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const liveCount = liveSessions.length;
+  const bookLive = book ? book.sessions.filter((s) => s.live) : [];
+  const bookPast = book ? book.sessions.filter((s) => !s.live && s.role === "host").slice(0, 4) : [];
+  const otherLive = book ? liveSessions.filter((s) => !book.sessions.some((b) => b.id === s.id)) : liveSessions;
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenChange(true)}
+        className="bj-paper pointer-events-auto fixed top-1/2 left-0 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-r-[3px] px-2 py-4 text-[var(--paper-ink)]"
+        aria-label={`Open the sessions notebook${liveCount ? `, ${liveCount} live` : ""}`}
+      >
+        <NotebookPen className="size-4" aria-hidden="true" />
+        <span className="text-xs font-semibold uppercase tracking-[0.2em] [writing-mode:vertical-rl] rotate-180">
+          Sessions
+        </span>
+        {liveCount ? (
+          <span className="flex size-5 items-center justify-center rounded-full bg-[#b0483a] text-[0.65rem] font-semibold text-white tabular-nums">
+            {liveCount}
+          </span>
+        ) : null}
+      </button>
+    );
+  }
+
+  return (
+    <aside
+      aria-label="Sessions notebook"
+      className="bj-paper bj-paper-margin bj-notebook-enter pointer-events-auto fixed top-20 bottom-24 left-0 z-20 flex w-[min(23rem,calc(100vw-1.5rem))] flex-col rounded-r-[4px]"
+    >
+      {/* the binding */}
+      <div aria-hidden="true" className="absolute inset-y-4 left-2 flex flex-col justify-between">
+        {Array.from({ length: 12 }, (_, i) => (
+          <span key={i} className="block h-2.5 w-5 rounded-full border-2 border-[#5b4a38]/70 bg-[#d8ccb2]" />
+        ))}
+      </div>
+
+      <div className="flex items-start justify-between gap-2 pt-5 pr-3 pl-14">
+        <div className="min-w-0">
+          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--paper-soft)]">
+            {book ? "This book" : "Reading together"}
+          </p>
+          <h2 className="font-display text-2xl leading-tight tracking-tight">
+            {book ? book.title : "Sessions"}
+          </h2>
+          {book?.authorName ? <p className="text-sm text-[var(--paper-soft)]">{book.authorName}</p> : null}
+        </div>
+        <button
+          type="button"
+          onClick={() => onOpenChange(false)}
+          className="rounded-[2px] p-1.5 text-[var(--paper-soft)] hover:bg-[rgba(43,31,20,0.08)]"
+          aria-label="Close the notebook"
+        >
+          <X className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto pr-4 pb-4 pl-14">
+        {book ? (
+          <>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <PaperButton primary onClick={() => onStartSession(book)}>
+                <Users className="size-4" aria-hidden="true" />
+                Start a session
+              </PaperButton>
+              {canRead ? (
+                <PaperButton onClick={() => onReadAlone(book)}>
+                  <BookOpen className="size-4" aria-hidden="true" />
+                  Read by myself
+                </PaperButton>
+              ) : (
+                <PaperButton onClick={() => fileInput.current?.click()}>
+                  <FileUp className="size-4" aria-hidden="true" />
+                  Add its file
+                </PaperButton>
+              )}
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".epub,.pdf,application/epub+zip,application/pdf"
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(event) => {
+                  const picked = event.target.files?.[0];
+                  event.target.value = "";
+                  if (picked) onAddFile(book, picked);
+                }}
+              />
+            </div>
+            {!canRead ? (
+              <p className="mt-2 text-xs text-[var(--paper-soft)]">
+                Its file isn&apos;t on this device. Add your EPUB or PDF once to read it here; it is never uploaded.
+              </p>
+            ) : null}
+
+            <Heading>Live with this book</Heading>
+            {bookLive.length ? (
+              <ul>
+                {bookLive.map((session) => (
+                  <SessionRow key={session.id} session={session} showBook={false} onEnter={onEnter} onInvite={onInvite} />
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-[var(--paper-soft)] italic">Nobody is reading it together right now.</p>
+            )}
+
+            {bookPast.length ? (
+              <>
+                <Heading>Earlier sessions</Heading>
+                <ul>
+                  {bookPast.map((session) => (
+                    <SessionRow key={session.id} session={session} showBook={false} onEnter={onEnter} onInvite={onInvite} />
+                  ))}
+                </ul>
+              </>
+            ) : null}
+
+            {otherLive.length ? (
+              <>
+                <Heading>Other live sessions</Heading>
+                <ul>
+                  {otherLive.slice(0, 6).map((session) => (
+                    <SessionRow key={session.id} session={session} showBook onEnter={onEnter} onInvite={onInvite} />
+                  ))}
+                </ul>
+              </>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => onRemove(book)}
+              className="mt-6 inline-flex items-center gap-1.5 text-xs text-[var(--paper-soft)] underline-offset-4 hover:text-[#8f2f24] hover:underline"
+            >
+              <Trash2 className="size-3.5" aria-hidden="true" />
+              Take it off my shelves
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <PaperButton primary onClick={onAddBook}>
+                <Plus className="size-4" aria-hidden="true" />
+                Add a book
+              </PaperButton>
+              <PaperButton onClick={() => onStartSession(null)}>
+                <Users className="size-4" aria-hidden="true" />
+                Start a session
+              </PaperButton>
+            </div>
+            <p className="mt-2 text-xs text-[var(--paper-soft)]">
+              Take a book off the shelf to start a session with it or read it by yourself.
+            </p>
+            <Heading>Live now</Heading>
+            {loading ? (
+              <p className="text-sm text-[var(--paper-soft)] italic">Looking…</p>
+            ) : liveSessions.length ? (
+              <ul>
+                {liveSessions.map((session) => (
+                  <SessionRow key={session.id} session={session} showBook onEnter={onEnter} onInvite={onInvite} />
+                ))}
+              </ul>
+            ) : (
+              <p className="flex items-center gap-2 text-sm text-[var(--paper-soft)] italic">
+                <DoorOpen className="size-4" aria-hidden="true" />
+                No live sessions right now.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}

@@ -1,23 +1,43 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidate } from "@react-three/fiber";
-import { BookOpen, BookX, ChevronLeft, ChevronRight, LayoutList, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  BookOpen,
+  BookX,
+  ChevronLeft,
+  ChevronRight,
+  LayoutList,
+  Undo2,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
 import { SUPPORT_URL } from "@/components/support/SupportBookJourneyCard";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  bookKeyFor,
+  detectFormat,
+  listLibraryFileIds,
+  loadLibraryFile,
+  MAX_BOOK_BYTES,
+  removeLibraryFile,
+  saveLibraryFile,
+} from "@/features/reader/lib/readerStorage";
 import { CreateSessionModal } from "@/features/sessions/ui/CreateSessionModal";
 import {
   buildSessionInviteUrl,
   buildSessionPathFromSessionId,
   buildSoloReadPathFromSessionId,
 } from "@/features/sessions/lib/inviteLinks";
-import { bookSeedFromSession, type BookSeed } from "@/features/sessions/lib/bookSeed";
+import type { BookSeed } from "@/features/sessions/lib/bookSeed";
 import {
   playRoomSound,
   readRoomSoundOn,
@@ -26,15 +46,18 @@ import {
   stopRoomAmbience,
 } from "../lib/roomSounds";
 import { loadBookInside, type BookInsideText } from "../lib/bookInside";
+import { collectMyBooks, collectSessions, type MyBook } from "../lib/myBooks";
+import { placeBooks } from "../lib/shelfLayout";
 import type { ShelfBookItem, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
 import { layoutInsidePages } from "../three/shelfTextures";
+import { AddBookDialog } from "./AddBookDialog";
+import { SessionNotebook } from "./SessionNotebook";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
 /** three.js and the shelves load only when the 3D dashboard is used. */
 const ShelfStage = lazy(() => import("../three/ShelfStage"));
 
-const MAX_PER_SHELF = 40;
 /** How close the camera starts to a bookcase you look at (0 far, 1 close). */
 const FOCUS_ZOOM = 0.55;
 const ZOOM_STEP = 0.2;
@@ -57,35 +80,30 @@ function useReducedMotion() {
   return reduced;
 }
 
-/** The list queries send the whole session; these are the parts that say where its book file is. */
-type BookFileFields = {
-  sharedBook?: { format: "epub" | "pdf"; storageId?: string };
-  passage?: { section: number; start: number; end: number };
-};
+const TIPS_ID = "extra:tips";
+const SUPPORT_ID = "extra:support";
+const ADD_ID = "create:add";
+const BOOK_PREFIX = "book:";
 
-function bookFileOf(session: object) {
-  const fields = session as BookFileFields;
-  const passage = fields.passage;
+function seedOf(book: MyBook): BookSeed {
   return {
-    format: fields.sharedBook?.storageId ? fields.sharedBook.format : undefined,
-    passage: passage ? { section: passage.section, start: passage.start, end: passage.end } : undefined,
+    bookTitle: book.title,
+    authorName: book.authorName,
+    bookCoverUrl: book.coverUrl,
+    synopsis: book.synopsis,
   };
 }
 
-const TIPS_ID = "extra:tips";
-const SUPPORT_ID = "extra:support";
-const CREATE_ID = "create:new";
-
-/** What you can do with any session's book, next to entering its room. */
-const BOOK_BUTTONS = [
-  { id: "new-session", label: "New session" },
-  { id: "read-alone", label: "Read by myself" },
-];
+/** Where the text inside a book comes from: its file on this device, or a room you are in. */
+type InsideSource =
+  | { kind: "local"; libraryId: string }
+  | { kind: "session"; sessionId: string; format: "epub" | "pdf"; passage?: { section: number; start: number; end: number } };
 
 /**
- * The dashboard as a room: sessions are books on two bookcases. The 3D part is
- * drawn by ShelfStage inside the room; this component holds the state and the
- * few plain controls on top (what you point at, what you hold, sound, list view).
+ * The dashboard as a room: My Books stand on two bookcases. The 3D part is drawn by
+ * ShelfStage inside the room; this component holds the state and the plain controls
+ * on top: the sessions notebook that slides out from the left, the book in your
+ * hands, sound and list view.
  */
 export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; isGuest: boolean | undefined }) {
   const router = useRouter();
@@ -94,22 +112,30 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   const mine = useQuery(api.sessions.listMySessionsServer);
   const joined = useQuery(api.sessions.listJoinedSessionsServer);
   const live = useQuery(api.sessions.listPublicSessionsServer);
+  const library = useQuery(api.books.listMyBooksServer);
+  const addBook = useMutation(api.books.addBookServer);
+  const removeBook = useMutation(api.books.removeBookServer);
+  const setBookFile = useMutation(api.books.setBookFileServer);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
-  // The dashboard opens at your own shelf, close enough to read the spines.
+  // The dashboard opens at the left bookcase, close enough to read the spines.
   const [focusShelf, setFocusShelf] = useState<ShelfId | null>("mine");
   const [zoom] = useState<ShelfZoom>(() => ({ goal: FOCUS_ZOOM, value: 0 }));
+  const [addOpen, setAddOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  /** The book the new session starts with; null for the blank notebook. */
+  /** The book the new session starts with; null for a blank one. */
   const [createBook, setCreateBook] = useState<BookSeed | null>(null);
+  const [notebookOpen, setNotebookOpen] = useState(false);
+  const [localFiles, setLocalFiles] = useState<Set<string>>(() => new Set());
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(true);
   soundRef.current = soundOn;
 
   useEffect(() => {
     setSoundOn(readRoomSoundOn());
+    void listLibraryFileIds().then((ids) => setLocalFiles(new Set(ids)));
   }, []);
 
   // The room tone may only start after a click or key press.
@@ -124,123 +150,56 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     };
   }, []);
 
+  const sessions = useMemo(() => collectSessions(mine, joined, live), [mine, joined, live]);
+  const liveSessions = useMemo(
+    () => sessions.filter((s) => s.live).sort((a, b) => (a.role === b.role ? b.at - a.at : a.role === "host" ? -1 : b.role === "host" ? 1 : a.role === "member" ? -1 : 1)),
+    [sessions],
+  );
+  const myBooks = useMemo(() => collectMyBooks(library, mine, joined, sessions), [library, mine, joined, sessions]);
+  const myBookById = useMemo(() => new Map(myBooks.map((b) => [BOOK_PREFIX + b.key, b])), [myBooks]);
+
   const books = useMemo<ShelfBookItem[]>(() => {
     const list: ShelfBookItem[] = [
       {
-        id: CREATE_ID,
+        id: ADD_ID,
         shelf: "mine",
         kind: "create",
-        title: "New session",
+        title: "Add a book",
         seed: 1,
         color: "#efe4cc",
-        page: { heading: "New session", lines: [], buttons: [] },
+        page: { heading: "Add a book", lines: [], buttons: [] },
       },
     ];
-    const mineSorted = [...(mine ?? [])].sort((a, b) =>
-      a.status === b.status ? b.createdAt - a.createdAt : a.status === "active" ? -1 : 1,
-    );
-    for (const session of mineSorted.slice(0, MAX_PER_SHELF)) {
-      const active = session.status === "active";
-      const readers = session.participantCount;
+    for (const book of myBooks) {
+      const liveHere = book.sessions.filter((s) => s.live);
+      const hosting = liveHere.find((s) => s.role === "host");
+      const hasFile = Boolean(book.libraryId && localFiles.has(book.libraryId));
       list.push({
-        id: `mine:${session._id}`,
+        id: BOOK_PREFIX + book.key,
         shelf: "mine",
-        kind: "session",
-        title: session.title || session.bookTitle,
-        subtitle: session.authorName ? `by ${session.authorName}` : undefined,
-        coverUrl: session.bookCoverUrl,
-        live: active,
-        seed: hashSeed(session._id),
-        source: {
-          sessionId: session._id,
-          ...bookFileOf(session),
-          synopsis: session.synopsis,
-          member: true,
-          ended: !active,
-        },
+        kind: "book",
+        title: book.title,
+        subtitle: book.authorName ? `by ${book.authorName}` : undefined,
+        coverUrl: book.coverUrl,
+        live: liveHere.length > 0,
+        seed: hashSeed(book.key),
         page: {
-          heading: active ? "You host this · live" : "You hosted this · ended",
+          heading: hosting ? "You're hosting it · live" : liveHere.length ? "Being read together · live" : "My Books",
           lines: [
-            session.title && session.title !== session.bookTitle ? `Book: ${session.bookTitle}` : "",
-            `${readers} ${readers === 1 ? "reader" : "readers"} joined`,
-            active && session.currentReaderName ? `Reading now: ${session.currentReaderName}` : "",
-            active && session.activeQueueCount ? `${session.activeQueueCount} in the turn order` : "",
-            active && bookFileOf(session).passage ? "The marked lines on the right are being read now." : "",
+            book.authorName ? `by ${book.authorName}` : "",
+            liveHere.length
+              ? `${liveHere.length} live ${liveHere.length === 1 ? "session" : "sessions"} · see the notebook`
+              : "",
+            hasFile ? "Its file is on this device." : book.file ? "Its file is on another device." : "",
           ].filter(Boolean),
           buttons: [
-            { id: "enter", label: active ? "Enter the room" : "Open the room", primary: true },
-            ...BOOK_BUTTONS,
-            ...(active ? [{ id: "invite", label: "Copy invite link" }] : []),
+            { id: "read-alone", label: "Read by myself", primary: true },
+            { id: "new-session", label: "Start a session" },
             { id: "back", label: "Put it back" },
           ],
         },
       });
     }
-
-    const seen = new Set<string>((mine ?? []).map((s) => s._id as string));
-    const joinBooks: ShelfBookItem[] = [];
-    for (const session of joined ?? []) {
-      if (session.status !== "active" || seen.has(session._id)) continue;
-      seen.add(session._id);
-      joinBooks.push({
-        id: `join:${session._id}`,
-        shelf: "join",
-        kind: "session",
-        title: session.title || session.bookTitle,
-        subtitle: session.authorName ? `by ${session.authorName}` : undefined,
-        coverUrl: session.bookCoverUrl,
-        live: true,
-        seed: hashSeed(session._id),
-        source: {
-          sessionId: session._id,
-          ...bookFileOf(session),
-          synopsis: session.synopsis,
-          member: true,
-        },
-        page: {
-          heading: "You joined this · live",
-          lines: [
-            session.hostName ? `Hosted by ${session.hostName}` : "",
-            session.title && session.title !== session.bookTitle ? `Book: ${session.bookTitle}` : "",
-            bookFileOf(session).passage ? "The marked lines on the right are being read now." : "",
-          ].filter(Boolean),
-          buttons: [
-            { id: "enter", label: "Enter the room", primary: true },
-            ...BOOK_BUTTONS,
-            { id: "back", label: "Put it back" },
-          ],
-        },
-      });
-    }
-    for (const session of live ?? []) {
-      if (seen.has(session.id)) continue;
-      seen.add(session.id);
-      joinBooks.push({
-        id: `join:${session.id}`,
-        shelf: "join",
-        kind: "session",
-        title: session.title || session.bookTitle,
-        subtitle: session.authorName ? `by ${session.authorName}` : undefined,
-        coverUrl: session.bookCoverUrl,
-        live: true,
-        seed: hashSeed(session.id),
-        source: { sessionId: session.id, member: false },
-        page: {
-          heading: session.isPasscodeProtected ? "Live · needs a passcode" : "Live · open to join",
-          lines: [
-            `Hosted by ${session.hostName}`,
-            `${session.memberCount} ${session.memberCount === 1 ? "reader" : "readers"} inside`,
-          ],
-          buttons: [
-            { id: "enter", label: "Join this session", primary: true },
-            ...BOOK_BUTTONS,
-            { id: "back", label: "Put it back" },
-          ],
-        },
-      });
-    }
-    list.push(...joinBooks.slice(0, MAX_PER_SHELF));
-
     list.push(
       {
         id: TIPS_ID,
@@ -252,11 +211,11 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         page: {
           heading: "Quick tips",
           lines: [
-            "Share the invite link to bring readers in.",
-            "The turn order updates live for everyone.",
+            "Add a book with the notebook on the top shelf.",
+            "Sessions live in the notebook on the left.",
             isGuest
-              ? "Guest sessions are deleted when you sign out."
-              : "Ended sessions are deleted after 7 days.",
+              ? "Guest shelves are cleared when you sign out."
+              : "Ended sessions are deleted after 7 days; your books stay.",
           ],
           buttons: [{ id: "back", label: "Put it back" }],
         },
@@ -279,38 +238,70 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         },
       },
     );
-    return list;
-  }, [mine, joined, live, isGuest]);
+    // Which bookcase each book ends up on, so the camera can walk to it.
+    const places = placeBooks(list);
+    return list
+      .filter((item) => places.has(item.id))
+      .map((item) => ({ ...item, shelf: places.get(item.id)!.shelf }));
+  }, [myBooks, localFiles, isGuest]);
 
-  const seedBySessionId = useMemo(
-    () =>
-      new Map<string, BookSeed>([
-        ...(live ?? []).map((s) => [s.id, bookSeedFromSession({ ...s, _id: s.id })] as const),
-        ...[...(joined ?? []), ...(mine ?? [])].map((s) => [s._id, bookSeedFromSession(s)] as const),
-      ]),
-    [mine, joined, live],
-  );
   const bookById = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const selected = selectedId ? bookById.get(selectedId) ?? null : null;
+  const selectedBook = selectedId ? myBookById.get(selectedId) ?? null : null;
   const hovered = hoveredId ? bookById.get(hoveredId) ?? null : null;
-  const loading = mine === undefined || joined === undefined || live === undefined;
-  const joinCount = books.filter((b) => b.shelf === "join").length;
+  const loading = mine === undefined || joined === undefined || live === undefined || library === undefined;
 
-  // The text inside the book in your hands: its shared file, read from where the group is.
-  const source = selected?.source;
-  const fileUrl = useQuery(
+  // Where the open book's text comes from: your own file first, else a room you are in.
+  const insideSource = useMemo<InsideSource | null>(() => {
+    if (!selectedBook) return null;
+    if (selectedBook.libraryId && localFiles.has(selectedBook.libraryId)) {
+      return { kind: "local", libraryId: selectedBook.libraryId };
+    }
+    const room = selectedBook.sessions.find((s) => s.live && s.role !== "open" && s.format);
+    return room?.format ? { kind: "session", sessionId: room.id, format: room.format, passage: room.passage } : null;
+  }, [selectedBook, localFiles]);
+  const canRead = insideSource !== null;
+
+  const roomFileUrl = useQuery(
     api.reading.getSharedBookUrlServer,
-    source?.member && source.format && !source.ended ? { sessionId: source.sessionId as Id<"sessions"> } : "skip",
+    insideSource?.kind === "session" ? { sessionId: insideSource.sessionId as Id<"sessions"> } : "skip",
   );
-  const passageKey = source?.passage ? `${source.passage.section}:${source.passage.start}:${source.passage.end}` : "";
+  const [localUrl, setLocalUrl] = useState<{ id: string; url: string; format: "epub" | "pdf" } | null>(null);
+  const localId = insideSource?.kind === "local" ? insideSource.libraryId : null;
+  useEffect(() => {
+    if (!localId) return;
+    let url: string | null = null;
+    let cancelled = false;
+    void loadLibraryFile(localId).then((stored) => {
+      if (cancelled || !stored) return;
+      url = URL.createObjectURL(new Blob([stored.data]));
+      setLocalUrl({ id: localId, url, format: stored.format });
+    });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [localId]);
+
+  const fileUrl =
+    insideSource?.kind === "local"
+      ? localUrl?.id === insideSource.libraryId
+        ? localUrl.url
+        : undefined
+      : insideSource?.kind === "session"
+        ? roomFileUrl
+        : undefined;
+  const fileFormat = insideSource?.kind === "local" ? localUrl?.format : insideSource?.format;
+  const passage = insideSource?.kind === "session" ? insideSource.passage : undefined;
+  const passageKey = passage ? `${passage.section}:${passage.start}:${passage.end}` : "";
   const [insideText, setInsideText] = useState<{ key: string; text: BookInsideText | null; failed: boolean } | null>(
     null,
   );
-  const insideKey = fileUrl && source?.format ? `${source.sessionId}|${passageKey}` : "";
+  const insideKey = fileUrl && fileFormat ? `${fileUrl}|${passageKey}` : "";
   useEffect(() => {
-    if (!insideKey || !fileUrl || !source?.format) return;
+    if (!insideKey || !fileUrl || !fileFormat) return;
     let cancelled = false;
-    loadBookInside(fileUrl, source.format, source.passage)
+    loadBookInside(fileUrl, fileFormat, passage)
       .then((text) => {
         if (!cancelled) setInsideText({ key: insideKey, text, failed: false });
       })
@@ -320,26 +311,21 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     return () => {
       cancelled = true;
     };
-    // passageKey stands for source.passage
+    // passageKey stands for passage
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [insideKey, fileUrl]);
+  }, [insideKey]);
 
-  const srcId = source?.sessionId;
-  const srcMember = source?.member ?? false;
-  const srcEnded = source?.ended ?? false;
-  const srcFormat = source?.format;
-  const srcSynopsis = source?.synopsis;
+  const synopsis = selectedBook?.synopsis;
+  const sourceKind = insideSource?.kind ?? null;
   const insideLayout = useMemo((): { pages: ShelfInside["pages"]; first: number; note?: string[] } | null => {
     if (!selectedId) return null;
-    if (!srcId) return { pages: [{ lines: [] }], first: 0 };
-    if (!srcMember) return { pages: [], first: 0, note: ["Join the session", "to read the book inside."] };
-    if (srcEnded) return { pages: [], first: 0, note: ["This reading has ended,", "so its book is closed now."] };
-    if (!srcFormat) {
-      if (!srcSynopsis) return { pages: [], first: 0, note: ["The host hasn't added", "the book file yet."] };
+    if (!selectedBook) return { pages: [{ lines: [] }], first: 0 };
+    if (!sourceKind) {
+      if (!synopsis) return { pages: [], first: 0, note: ["Add its file in the notebook", "to read it here."] };
       const about = layoutInsidePages([
         { text: "About this book", heading: true },
-        { text: srcSynopsis },
-        { text: "The host hasn't added the book file yet." },
+        { text: synopsis },
+        { text: "Add its file in the notebook to read it here." },
       ]);
       return { pages: about.pages, first: 0 };
     }
@@ -347,38 +333,37 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     const ready = insideText && insideText.key === insideKey ? insideText : null;
     if (!ready) return { pages: [], first: 0, note: ["Opening the book…"] };
     if (ready.failed || !ready.text || ready.text.paragraphs.length === 0) {
-      return { pages: [], first: 0, note: ["This book couldn't be opened here.", "It still opens in the room."] };
+      return { pages: [], first: 0, note: ["This book couldn't be opened here.", "It still opens in the reader."] };
     }
     const laid = layoutInsidePages(ready.text.paragraphs);
     return { pages: laid.pages, first: laid.firstCurrentPage };
-  }, [selectedId, srcId, srcMember, srcEnded, srcFormat, srcSynopsis, insideText, insideKey, fileUrl]);
+  }, [selectedId, selectedBook, sourceKind, synopsis, insideText, insideKey, fileUrl]);
 
-  const [insideIndex, setInsideIndex] = useState(0);
-  const insideCount = insideLayout?.note ? 0 : insideLayout?.pages.length ?? 0;
-  const insideCountRef = useRef(0);
-  insideCountRef.current = insideCount;
-  // A new book, or new text, opens where the group is reading.
+  // Two pages to a spread: spread 0 is the cover's inside and page 1.
+  const [spread, setSpread] = useState(0);
+  const pageCount = insideLayout?.note ? 0 : insideLayout?.pages.length ?? 0;
+  const spreadCount = Math.floor(pageCount / 2) + 1;
+  const spreadCountRef = useRef(1);
+  spreadCountRef.current = spreadCount;
+  // A new book, or new text, opens at the spread where the group is reading.
   useEffect(() => {
-    setInsideIndex(insideLayout?.first ?? 0);
+    setSpread(Math.ceil((insideLayout?.first ?? 0) / 2));
   }, [insideLayout]);
 
   const inside = useMemo<ShelfInside | null>(
-    () =>
-      insideLayout
-        ? { pages: insideLayout.pages, index: insideIndex, note: insideLayout.note }
-        : null,
-    [insideLayout, insideIndex],
+    () => (insideLayout ? { pages: insideLayout.pages, index: spread, note: insideLayout.note } : null),
+    [insideLayout, spread],
   );
 
   const turnPage = useCallback((step: 1 | -1) => {
-    setInsideIndex((prev) => {
-      const next = Math.max(0, Math.min(insideCountRef.current - 1, prev + step));
+    setSpread((prev) => {
+      const next = Math.max(0, Math.min(spreadCountRef.current - 1, prev + step));
       if (next !== prev) playRoomSound("page", soundRef.current);
       return next;
     });
   }, []);
 
-  // A book that went away (session deleted) is put back.
+  // A book that went away (taken off the shelves) is put back.
   useEffect(() => {
     if (selectedId && !bookById.has(selectedId)) {
       setSelectedId(null);
@@ -401,12 +386,15 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     setOpened(false);
   }, []);
 
+  const openAddBook = useCallback(() => {
+    playRoomSound("open", soundRef.current);
+    setAddOpen(true);
+  }, []);
+
   const handleSelect = useCallback(
     (id: string) => {
-      if (id === CREATE_ID) {
-        playRoomSound("open", soundRef.current);
-        setCreateBook(null);
-        setCreateOpen(true);
+      if (id === ADD_ID) {
+        openAddBook();
         return;
       }
       const book = bookById.get(id);
@@ -416,8 +404,10 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
       setOpened(false);
       setHoveredId(null);
       setFocusShelf(book.shelf);
+      // The notebook comes out with a book from My Books, ready to start or join a session.
+      if (id.startsWith(BOOK_PREFIX)) setNotebookOpen(true);
     },
-    [bookById],
+    [bookById, openAddBook],
   );
 
   const toggleOpen = useCallback(() => {
@@ -427,29 +417,120 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     });
   }, []);
 
+  const enterSession = useCallback(
+    (sessionId: string) => {
+      playRoomSound("open", soundRef.current);
+      router.push(buildSessionPathFromSessionId(sessionId));
+    },
+    [router],
+  );
+
+  const copyInvite = useCallback((sessionId: string) => {
+    const url = buildSessionInviteUrl(window.location.origin, sessionId);
+    void navigator.clipboard
+      .writeText(url)
+      .then(() => toast.success("Invite link copied"))
+      .catch(() => toast.error("The invite link couldn't be copied."));
+  }, []);
+
+  const startSession = useCallback((book: MyBook | null) => {
+    playRoomSound("open", soundRef.current);
+    setCreateBook(book ? seedOf(book) : null);
+    setCreateOpen(true);
+  }, []);
+
+  /** Makes sure the book has its own row in My Books, so a file can be kept with it. */
+  const ensureLibraryRow = useCallback(
+    async (book: MyBook, file?: { name: string; size: number; format: "epub" | "pdf" }) => {
+      if (book.libraryId && !file) return book.libraryId;
+      return (await addBook({
+        title: book.title,
+        authorName: book.authorName,
+        coverUrl: book.coverUrl,
+        synopsis: book.synopsis,
+        file,
+      })) as string;
+    },
+    [addBook],
+  );
+
+  const readAlone = useCallback(
+    (book: MyBook) => {
+      playRoomSound("open", soundRef.current);
+      if (book.libraryId && localFiles.has(book.libraryId)) {
+        router.push(`/read?book=${encodeURIComponent(book.libraryId)}`);
+        return;
+      }
+      const room = book.sessions.find((s) => s.live && s.role !== "open" && s.format);
+      if (room) {
+        router.push(buildSoloReadPathFromSessionId(room.id));
+        return;
+      }
+      void ensureLibraryRow(book)
+        .then((id) => router.push(`/read?book=${encodeURIComponent(id)}`))
+        .catch(() => toast.error("The book couldn't be opened."));
+    },
+    [ensureLibraryRow, localFiles, router],
+  );
+
+  const addFile = useCallback(
+    async (book: MyBook, picked: File) => {
+      if (picked.size > MAX_BOOK_BYTES) {
+        toast.error("That file is over 100 MB.");
+        return;
+      }
+      try {
+        const data = await picked.arrayBuffer();
+        const format = detectFormat(data, picked.name);
+        if (!format) {
+          toast.error("Pick an EPUB or a PDF.");
+          return;
+        }
+        const id = await ensureLibraryRow(book, { name: picked.name, size: picked.size, format });
+        const kept = await saveLibraryFile(id, { key: bookKeyFor(picked), name: picked.name, size: picked.size, format, data });
+        if (!kept) {
+          await setBookFile({ bookId: id as Id<"books">, file: undefined }).catch(() => {});
+          toast.error("This browser couldn't keep the file.");
+          return;
+        }
+        setLocalFiles((prev) => new Set(prev).add(id));
+        toast.success(`The file is with “${book.title}” on this device`);
+      } catch {
+        toast.error("That file couldn't be added.");
+      }
+    },
+    [ensureLibraryRow, setBookFile],
+  );
+
+  const takeOff = useCallback(
+    (book: MyBook) => {
+      putBack();
+      void removeBook({ title: book.title, authorName: book.authorName })
+        .then(() => {
+          if (book.libraryId) {
+            void removeLibraryFile(book.libraryId);
+            setLocalFiles((prev) => {
+              const next = new Set(prev);
+              next.delete(book.libraryId!);
+              return next;
+            });
+          }
+          toast.success(`“${book.title}” is off your shelves`);
+        })
+        .catch(() => toast.error("The book couldn't be taken off."));
+    },
+    [putBack, removeBook],
+  );
+
   const handleAction = useCallback(
     (bookId: string, actionId: string) => {
-      const sessionId = bookId.includes(":") && !bookId.startsWith("extra:") ? bookId.split(":")[1]! : null;
+      const book = myBookById.get(bookId);
       if (actionId === "back") {
         putBack();
-      } else if (actionId === "enter" && sessionId) {
-        playRoomSound("open", soundRef.current);
-        router.push(buildSessionPathFromSessionId(sessionId));
-      } else if (actionId === "read-alone" && sessionId) {
-        playRoomSound("open", soundRef.current);
-        router.push(buildSoloReadPathFromSessionId(sessionId));
-      } else if (actionId === "new-session" && sessionId) {
-        const seed = seedBySessionId.get(sessionId);
-        if (!seed) return;
-        playRoomSound("open", soundRef.current);
-        setCreateBook(seed);
-        setCreateOpen(true);
-      } else if (actionId === "invite" && sessionId) {
-        const url = buildSessionInviteUrl(window.location.origin, sessionId);
-        void navigator.clipboard
-          .writeText(url)
-          .then(() => toast.success("Invite link copied"))
-          .catch(() => toast.error("The invite link couldn't be copied."));
+      } else if (actionId === "read-alone" && book) {
+        readAlone(book);
+      } else if (actionId === "new-session" && book) {
+        startSession(book);
       } else if (actionId === "support") {
         window.open(SUPPORT_URL, "_blank", "noopener,noreferrer");
       } else if (actionId === "page-next") {
@@ -458,18 +539,21 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
         turnPage(-1);
       }
     },
-    [putBack, router, seedBySessionId, turnPage],
+    [myBookById, putBack, readAlone, startSession, turnPage],
   );
 
-  const handleFocusShelf = useCallback((shelf: ShelfId | null) => {
-    setFocusShelf(shelf);
-    zoom.goal = shelf ? FOCUS_ZOOM : 0;
-    invalidate();
-    if (!shelf) {
-      setSelectedId(null);
-      setOpened(false);
-    }
-  }, [zoom]);
+  const handleFocusShelf = useCallback(
+    (shelf: ShelfId | null) => {
+      setFocusShelf(shelf);
+      zoom.goal = shelf ? FOCUS_ZOOM : 0;
+      invalidate();
+      if (!shelf) {
+        setSelectedId(null);
+        setOpened(false);
+      }
+    },
+    [zoom],
+  );
 
   const zoomBy = useCallback(
     (direction: 1 | -1) => {
@@ -491,7 +575,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       // The Escape that closes a dialog has been used up by then.
-      if (createOpen || event.defaultPrevented) return;
+      if (createOpen || addOpen || event.defaultPrevented) return;
       const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
       if (!typing && !event.metaKey && !event.ctrlKey && (event.key === "+" || event.key === "=")) {
         zoomBy(1);
@@ -509,13 +593,17 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
       if (event.key !== "Escape") return;
       if (opened) toggleOpen();
       else if (selectedId) putBack();
+      else if (notebookOpen) setNotebookOpen(false);
       else if (focusShelf) setFocusShelf(null);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [opened, selectedId, focusShelf, createOpen, toggleOpen, putBack, zoomBy, turnPage]);
+  }, [opened, selectedId, focusShelf, createOpen, addOpen, notebookOpen, toggleOpen, putBack, zoomBy, turnPage]);
 
-  const emptyJoinText = !loading && joinCount === 0 ? ["No live sessions", "right now"] : null;
+  const emptyText = useMemo(
+    () => (!loading && myBooks.length === 0 ? ["Your shelves are empty.", "Click the notebook to add a book."] : null),
+    [loading, myBooks.length],
+  );
 
   useEffect(() => {
     setStage(({ palette, isDark }) => (
@@ -524,7 +612,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           palette={palette}
           isDark={isDark}
           books={books}
-          emptyJoinText={emptyJoinText}
+          emptyText={emptyText}
           hoveredId={hoveredId}
           selectedId={selectedId}
           opened={opened}
@@ -543,7 +631,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
   }, [
     setStage,
     books,
-    emptyJoinText,
+    emptyText,
     hoveredId,
     selectedId,
     opened,
@@ -569,184 +657,228 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
 
   const caption = hovered
     ? hovered.kind === "create"
-      ? { title: "New session", hint: "Click the notebook to start a new reading" }
-      : { title: hovered.title, hint: "Click to take it off the shelf" }
+      ? { title: "Add a book", hint: "Click the notebook to put a book on your shelves" }
+      : { title: hovered.title, hint: hovered.subtitle ? `${hovered.subtitle} · click to take it off the shelf` : "Click to take it off the shelf" }
     : null;
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5">
-      {/* What you point at */}
-      {caption && !selected ? (
-        <div className="rounded-md border border-border bg-card/92 px-4 py-2 text-center shadow-sm backdrop-blur-sm">
-          <p className="font-display text-lg leading-tight text-foreground">{caption.title}</p>
-          <p className="text-xs text-muted-foreground">{caption.hint}</p>
-        </div>
-      ) : null}
+    <>
+      <SessionNotebook
+        open={notebookOpen}
+        onOpenChange={setNotebookOpen}
+        book={selectedBook}
+        canRead={canRead}
+        liveSessions={liveSessions}
+        loading={loading}
+        onEnter={enterSession}
+        onInvite={copyInvite}
+        onStartSession={startSession}
+        onReadAlone={readAlone}
+        onAddFile={(book, file) => void addFile(book, file)}
+        onRemove={takeOff}
+        onAddBook={openAddBook}
+      />
 
-      {/* The book in your hands */}
-      {selected ? (
-        <div
-          role="region"
-          aria-label={`${selected.title}, taken off the shelf`}
-          className="pointer-events-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 rounded-md border border-border bg-card/94 px-3 py-2 shadow-md backdrop-blur-sm"
-        >
-          <div className="mr-1 min-w-0 max-w-64">
-            <p className="truncate font-display text-base leading-tight text-foreground">{selected.title}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {opened
-                ? insideCount > 1
-                  ? `Page ${insideIndex + 1} of ${insideCount} · arrow keys turn the page`
-                  : "Press a button on the page, or here"
-                : "Drag the book to turn it, click it to open"}
-            </p>
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5">
+        {/* What you point at */}
+        {caption && !selected ? (
+          <div className="bj-paper rounded-[3px] px-4 py-2 text-center">
+            <p className="font-display text-lg leading-tight">{caption.title}</p>
+            <p className="text-xs text-[var(--paper-soft)]">{caption.hint}</p>
           </div>
-          {selected.page.buttons
-            .filter((button) => button.id !== "back")
-            .map((button) => (
-              <Button
-                key={button.id}
-                type="button"
-                size="sm"
-                variant={button.primary ? "default" : "outline"}
-                onClick={() => handleAction(selected.id, button.id)}
-              >
-                {button.label}
-              </Button>
-            ))}
-          {opened && insideCount > 1 ? (
-            <>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="outline"
-                onClick={() => turnPage(-1)}
-                disabled={insideIndex === 0}
-                aria-label="Previous page"
-              >
-                <ChevronLeft aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="outline"
-                onClick={() => turnPage(1)}
-                disabled={insideIndex >= insideCount - 1}
-                aria-label="Next page"
-              >
-                <ChevronRight aria-hidden="true" />
-              </Button>
-            </>
-          ) : null}
-          <Button type="button" size="sm" variant="ghost" onClick={toggleOpen} aria-pressed={opened}>
-            {opened ? <BookX aria-hidden="true" /> : <BookOpen aria-hidden="true" />}
-            {opened ? "Close book" : "Open book"}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={putBack}>
-            <Undo2 aria-hidden="true" />
-            Put back
-          </Button>
-        </div>
-      ) : null}
+        ) : null}
 
-      {/* Shelves, list view and sound */}
-      <div className="pointer-events-auto flex w-full max-w-5xl items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-md border border-border bg-card/92 p-1 shadow-sm backdrop-blur-sm">
-          <Button
-            type="button"
-            size="sm"
-            variant={focusShelf === null ? "secondary" : "ghost"}
-            onClick={() => handleFocusShelf(null)}
+        {/* The book in your hands */}
+        {selected ? (
+          <div
+            role="region"
+            aria-label={`${selected.title}, taken off the shelf`}
+            className="bj-paper pointer-events-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 rounded-[3px] px-3 py-2"
           >
-            Whole room
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={focusShelf === "mine" ? "secondary" : "ghost"}
-            onClick={() => handleFocusShelf("mine")}
-          >
-            My sessions
-            <span className="tabular-nums text-muted-foreground">{mine?.length ?? "…"}</span>
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={focusShelf === "join" ? "secondary" : "ghost"}
-            onClick={() => handleFocusShelf("join")}
-          >
-            Join a session
-            <span className="tabular-nums text-muted-foreground">{loading ? "…" : joinCount}</span>
-          </Button>
-        </div>
-        <div className="flex items-center gap-1 rounded-md border border-border bg-card/92 p-1 shadow-sm backdrop-blur-sm">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => zoomBy(-1)}
-            disabled={Boolean(selectedId) || !focusShelf}
-            aria-label="Step back from the shelf"
-            title="Step back (scroll down or press -)"
-          >
-            <ZoomOut aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => zoomBy(1)}
-            disabled={Boolean(selectedId)}
-            aria-label="Move closer to the shelf"
-            title="Move closer (scroll up or press +)"
-          >
-            <ZoomIn aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={toggleSound}
-            aria-pressed={soundOn}
-            aria-label={soundOn ? "Turn room sounds off" : "Turn room sounds on"}
-            title={soundOn ? "Room sounds on" : "Room sounds off"}
-          >
-            {soundOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={onUseList}>
-            <LayoutList aria-hidden="true" />
-            List view
-          </Button>
-        </div>
-      </div>
-
-      {/* The same books for the keyboard and screen readers */}
-      <nav aria-label="Books on the shelves" className="sr-only focus-within:not-sr-only pointer-events-auto">
-        <ul className="flex max-w-5xl flex-wrap gap-1 rounded-md border border-border bg-card/94 p-2">
-          {books.map((book) => (
-            <li key={book.id}>
-              <button
-                type="button"
-                className={cn(
-                  "rounded-sm px-2 py-1 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                  selectedId === book.id && "bg-muted",
-                )}
-                onFocus={() => {
-                  setHoveredId(book.id);
-                  setFocusShelf(book.shelf);
-                }}
-                onBlur={() => setHoveredId(null)}
-                onClick={() => handleSelect(book.id)}
-              >
-                {book.kind === "create"
-                  ? "Start a new session"
-                  : `${book.shelf === "mine" ? "My shelf" : "Join shelf"}: ${book.title}${book.live ? " (live)" : ""}`}
+            <div className="mr-1 min-w-0 max-w-64">
+              <p className="truncate font-display text-base leading-tight">{selected.title}</p>
+              <p className="truncate text-xs text-[var(--paper-soft)]">
+                {opened
+                  ? pageCount > 1
+                    ? `${spread === 0 ? "Page 1" : spread * 2 + 1 <= pageCount ? `Pages ${spread * 2}–${spread * 2 + 1}` : `Page ${spread * 2}`} of ${pageCount} · arrow keys turn`
+                    : "Press a button on the page"
+                  : "Drag to turn it, click to open"}
+              </p>
+            </div>
+            {opened && spreadCount > 1 ? (
+              <>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="outline"
+                  className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-transparent text-[var(--paper-ink)] hover:bg-white/60"
+                  onClick={() => turnPage(-1)}
+                  disabled={spread === 0}
+                  aria-label="Previous pages"
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="outline"
+                  className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-transparent text-[var(--paper-ink)] hover:bg-white/60"
+                  onClick={() => turnPage(1)}
+                  disabled={spread >= spreadCount - 1}
+                  aria-label="Next pages"
+                >
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+              </>
+            ) : null}
+            {selected.kind === "extra" ? (
+              selected.page.buttons
+                .filter((button) => button.id !== "back")
+                .map((button) => (
+                  <button
+                    key={button.id}
+                    type="button"
+                    data-primary={button.primary ? "true" : undefined}
+                    className="bj-paper-button px-3 py-1.5 text-sm"
+                    onClick={() => handleAction(selected.id, button.id)}
+                  >
+                    {button.label}
+                  </button>
+                ))
+            ) : !notebookOpen ? (
+              <button type="button" className="bj-paper-button px-3 py-1.5 text-sm" onClick={() => setNotebookOpen(true)}>
+                Sessions for this book
               </button>
-            </li>
-          ))}
-        </ul>
-      </nav>
+            ) : null}
+            <button type="button" className="bj-paper-button inline-flex items-center gap-1.5 px-3 py-1.5 text-sm" onClick={toggleOpen} aria-pressed={opened}>
+              {opened ? <BookX className="size-4" aria-hidden="true" /> : <BookOpen className="size-4" aria-hidden="true" />}
+              {opened ? "Close" : "Open"}
+            </button>
+            <button type="button" className="bj-paper-button inline-flex items-center gap-1.5 px-3 py-1.5 text-sm" onClick={putBack}>
+              <Undo2 className="size-4" aria-hidden="true" />
+              Put back
+            </button>
+          </div>
+        ) : null}
 
-      <CreateSessionModal open={createOpen} onOpenChange={setCreateOpen} hideTrigger initialBook={createBook} />
-    </div>
+        {/* Bookcases, list view and sound */}
+        <div className="pointer-events-auto flex w-full max-w-5xl items-center justify-between gap-2">
+          <div className="bj-paper flex items-center gap-1 rounded-[3px] p-1">
+            {(
+              [
+                [null, "Whole room"],
+                ["mine", "My Books"],
+                ["join", "More books"],
+              ] as const
+            ).map(([shelf, label]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => handleFocusShelf(shelf)}
+                aria-pressed={focusShelf === shelf}
+                className={cn(
+                  "rounded-[2px] px-3 py-1.5 text-sm text-[var(--paper-ink)] hover:bg-white/50",
+                  focusShelf === shelf && "bg-[rgba(43,31,20,0.1)] font-medium",
+                )}
+              >
+                {label}
+                {shelf === "mine" ? (
+                  <span className="ml-1.5 tabular-nums text-[var(--paper-soft)]">{loading ? "…" : myBooks.length}</span>
+                ) : null}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={openAddBook}
+              className="ml-1 rounded-[2px] border-l border-[rgba(43,31,20,0.15)] px-3 py-1.5 text-sm font-medium text-[var(--paper-ink)] hover:bg-white/50"
+            >
+              + Add a book
+            </button>
+          </div>
+          <div className="bj-paper flex items-center gap-1 rounded-[3px] p-1 text-[var(--paper-ink)]">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
+              onClick={() => zoomBy(-1)}
+              disabled={Boolean(selectedId) || !focusShelf}
+              aria-label="Step back from the shelf"
+              title="Step back (scroll down or press -)"
+            >
+              <ZoomOut aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
+              onClick={() => zoomBy(1)}
+              disabled={Boolean(selectedId)}
+              aria-label="Move closer to the shelf"
+              title="Move closer (scroll up or press +)"
+            >
+              <ZoomIn aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
+              onClick={toggleSound}
+              aria-pressed={soundOn}
+              aria-label={soundOn ? "Turn room sounds off" : "Turn room sounds on"}
+              title={soundOn ? "Room sounds on" : "Room sounds off"}
+            >
+              {soundOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
+              onClick={onUseList}
+            >
+              <LayoutList aria-hidden="true" />
+              List view
+            </Button>
+          </div>
+        </div>
+
+        {/* The same books for the keyboard and screen readers */}
+        <nav aria-label="Books on the shelves" className="sr-only focus-within:not-sr-only pointer-events-auto">
+          <ul className="flex max-w-5xl flex-wrap gap-1 rounded-md border border-border bg-card/94 p-2">
+            {books.map((book) => (
+              <li key={book.id}>
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-sm px-2 py-1 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                    selectedId === book.id && "bg-muted",
+                  )}
+                  onFocus={() => {
+                    setHoveredId(book.id);
+                    setFocusShelf(book.shelf);
+                  }}
+                  onBlur={() => setHoveredId(null)}
+                  onClick={() => handleSelect(book.id)}
+                >
+                  {book.kind === "create" ? "Add a book" : `${book.title}${book.live ? " (live)" : ""}`}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <AddBookDialog
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          onAdded={(id, hasFile) => {
+            if (hasFile) setLocalFiles((prev) => new Set(prev).add(id));
+          }}
+        />
+        <CreateSessionModal open={createOpen} onOpenChange={setCreateOpen} hideTrigger initialBook={createBook} />
+      </div>
+    </>
   );
 }

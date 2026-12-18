@@ -534,6 +534,7 @@ export function makeInsidePageTexture({
   title,
   note,
   accent,
+  side = "right",
 }: {
   page: InsidePage | null;
   number: number;
@@ -542,6 +543,8 @@ export function makeInsidePageTexture({
   /** Shown on its own, in the middle, when there is no text to show. */
   note?: string[];
   accent: string;
+  /** Left pages turn back, right pages turn on. */
+  side?: "left" | "right";
 }) {
   const w = PAGE_W;
   const h = PAGE_H;
@@ -549,7 +552,7 @@ export function makeInsidePageTexture({
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
-  paintPaper(ctx, "right");
+  paintPaper(ctx, side);
   const ink = "#2a1d12";
   const boxes: PageHitBox[] = [];
 
@@ -597,7 +600,7 @@ export function makeInsidePageTexture({
   ctx.textAlign = "center";
   ctx.fillStyle = "#7a5a3a";
   ctx.font = `400 18px ${displayFont()}`;
-  if (total > 0) ctx.fillText(`${number} / ${total}`, w / 2, h - 50);
+  if (total > 0 && number <= total) ctx.fillText(`${number}`, w / 2, h - 50);
   const corner = (id: string, x: number, glyph: string, enabled: boolean) => {
     ctx.globalAlpha = enabled ? 1 : 0.25;
     ctx.strokeStyle = "#2a1d12";
@@ -611,9 +614,9 @@ export function makeInsidePageTexture({
     ctx.globalAlpha = 1;
     if (enabled) boxes.push({ id, u0: (x - 40) / w, u1: (x + 40) / w, v0: 56 / h - 40 / h, v1: (56 + 40) / h });
   };
-  if (total > 1) {
-    corner("page-prev", TEXT_MARGIN + 26, "‹", number > 1);
-    corner("page-next", w - TEXT_MARGIN - 26, "›", number < total);
+  if (total > 1 && number <= total) {
+    if (side === "left") corner("page-prev", TEXT_MARGIN + 26, "‹", number > 1);
+    else corner("page-next", w - TEXT_MARGIN - 26, "›", number < total);
   }
   return { texture: makeTexture(canvas), boxes };
 }
