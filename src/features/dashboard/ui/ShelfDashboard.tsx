@@ -9,6 +9,7 @@ import {
   BookX,
   ChevronLeft,
   ChevronRight,
+  Pencil,
   Plus,
   Trash2,
   Undo2,
@@ -53,7 +54,8 @@ import { placeBooks } from "../lib/shelfLayout";
 import type { ShelfBookItem, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
 import { layoutInsidePages } from "../three/shelfTextures";
 import { AddBookDialog } from "./AddBookDialog";
-import { SessionNotebook } from "./SessionNotebook";
+import { userErrorMessage } from "@/lib/errorMessage";
+import { SessionNotebook, type BookDetails } from "./SessionNotebook";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -118,6 +120,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const addBook = useMutation(api.books.addBookServer);
   const removeBook = useMutation(api.books.removeBookServer);
   const setBookFile = useMutation(api.books.setBookFileServer);
+  const updateBook = useMutation(api.books.updateBookServer);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -132,6 +135,8 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const [notebookOpen, setNotebookOpen] = useState(false);
   /** The book whose delete waits for a yes in the notebook. */
   const [deleteAsk, setDeleteAsk] = useState<string | null>(null);
+  /** The book whose details are being edited in the notebook. */
+  const [editAsk, setEditAsk] = useState<string | null>(null);
   const [localFiles, setLocalFiles] = useState<Set<string>>(() => new Set());
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(true);
@@ -520,9 +525,40 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   );
 
   const askDelete = useCallback((book: MyBook) => {
+    setEditAsk(null);
     setDeleteAsk(book.key);
     setNotebookOpen(true);
   }, []);
+
+  const askEdit = useCallback((book: MyBook) => {
+    setDeleteAsk(null);
+    setEditAsk(book.key);
+    setNotebookOpen(true);
+  }, []);
+
+  const saveEdit = useCallback(
+    async (book: MyBook, details: BookDetails) => {
+      try {
+        const id = await ensureLibraryRow(book);
+        const saved = await updateBook({
+          bookId: id as Id<"books">,
+          title: details.title,
+          authorName: details.authorName,
+          coverUrl: details.coverUrl,
+          synopsis: details.synopsis,
+        });
+        setEditAsk(null);
+        // A new title or author gives the book a new key: keep it in your hands.
+        setSelectedId((prev) => (prev === BOOK_PREFIX + book.key ? BOOK_PREFIX + saved.key : prev));
+        toast.success(`“${details.title.trim()}” is updated`);
+        return true;
+      } catch (error) {
+        toast.error(userErrorMessage(error, "The book couldn't be saved. Please try again."));
+        return false;
+      }
+    },
+    [ensureLibraryRow, updateBook],
+  );
 
   const deleteBook = useCallback(
     (book: MyBook) => {
@@ -620,6 +656,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
       }
       if (event.key !== "Escape") return;
       if (deleteAsk) setDeleteAsk(null);
+      else if (editAsk) setEditAsk(null);
       else if (opened) toggleOpen();
       else if (selectedId) putBack();
       else if (notebookOpen) setNotebookOpen(false);
@@ -632,6 +669,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     selectedId,
     selectedBook,
     deleteAsk,
+    editAsk,
     focusShelf,
     createOpen,
     addOpen,
@@ -722,12 +760,16 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         onAskDelete={askDelete}
         onCancelDelete={() => setDeleteAsk(null)}
         onDelete={deleteBook}
+        editAsked={Boolean(selectedBook && editAsk === selectedBook.key)}
+        onAskEdit={askEdit}
+        onCancelEdit={() => setEditAsk(null)}
+        onSaveEdit={saveEdit}
         onAddBook={openAddBook}
       />
 
       <div
         data-book-avoid="bottom"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5 transition-[padding] duration-300"
+        className="bj-rise pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5 transition-[padding] duration-300 [--bj-i:2]"
         // With the notebook out, the bars centre in the room to its right instead of sliding under it.
         style={notebookOpen ? { paddingLeft: "calc(var(--bj-notebook-width) + 1.25rem)" } : undefined}
       >
@@ -805,6 +847,17 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
               <Undo2 className="size-4" aria-hidden="true" />
               Put back
             </button>
+            {selectedBook ? (
+              <button
+                type="button"
+                className="bj-paper-button inline-flex items-center gap-1.5 px-3 py-1.5 text-sm"
+                onClick={() => askEdit(selectedBook)}
+                aria-label={`Edit ${selectedBook.title}`}
+              >
+                <Pencil className="size-4" aria-hidden="true" />
+                Edit
+              </button>
+            ) : null}
             {selectedBook ? (
               <button
                 type="button"

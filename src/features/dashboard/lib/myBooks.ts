@@ -129,11 +129,15 @@ export function collectMyBooks(
 ): MyBook[] {
   const books = new Map<string, MyBook>();
   const hidden = new Set<string>();
+  /** Old title and author pairs of renamed books, pointing at their new key. */
+  const renamed = new Map<string, string>();
   for (const row of library ?? []) {
     if (row.hidden) {
       hidden.add(row.key);
+      for (const old of row.aka ?? []) hidden.add(old);
       continue;
     }
+    for (const old of row.aka ?? []) renamed.set(old, row.key);
     books.set(row.key, {
       key: row.key,
       title: row.title,
@@ -146,8 +150,14 @@ export function collectMyBooks(
       at: row.updatedAt,
     });
   }
+  // A key that is a book's own wins over one that a renamed book used to have.
+  for (const [old, now] of [...renamed]) if (books.has(old) || !books.has(now)) renamed.delete(old);
+  const keyOf = (title: string, authorName?: string) => {
+    const key = bookKeyOf(title, authorName);
+    return renamed.get(key) ?? key;
+  };
   for (const past of collectPastBooks(mine, joined)) {
-    const key = bookKeyOf(past.bookTitle, past.authorName);
+    const key = keyOf(past.bookTitle, past.authorName);
     if (hidden.has(key)) continue;
     const existing = books.get(key);
     if (existing) {
@@ -166,7 +176,7 @@ export function collectMyBooks(
     });
   }
   for (const session of sessions) {
-    const book = books.get(bookKeyOf(session.bookTitle, session.authorName));
+    const book = books.get(keyOf(session.bookTitle, session.authorName));
     if (!book || (session.role === "open" && !session.live)) continue;
     book.sessions.push(session);
   }

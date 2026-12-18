@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import { mutation, query } from "./_generated/server";
 import { getAuthUserIdFromIdentity, getProfileByAuthUserId, upsertViewerProfile } from "./lib/authProfile";
@@ -46,6 +46,7 @@ export const listMyBooksServer = query({
       synopsis: row.synopsis,
       file: row.file,
       hidden: row.hidden === true,
+      aka: row.aka ?? [],
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     }));
@@ -125,6 +126,62 @@ export const setBookFileServer = mutation({
     const book = await ctx.db.get(args.bookId);
     if (!book || book.ownerId !== profile._id) throw new Error("That book isn't on your shelves.");
     await ctx.db.patch(book._id, { file: args.file, updatedAt: Date.now() });
+  },
+});
+
+const MAX_AKA = 10;
+
+/**
+ * Changes a book's details on the viewer's shelves: title, author, cover and
+ * synopsis. When the title or author changes, the old pair is kept in `aka`, so
+ * sessions read under the old name stay with the book.
+ */
+export const updateBookServer = mutation({
+  args: {
+    bookId: v.id("books"),
+    title: v.string(),
+    authorName: v.optional(v.string()),
+    coverUrl: v.optional(v.string()),
+    synopsis: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const profile = await upsertViewerProfile(ctx);
+    const book = await ctx.db.get(args.bookId);
+    if (!book || book.ownerId !== profile._id || book.hidden) throw new ConvexError("That book isn't on your shelves.");
+    const title = clean(args.title, MAX_TITLE);
+    if (!title) throw new ConvexError("A book needs a title.");
+    const authorName = clean(args.authorName, MAX_AUTHOR);
+    const coverUrl = clean(args.coverUrl, MAX_URL);
+    if (coverUrl && !/^https?:\/\//i.test(coverUrl)) throw new ConvexError("The cover must be a web address.");
+    const synopsis = clean(args.synopsis, MAX_SYNOPSIS);
+    const key = bookKey(title, authorName);
+
+    let aka = book.aka ?? [];
+    if (key !== book.key) {
+      const other = await ctx.db
+        .query("books")
+        .withIndex("by_ownerId_key", (q) => q.eq("ownerId", profile._id).eq("key", key))
+        .first();
+      if (other && other._id !== book._id) {
+        if (!other.hidden) throw new ConvexError("You already have a book with this title and author.");
+        // A book taken off earlier under this name: the edited one takes its place.
+        aka = [...aka, ...(other.aka ?? [])];
+        await ctx.db.delete(other._id);
+      }
+      aka = [book.key, ...aka.filter((k) => k !== book.key)];
+    }
+    aka = [...new Set(aka.filter((k) => k !== key))].slice(0, MAX_AKA);
+
+    await ctx.db.patch(book._id, {
+      key,
+      title,
+      authorName,
+      coverUrl,
+      synopsis,
+      aka: aka.length ? aka : undefined,
+      updatedAt: Date.now(),
+    });
+    return { id: book._id, key };
   },
 });
 
