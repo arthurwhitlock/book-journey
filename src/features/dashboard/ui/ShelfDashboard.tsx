@@ -9,7 +9,7 @@ import {
   BookX,
   ChevronLeft,
   ChevronRight,
-  LayoutList,
+  Plus,
   Trash2,
   Undo2,
   Volume2,
@@ -105,9 +105,9 @@ type InsideSource =
  * The dashboard as a room: My Books stand on two bookcases. The 3D part is drawn by
  * ShelfStage inside the room; this component holds the state and the plain controls
  * on top: the sessions notebook that slides out from the left, the book in your
- * hands, sound and list view.
+ * hands and sound. List view lives in the top bar; `onUseList` stays for callers.
  */
-export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; isGuest: boolean | undefined }) {
+export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: boolean | undefined }) {
   const router = useRouter();
   const { setStage } = useBackgroundTheme();
   const reducedMotion = useReducedMotion();
@@ -727,11 +727,13 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
 
       <div
         data-book-avoid="bottom"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-10 flex flex-col items-center gap-3 px-4 pb-5 transition-[padding] duration-300"
+        // With the notebook out, the bars centre in the room to its right instead of sliding under it.
+        style={notebookOpen ? { paddingLeft: "calc(var(--bj-notebook-width) + 1.25rem)" } : undefined}
       >
         {/* What you point at */}
         {caption && !selected ? (
-          <div className="bj-paper rounded-[3px] px-4 py-2 text-center">
+          <div className="bj-paper bj-paper-bar px-4 py-2 text-center">
             <p className="font-display text-lg leading-tight">{caption.title}</p>
             <p className="text-xs text-[var(--paper-soft)]">{caption.hint}</p>
           </div>
@@ -742,7 +744,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           <div
             role="region"
             aria-label={`${selected.title}, taken off the shelf`}
-            className="bj-paper pointer-events-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 rounded-[3px] px-3 py-2"
+            className="bj-paper bj-paper-bar pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 px-3 py-2"
           >
             <div className="mr-1 min-w-0 max-w-64">
               <p className="truncate font-display text-base leading-tight">{selected.title}</p>
@@ -756,28 +758,24 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
             </div>
             {opened && spreadCount > 1 ? (
               <>
-                <Button
+                <button
                   type="button"
-                  size="icon-sm"
-                  variant="outline"
-                  className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-transparent text-[var(--paper-ink)] hover:bg-white/60"
+                  className="bj-paper-button inline-flex size-8 items-center justify-center"
                   onClick={() => turnPage(-1)}
                   disabled={spread === 0}
                   aria-label="Previous pages"
                 >
-                  <ChevronLeft aria-hidden="true" />
-                </Button>
-                <Button
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                </button>
+                <button
                   type="button"
-                  size="icon-sm"
-                  variant="outline"
-                  className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-transparent text-[var(--paper-ink)] hover:bg-white/60"
+                  className="bj-paper-button inline-flex size-8 items-center justify-center"
                   onClick={() => turnPage(1)}
                   disabled={spread >= spreadCount - 1}
                   aria-label="Next pages"
                 >
-                  <ChevronRight aria-hidden="true" />
-                </Button>
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </button>
               </>
             ) : null}
             {selected.kind === "extra" ? (
@@ -822,9 +820,9 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
           </div>
         ) : null}
 
-        {/* Bookcases, list view and sound */}
-        <div className="pointer-events-auto flex w-full max-w-5xl items-center justify-between gap-2">
-          <div className="bj-paper flex items-center gap-1 rounded-[3px] p-1">
+        {/* Bookcases, zoom and sound */}
+        <div className="pointer-events-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2">
+          <div className="bj-paper bj-paper-bar flex items-center gap-0.5 p-1">
             {(
               [
                 [null, "Whole room"],
@@ -837,10 +835,7 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
                 type="button"
                 onClick={() => handleFocusShelf(shelf)}
                 aria-pressed={focusShelf === shelf}
-                className={cn(
-                  "rounded-[2px] px-3 py-1.5 text-sm text-[var(--paper-ink)] hover:bg-white/50",
-                  focusShelf === shelf && "bg-[rgba(43,31,20,0.1)] font-medium",
-                )}
+                className="bj-tool whitespace-nowrap px-3 py-1.5 text-sm"
               >
                 {label}
                 {shelf === "mine" ? (
@@ -848,20 +843,21 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
                 ) : null}
               </button>
             ))}
+            <span className="bj-bar-rule" aria-hidden="true" />
             <button
               type="button"
               onClick={openAddBook}
-              className="ml-1 rounded-[2px] border-l border-[rgba(43,31,20,0.15)] px-3 py-1.5 text-sm font-medium text-[var(--paper-ink)] hover:bg-white/50"
+              className="bj-tool inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-sm"
             >
-              + Add a book
+              <Plus className="size-4" aria-hidden="true" />
+              Add a book
             </button>
           </div>
-          <div className="bj-paper flex items-center gap-1 rounded-[3px] p-1 text-[var(--paper-ink)]">
+          <div className="bj-paper bj-paper-bar flex items-center gap-0.5 p-1">
             <Button
               type="button"
               size="icon-sm"
               variant="ghost"
-              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
               onClick={() => zoomBy(-1)}
               disabled={Boolean(selectedId) || !focusShelf}
               aria-label="Step back from the shelf"
@@ -873,7 +869,6 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
               type="button"
               size="icon-sm"
               variant="ghost"
-              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
               onClick={() => zoomBy(1)}
               disabled={Boolean(selectedId)}
               aria-label="Move closer to the shelf"
@@ -885,23 +880,12 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
               type="button"
               size="icon-sm"
               variant="ghost"
-              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
               onClick={toggleSound}
               aria-pressed={soundOn}
               aria-label={soundOn ? "Turn room sounds off" : "Turn room sounds on"}
               title={soundOn ? "Room sounds on" : "Room sounds off"}
             >
               {soundOn ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="rounded-[2px] text-[var(--paper-ink)] hover:bg-white/50"
-              onClick={onUseList}
-            >
-              <LayoutList aria-hidden="true" />
-              List view
             </Button>
           </div>
         </div>

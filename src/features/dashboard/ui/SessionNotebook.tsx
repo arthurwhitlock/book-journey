@@ -162,7 +162,8 @@ export function SessionNotebook({
     <aside
       aria-label="Sessions notebook"
       data-book-avoid="left"
-      className="bj-paper bj-paper-margin bj-notebook-enter pointer-events-auto fixed top-20 bottom-24 left-0 z-20 flex w-[min(23rem,calc(100vw-1.5rem))] flex-col rounded-r-[4px]"
+      className="bj-paper bj-paper-margin bj-notebook-enter pointer-events-auto fixed bottom-5 left-0 z-20 flex w-[var(--bj-notebook-width)] flex-col rounded-r-[4px]"
+      style={{ top: "calc(var(--bj-room-top, 4.5rem) + 0.75rem)" }}
     >
       {/* the binding */}
       <div aria-hidden="true" className="absolute inset-y-4 left-2 flex flex-col justify-between">
