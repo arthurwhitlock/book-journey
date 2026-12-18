@@ -154,6 +154,45 @@ async function creditsOf(ctx: QueryCtx | MutationCtx, session: Doc<"sessions">):
   };
 }
 
+export type BoardNews = {
+  welcome: { name: string; discordId?: string }[];
+  pingReader: boolean;
+};
+
+const MAX_WELCOME = 5;
+const personKey = (person: { name: string; discordId?: string }) => person.discordId ?? `name:${person.name}`;
+
+/**
+ * What changed since the message last showed: people who are new to the room or
+ * the queue (greeted by name) and whether the turn moved to someone else (they
+ * get a ping). Either posts the message again at the bottom of the chat.
+ */
+export function boardNews(lastJson: string | null, board: QueueBoard): BoardNews {
+  const none: BoardNews = { welcome: [], pingReader: false };
+  if (board.ended || !lastJson) return none;
+  let last: QueueBoard;
+  try {
+    last = JSON.parse(lastJson) as QueueBoard;
+  } catch {
+    return none;
+  }
+  if (!Array.isArray(last?.entries) || !Array.isArray(last?.notInQueue)) return none;
+  const before = new Set([...last.entries, ...last.notInQueue].map(personKey));
+  const welcome: BoardNews["welcome"] = [];
+  for (const person of [...board.entries, ...board.notInQueue]) {
+    const key = personKey(person);
+    if (before.has(key)) continue;
+    before.add(key);
+    welcome.push(person.discordId ? { name: person.name, discordId: person.discordId } : { name: person.name });
+  }
+  const readerNow = board.entries.find((entry) => entry.reading);
+  const readerBefore = last.entries.find((entry) => entry.reading);
+  return {
+    welcome: welcome.slice(0, MAX_WELCOME),
+    pingReader: Boolean(readerNow && (!readerBefore || personKey(readerNow) !== personKey(readerBefore))),
+  };
+}
+
 export async function boardRowOf(ctx: QueryCtx | MutationCtx, sessionId: Id<"sessions">) {
   return ctx.db
     .query("discordQueueBoards")
