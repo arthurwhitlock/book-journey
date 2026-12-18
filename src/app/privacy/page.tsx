@@ -105,6 +105,20 @@ export default function PrivacyPage() {
 
               <div>
                 <h3 className="mb-1 font-medium text-slate-800 dark:text-white/90">
+                  Optional Aura sign-in
+                </h3>
+                <p className="text-slate-600 dark:text-white/60">
+                  If you choose Continue with Aura, Aura shares only your Aura
+                  name, profile picture and an Aura account identifier used to
+                  recognize you across sessions. We do{" "}
+                  <strong className="text-slate-700 dark:text-white/70">not</strong>{" "}
+                  receive your password, email address, plans, tasks or anything
+                  else from Aura.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="mb-1 font-medium text-slate-800 dark:text-white/90">
                   Session data (created by you)
                 </h3>
                 <ul className="list-inside list-disc space-y-1 text-slate-600 dark:text-white/60">
@@ -169,6 +183,13 @@ export default function PrivacyPage() {
                   </strong>{" "}
                   username, display name, avatar URL, and a Discord account
                   identifier for persistent account recognition
+                </li>
+                <li>
+                  <strong className="text-slate-700 dark:text-white/80">
+                    Aura accounts:
+                  </strong>{" "}
+                  Aura name, picture URL, and an Aura account identifier for
+                  persistent account recognition
                 </li>
                 <li>
                   <strong className="text-slate-700 dark:text-white/80">
