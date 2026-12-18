@@ -145,3 +145,91 @@ export function lookUpWord(rawWord: string, language?: string | null): Promise<W
   });
   return promise;
 }
+
+/** A recorded pronunciation, such as the US or UK way of saying the word. */
+export type WordSound = { label: string; url: string };
+
+export type WordPronunciation = {
+  /** The word written in the phonetic alphabet, such as /həˈləʊ/. */
+  ipa: string | null;
+  sounds: WordSound[];
+};
+
+const ACCENTS: Record<string, string> = {
+  us: "US",
+  uk: "UK",
+  gb: "UK",
+  au: "Australia",
+  ca: "Canada",
+  ie: "Ireland",
+  nz: "New Zealand",
+  sc: "Scotland",
+  in: "India",
+};
+
+/** dictionaryapi.dev names its files like "hello-uk.mp3"; the ending says the accent. */
+function accentOf(url: string) {
+  const match = /-([a-z]{2})(?:-\d+)?\.(?:mp3|ogg|wav)$/i.exec(url);
+  return match ? (ACCENTS[match[1].toLowerCase()] ?? match[1].toUpperCase()) : "Recording";
+}
+
+type PhoneticsEntry = {
+  phonetic?: string;
+  phonetics?: { text?: string; audio?: string }[];
+};
+
+const soundCache = new Map<string, Promise<WordPronunciation>>();
+const NO_SOUNDS: WordPronunciation = { ipa: null, sounds: [] };
+
+/**
+ * Recorded pronunciations and the phonetic spelling, from dictionaryapi.dev.
+ * It only has English, so other languages get nothing here and the popup
+ * reads the word aloud with the browser's own voices instead.
+ */
+export function lookUpPronunciation(rawWord: string, language?: string | null): Promise<WordPronunciation> {
+  const word = rawWord.trim().toLowerCase();
+  const lang = baseLanguage(language);
+  if (!word || (lang && lang !== "en")) return Promise.resolve(NO_SOUNDS);
+  const cached = soundCache.get(word);
+  if (cached) return cached;
+
+  const promise = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(
+        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
+        { signal: controller.signal },
+      );
+      if (!response.ok) return NO_SOUNDS;
+      const data = (await response.json()) as PhoneticsEntry[];
+      let ipa: string | null = null;
+      const sounds: WordSound[] = [];
+      const seen = new Set<string>();
+      for (const entry of data) {
+        ipa ??= entry.phonetic?.trim() || null;
+        for (const item of entry.phonetics ?? []) {
+          ipa ??= item.text?.trim() || null;
+          const url = item.audio?.trim();
+          if (!url || !/^https:\/\//.test(url) || seen.has(url)) continue;
+          seen.add(url);
+          const label = accentOf(url);
+          // Two recordings for one accent read as a repeat; keep the first.
+          if (sounds.some((sound) => sound.label === label)) continue;
+          sounds.push({ label, url });
+        }
+      }
+      return { ipa, sounds: sounds.slice(0, 3) };
+    } catch {
+      return NO_SOUNDS;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  })();
+
+  soundCache.set(word, promise);
+  void promise.then((result) => {
+    if (!result.ipa && result.sounds.length === 0) soundCache.delete(word);
+  });
+  return promise;
+}
