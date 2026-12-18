@@ -104,6 +104,55 @@ export async function clearLastBook(): Promise<void> {
   }
 }
 
+const LIBRARY_PREFIX = "library:";
+
+/** Runs one request in the books store; `ok` is false when storage isn't there or failed. */
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest,
+): Promise<{ ok: boolean; value: T | null }> {
+  try {
+    const db = await openDb();
+    const value = await new Promise<T | null>((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const request = run(tx.objectStore(STORE));
+      let result: T | null = null;
+      request.onsuccess = () => {
+        result = (request.result as T | undefined) ?? null;
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    return { ok: true, value };
+  } catch {
+    return { ok: false, value: null };
+  }
+}
+
+/** A My Books file, kept on this device only, by the book's id. */
+export async function saveLibraryFile(bookId: string, book: StoredBook): Promise<boolean> {
+  return (await withStore("readwrite", (store) => store.put(book, LIBRARY_PREFIX + bookId))).ok;
+}
+
+export async function loadLibraryFile(bookId: string): Promise<StoredBook | null> {
+  return (await withStore<StoredBook>("readonly", (store) => store.get(LIBRARY_PREFIX + bookId))).value;
+}
+
+export async function removeLibraryFile(bookId: string): Promise<void> {
+  await withStore("readwrite", (store) => store.delete(LIBRARY_PREFIX + bookId));
+}
+
+/** Which My Books files are on this device. */
+export async function listLibraryFileIds(): Promise<string[]> {
+  const { value: keys } = await withStore<IDBValidKey[]>("readonly", (store) => store.getAllKeys());
+  return (keys ?? [])
+    .map(String)
+    .filter((key) => key.startsWith(LIBRARY_PREFIX))
+    .map((key) => key.slice(LIBRARY_PREFIX.length));
+}
+
 export function loadPosition(key: string): string | null {
   try {
     return localStorage.getItem(POSITION_PREFIX + key);

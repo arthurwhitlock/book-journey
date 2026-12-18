@@ -1,6 +1,6 @@
 "use client";
 
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { CloudDownload, Loader2, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -10,17 +10,88 @@ import { Button } from "@/components/ui/button";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { loadLastBook } from "../lib/readerStorage";
+import { loadLastBook, loadLibraryFile, saveLibraryFile } from "../lib/readerStorage";
 import { downloadRoomBook, sameBook } from "../lib/roomBook";
 import { BookReader, type BookReaderHandle } from "./BookReader";
 
-/** The reader on its own page. `?session=` opens that session's book to read alone. */
+/**
+ * The reader on its own page. `?session=` opens that session's book to read alone;
+ * `?book=` opens a book from My Books with the file kept on this device.
+ */
 export function SoloReader() {
-  const sessionId = useSearchParams().get("session");
-  return sessionId ? (
-    <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />
-  ) : (
-    <BookReader />
+  const params = useSearchParams();
+  const sessionId = params.get("session");
+  const bookId = params.get("book");
+  if (sessionId) return <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />;
+  if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} />;
+  return <BookReader />;
+}
+
+/**
+ * A book from My Books. Its file lives on this device; the first file opened here for
+ * it is kept with the book, so next time it opens by itself.
+ */
+function LibraryBookReader({ bookId }: { bookId: string }) {
+  const { isAuthenticated } = useConvexAuth();
+  const books = useQuery(api.books.listMyBooksServer, isAuthenticated ? {} : "skip");
+  const setBookFile = useMutation(api.books.setBookFileServer);
+  const entry = books?.find((book) => book.id === bookId) ?? null;
+  const readerRef = useRef<BookReaderHandle | null>(null);
+  const [state, setState] = useState<"opening" | "missing" | "open">("opening");
+  const keptRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadLibraryFile(bookId).then((stored) => {
+      if (cancelled) return;
+      if (stored) {
+        keptRef.current = `${stored.name}:${stored.size}`;
+        readerRef.current?.openBook(stored);
+        setState("open");
+      } else {
+        setState("missing");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookId]);
+
+  // A file opened here becomes this book's file on this device.
+  const keepOpenedFile = useCallback(
+    (opened: { name: string; size: number; format: "pdf" | "epub" } | null) => {
+      if (!opened) return;
+      const id = `${opened.name}:${opened.size}`;
+      if (keptRef.current === id) return;
+      const stored = readerRef.current?.getOpenBook();
+      if (!stored) return;
+      keptRef.current = id;
+      setState("open");
+      void saveLibraryFile(bookId, stored);
+      if (entry) {
+        void setBookFile({
+          bookId: entry.id,
+          file: { name: opened.name, size: opened.size, format: opened.format },
+        }).catch(() => {});
+      }
+    },
+    [bookId, entry, setBookFile],
+  );
+
+  const title = entry?.title;
+  return (
+    <BookReader
+      readerRef={readerRef}
+      onBookChange={keepOpenedFile}
+      emptyTitle={
+        state === "opening" ? "Opening the book…" : title ? `Read “${title}”` : "Open a book from My Books"
+      }
+      emptyDescription={
+        state === "opening"
+          ? "One moment."
+          : "Its file isn't on this device yet. Open your PDF or EPUB of it once, and it stays with the book here. It is never uploaded."
+      }
+    />
   );
 }
 

@@ -247,7 +247,7 @@ function WindowLight({ isDark }: { isDark: boolean }) {
     <directionalLight
       position={[0.4, 0.6, 1]}
       color={isDark ? "#7f97c8" : "#fff3dc"}
-      intensity={isDark ? 0.35 : 1.4}
+      intensity={isDark ? 0.6 : 1.4}
     />
   );
 }
@@ -272,6 +272,92 @@ function BeamSpot({ x, color, intensity }: { x: number; color: string; intensity
       distance={9}
       decay={1.4}
     />
+  );
+}
+
+/**
+ * A shaft of warm light from a high window on the left, falling across the room from
+ * the left bookcase to the right one, so the shelves never sit in the dark.
+ */
+const SHAFT_FROM = new THREE.Vector3(-5.7, ROOM_H - 0.1, -3.3);
+const SHAFT_TO = new THREE.Vector3(3.6, 0.7, -4.15);
+
+function LightShaft({ color, isDark }: { color: string; isDark: boolean }) {
+  const light = useRef<THREE.SpotLight>(null);
+  useEffect(() => {
+    const spot = light.current;
+    if (!spot) return;
+    spot.target.position.copy(SHAFT_TO);
+    spot.target.updateMatrixWorld();
+  }, []);
+
+  const { beam, glow } = useMemo(() => {
+    const length = SHAFT_FROM.distanceTo(SHAFT_TO);
+    const geometry = new THREE.CylinderGeometry(0.35, 1.5, length, 32, 1, true);
+    // Fades out along the beam and toward its edges, so it reads as light in dusty air.
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d")!;
+    const along = ctx.createLinearGradient(0, 0, 0, 128);
+    along.addColorStop(0, "#ffffff");
+    along.addColorStop(0.55, "#6a6a6a");
+    along.addColorStop(1, "#000000");
+    ctx.fillStyle = along;
+    ctx.fillRect(0, 0, 64, 128);
+    const across = ctx.createLinearGradient(0, 0, 64, 0);
+    across.addColorStop(0, "rgba(0,0,0,1)");
+    across.addColorStop(0.3, "rgba(0,0,0,0)");
+    across.addColorStop(0.7, "rgba(0,0,0,0)");
+    across.addColorStop(1, "rgba(0,0,0,1)");
+    ctx.fillStyle = across;
+    ctx.fillRect(0, 0, 64, 128);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.repeat.set(2, 1);
+    return { beam: geometry, glow: texture };
+  }, []);
+  useEffect(
+    () => () => {
+      beam.dispose();
+      glow.dispose();
+    },
+    [beam, glow],
+  );
+
+  const placement = useMemo(() => {
+    const mid = SHAFT_FROM.clone().add(SHAFT_TO).multiplyScalar(0.5);
+    const up = SHAFT_FROM.clone().sub(SHAFT_TO).normalize();
+    const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    return { mid, quaternion };
+  }, []);
+
+  return (
+    <>
+      <spotLight
+        ref={light}
+        position={SHAFT_FROM.toArray()}
+        angle={0.32}
+        penumbra={0.85}
+        intensity={isDark ? 34 : 18}
+        color={color}
+        distance={16}
+        decay={1.2}
+      />
+      <mesh geometry={beam} position={placement.mid} quaternion={placement.quaternion} renderOrder={2}>
+        <meshBasicMaterial
+          color={color}
+          alphaMap={glow}
+          transparent
+          opacity={isDark ? 0.16 : 0.1}
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          toneMapped={false}
+          fog={false}
+        />
+      </mesh>
+    </>
   );
 }
 
@@ -352,7 +438,7 @@ function Scene({
   useEffect(() => {
     scene.fog = new THREE.Fog(palette.wall, 7, 15);
     scene.background = new THREE.Color(palette.wall);
-    gl.toneMappingExposure = isDark ? 1.05 : 1.15;
+    gl.toneMappingExposure = isDark ? 1.25 : 1.15;
     invalidate();
   }, [scene, gl, invalidate, palette.wall, isDark]);
 
@@ -363,11 +449,12 @@ function Scene({
 
   return (
     <>
-      <hemisphereLight args={[isDark ? "#4a3a2a" : "#fff4e0", isDark ? "#120c08" : "#8a6f52", isDark ? 0.5 : 1.1]} />
-      <ambientLight intensity={isDark ? 0.08 : 0.25} />
+      <hemisphereLight args={[isDark ? "#6a5238" : "#fff4e0", isDark ? "#221810" : "#8a6f52", isDark ? 0.85 : 1.1]} />
+      <ambientLight intensity={isDark ? 0.18 : 0.25} />
+      <LightShaft color={isDark ? "#ffd9a0" : "#fff0d2"} isDark={isDark} />
       {/* warm loft spots from the beams */}
-      <BeamSpot x={-3.2} color={palette.lamp} intensity={isDark ? 14 : 5} />
-      <BeamSpot x={3.2} color={palette.lamp} intensity={isDark ? 14 : 5} />
+      <BeamSpot x={-3.2} color={palette.lamp} intensity={isDark ? 18 : 5} />
+      <BeamSpot x={3.2} color={palette.lamp} intensity={isDark ? 18 : 5} />
 
       {/* floor, walls, ceiling */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>

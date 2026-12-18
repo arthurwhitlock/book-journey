@@ -1,0 +1,179 @@
+import type { FunctionReturnType } from "convex/server";
+
+import { collectPastBooks } from "@/features/sessions/lib/bookSeed";
+import type { api } from "../../../../convex/_generated/api";
+
+type MineList = FunctionReturnType<typeof api.sessions.listMySessionsServer>;
+type JoinedList = FunctionReturnType<typeof api.sessions.listJoinedSessionsServer>;
+type PublicList = FunctionReturnType<typeof api.sessions.listPublicSessionsServer>;
+type LibraryList = FunctionReturnType<typeof api.books.listMyBooksServer>;
+
+/** A session as the notebook lists it. */
+export type BookSession = {
+  id: string;
+  title: string;
+  bookTitle: string;
+  hostName?: string;
+  live: boolean;
+  /** You host it, you joined it, or it is open for anyone to join. */
+  role: "host" | "member" | "open";
+  readers?: number;
+  readingNow?: string;
+  waiting?: number;
+  needsPasscode?: boolean;
+  /** The room has its book file shared, and you can open it. */
+  format?: "epub" | "pdf";
+  passage?: { section: number; start: number; end: number };
+  at: number;
+};
+
+/** One book on the shelves of My Books. */
+export type MyBook = {
+  key: string;
+  title: string;
+  authorName?: string;
+  coverUrl?: string;
+  synopsis?: string;
+  /** Its row in My Books, when it was added there (not only read in a session). */
+  libraryId?: string;
+  /** The file kept with it, as noted when it was added on some device. */
+  file?: { name: string; size: number; format: "epub" | "pdf" };
+  /** Sessions with this book, live ones first. */
+  sessions: BookSession[];
+  at: number;
+};
+
+export function bookKeyOf(title: string, authorName?: string) {
+  return `${title.trim().toLowerCase()}|${(authorName ?? "").trim().toLowerCase()}`;
+}
+
+type SessionFileFields = {
+  sharedBook?: { format: "epub" | "pdf"; storageId?: string };
+  passage?: { section: number; start: number; end: number };
+};
+
+function fileOf(session: object) {
+  const fields = session as SessionFileFields;
+  const passage = fields.passage;
+  return {
+    format: fields.sharedBook?.storageId ? fields.sharedBook.format : undefined,
+    passage: passage ? { section: passage.section, start: passage.start, end: passage.end } : undefined,
+  };
+}
+
+function sortSessions(list: BookSession[]) {
+  return list.sort((a, b) => (a.live === b.live ? b.at - a.at : a.live ? -1 : 1));
+}
+
+/** Every session you can see, one entry each: hosted, joined, then open ones. */
+export function collectSessions(mine: MineList | undefined, joined: JoinedList | undefined, open: PublicList | undefined) {
+  const byId = new Map<string, BookSession & { authorName?: string }>();
+  for (const s of mine ?? []) {
+    const live = s.status === "active";
+    byId.set(s._id, {
+      id: s._id,
+      title: s.title || s.bookTitle,
+      bookTitle: s.bookTitle,
+      authorName: s.authorName,
+      hostName: s.hostName,
+      live,
+      role: "host",
+      readers: s.participantCount,
+      readingNow: live ? s.currentReaderName : undefined,
+      waiting: live ? s.activeQueueCount : undefined,
+      ...(live ? fileOf(s) : {}),
+      at: s.createdAt,
+    });
+  }
+  for (const s of joined ?? []) {
+    if (byId.has(s._id) || s.status !== "active") continue;
+    byId.set(s._id, {
+      id: s._id,
+      title: s.title || s.bookTitle,
+      bookTitle: s.bookTitle,
+      authorName: s.authorName,
+      hostName: s.hostName,
+      live: true,
+      role: "member",
+      ...fileOf(s),
+      at: s.joinedAt,
+    });
+  }
+  for (const s of open ?? []) {
+    if (byId.has(s.id)) continue;
+    byId.set(s.id, {
+      id: s.id,
+      title: s.title || s.bookTitle,
+      bookTitle: s.bookTitle,
+      authorName: s.authorName,
+      hostName: s.hostName,
+      live: true,
+      role: "open",
+      readers: s.memberCount,
+      needsPasscode: s.isPasscodeProtected,
+      at: s.createdAt,
+    });
+  }
+  return [...byId.values()];
+}
+
+/**
+ * My Books: the books you added, and the books of sessions you hosted or joined,
+ * one entry per title and author, newest first. A book you took off stays off.
+ */
+export function collectMyBooks(
+  library: LibraryList | undefined,
+  mine: MineList | undefined,
+  joined: JoinedList | undefined,
+  sessions: ReturnType<typeof collectSessions>,
+): MyBook[] {
+  const books = new Map<string, MyBook>();
+  const hidden = new Set<string>();
+  for (const row of library ?? []) {
+    if (row.hidden) {
+      hidden.add(row.key);
+      continue;
+    }
+    books.set(row.key, {
+      key: row.key,
+      title: row.title,
+      authorName: row.authorName,
+      coverUrl: row.coverUrl,
+      synopsis: row.synopsis,
+      libraryId: row.id,
+      file: row.file,
+      sessions: [],
+      at: row.updatedAt,
+    });
+  }
+  for (const past of collectPastBooks(mine, joined)) {
+    const key = bookKeyOf(past.bookTitle, past.authorName);
+    if (hidden.has(key)) continue;
+    const existing = books.get(key);
+    if (existing) {
+      existing.coverUrl ??= past.bookCoverUrl;
+      existing.synopsis ??= past.synopsis;
+      continue;
+    }
+    books.set(key, {
+      key,
+      title: past.bookTitle,
+      authorName: past.authorName,
+      coverUrl: past.bookCoverUrl,
+      synopsis: past.synopsis,
+      sessions: [],
+      at: past.lastUsedAt,
+    });
+  }
+  for (const session of sessions) {
+    const book = books.get(bookKeyOf(session.bookTitle, session.authorName));
+    if (!book || (session.role === "open" && !session.live)) continue;
+    book.sessions.push(session);
+  }
+  for (const book of books.values()) {
+    sortSessions(book.sessions);
+    const latest = book.sessions.find((s) => s.role !== "open");
+    if (latest && latest.at > book.at) book.at = latest.at;
+  }
+  return [...books.values()].sort((a, b) => b.at - a.at);
+}

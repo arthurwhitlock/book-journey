@@ -253,10 +253,17 @@ async function deleteProfileAndRelatedData(ctx: MutationCtx, profile: Doc<"profi
     .collect();
   await Promise.all(subscriptions.map((subscription) => ctx.db.delete(subscription._id)));
 
-  // 8. Delete profile
+  // 8. Delete the books on their shelves
+  const books = await ctx.db
+    .query("books")
+    .withIndex("by_ownerId_updatedAt", (q) => q.eq("ownerId", profileId))
+    .collect();
+  await Promise.all(books.map((book) => ctx.db.delete(book._id)));
+
+  // 9. Delete profile
   await ctx.db.delete(profileId);
 
-  // 9. Delete auth records
+  // 10. Delete auth records
   await deleteAuthUserAndRelatedData(ctx, profile.authUserId);
 }
 

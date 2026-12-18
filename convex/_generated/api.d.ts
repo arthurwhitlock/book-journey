@@ -10,6 +10,7 @@
 
 import type * as auth from "../auth.js";
 import type * as bookImport from "../bookImport.js";
+import type * as books from "../books.js";
 import type * as crons from "../crons.js";
 import type * as discordBoard from "../discordBoard.js";
 import type * as discordHost from "../discordHost.js";
@@ -45,6 +46,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   bookImport: typeof bookImport;
+  books: typeof books;
   crons: typeof crons;
   discordBoard: typeof discordBoard;
   discordHost: typeof discordHost;
