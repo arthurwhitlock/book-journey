@@ -1,7 +1,7 @@
 "use client";
 
 import type { FocusPassage } from "@/features/reader/lib/passage";
-import { findTextBlocks } from "@/features/reader/lib/passage";
+import { findTextBlocks, isClutterSection } from "@/features/reader/lib/passage";
 
 /**
  * What is written inside a book on the dashboard shelf: the real text of the
@@ -64,11 +64,13 @@ async function sectionParagraphs(book: EpubBook, index: number): Promise<InsideP
     (loaded as Document).body ??
     (loaded as Element).querySelector?.("body") ??
     ((loaded as Document).documentElement ?? (loaded as Element));
-  const blocks = findTextBlocks(root as Element);
+  // The imprint, colophon and copyright page are about the edition, not the story.
+  const clutter = isClutterSection(root.ownerDocument ?? null, section.href) || isClutterSection(root as unknown as Document);
+  const blocks = clutter ? [] : findTextBlocks(root as Element);
   section.unload();
   return blocks.map((element) => ({
     text: clean(element.textContent ?? ""),
-    heading: /^H[1-6]$/.test(element.tagName.toUpperCase()),
+    heading: /^H[1-6]$/.test(element.tagName.toUpperCase()) || Boolean(element.closest("hgroup, header")),
   }));
 }
 

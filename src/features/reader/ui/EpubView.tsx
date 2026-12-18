@@ -4,7 +4,14 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
-import { findTextBlocks, type FocusPassage, samePassage } from "../lib/passage";
+import {
+  blockText,
+  findTextBlocks,
+  type FocusPassage,
+  isClutterSection,
+  samePassage,
+  sentenceEnd,
+} from "../lib/passage";
 import {
   type HighlightColor,
   type HighlightStrength,
@@ -32,6 +39,10 @@ const PICKING_CLASS = "bj-picking";
 const pickListening = new WeakSet<Document>();
 
 const OPEN_TIMEOUT_MS = 30000;
+/** The server takes parts up to 80 paragraphs long; stay well inside that. */
+const MAX_PART_BLOCKS = 60;
+/** How many empty pages in a row a turn skips over. */
+const MAX_BLANK_SKIPS = 3;
 
 /** epub.js shows two pages only when the frame is at least this wide. */
 function spreadSetting(layout: PageLayout): "none" | "auto" {
@@ -45,6 +56,60 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout">
     timer = window.setTimeout(() => resolve("timeout"), ms);
   });
   return Promise.race([promise, timedOut]).finally(() => window.clearTimeout(timer));
+}
+
+type SpineSection = { linear: boolean; href?: string; load: (request: unknown) => Promise<unknown> };
+
+/**
+ * Takes the imprint, the colophon and the like out of the page-by-page flow, so turning
+ * pages goes from the title page straight into the book. They stay in the file; only
+ * epub.js's "next page" and the parts pass over them.
+ */
+async function hideClutter(book: Book) {
+  const items = (book.spine as unknown as { spineItems?: SpineSection[] }).spineItems ?? [];
+  const checks = items.map(async (section, index) => {
+    if (!section.linear) return;
+    if (isClutterSection(null, section.href)) {
+      section.linear = false;
+      return;
+    }
+    // Such pages sit at the front or the back; don't read every chapter to find them.
+    if (index > 6 && index < items.length - 6) return;
+    try {
+      const doc = (await section.load(book.load.bind(book))) as Element | Document | null;
+      const owner = doc && "ownerDocument" in doc && doc.ownerDocument ? doc.ownerDocument : (doc as Document | null);
+      if (isClutterSection(owner)) section.linear = false;
+    } catch {
+      // A chapter that doesn't load stays where it is.
+    }
+  });
+  await withTimeout(Promise.all(checks), 5000);
+}
+
+/** True when the page on screen holds no words and no picture, such as the blank page after a chapter. */
+function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean {
+  try {
+    if (!location.end?.cfi) return false;
+    const list = rendition.getContents() as unknown as Contents[];
+    const contents = (Array.isArray(list) ? list : [list]).find(
+      (item) => item?.sectionIndex === location.start.index,
+    );
+    const doc = contents?.document;
+    if (!doc) return false;
+    const from = rendition.getRange(location.start.cfi);
+    const to = rendition.getRange(location.end.cfi);
+    if (!from || !to) return false;
+    const range = doc.createRange();
+    range.setStart(from.startContainer, from.startOffset);
+    range.setEnd(to.endContainer, to.endOffset);
+    if (range.toString().trim().length > 0) return false;
+    for (const picture of Array.from(doc.querySelectorAll("img, svg, image, video"))) {
+      if (range.intersectsNode(picture)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function flattenToc(items: TocItem[], depth = 0): (TocItem & { depth: number })[] {
@@ -217,8 +282,10 @@ export function EpubView({
   const layoutRef = useRef(layout);
   const motionRef = useRef({ pageAnimation, reducedMotion });
   const turningRef = useRef(false);
+  // The last page turn, so an empty page it lands on can be passed over.
+  const lastTurnRef = useRef<{ direction: -1 | 1; at: number; skips: number } | null>(null);
   const languageRef = useRef<string | undefined>(undefined);
-  const blockCountsRef = useRef(new Map<number, number>());
+  const blockListsRef = useRef(new Map<number, Element[]>());
   // Keeps the reader's place while the page is laid out again.
   const placeRef = useRef<EpubPlace | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
@@ -311,6 +378,7 @@ export function EpubView({
     playReaderSound("turn");
     const move = () => {
       placeRef.current?.turned();
+      lastTurnRef.current = { direction, at: Date.now(), skips: 0 };
       return direction === 1 ? rendition.next() : rendition.prev();
     };
     const { pageAnimation: animate, reducedMotion: reduce } = motionRef.current;
@@ -375,8 +443,8 @@ export function EpubView({
     let cancelled = false;
     let book: Book | null = null;
     let rendition: Rendition | null = null;
-    let toc: TocItem[] = [];
-    blockCountsRef.current = new Map();
+    let toc: (TocItem & { depth: number })[] = [];
+    blockListsRef.current = new Map();
 
     void (async () => {
       try {
@@ -429,6 +497,22 @@ export function EpubView({
         });
 
         rendition.on("relocated", (location: RelocatedLocation) => {
+          // A turn that lands on an empty page (the back of a chapter's last page) goes on.
+          const lastTurn = lastTurnRef.current;
+          if (
+            lastTurn &&
+            Date.now() - lastTurn.at < 2500 &&
+            lastTurn.skips < MAX_BLANK_SKIPS &&
+            !(lastTurn.direction === 1 ? location.atEnd : location.atStart) &&
+            rendition &&
+            pageIsBlank(rendition, location)
+          ) {
+            lastTurn.skips += 1;
+            lastTurn.at = Date.now();
+            place.turned();
+            void (lastTurn.direction === 1 ? rendition.next() : rendition.prev());
+            return;
+          }
           savePosition(bookKey, place.reported(location));
           const chapter = toc.find((item) =>
             location.start.href.endsWith(item.href.split("#")[0] ?? ""),
@@ -471,17 +555,29 @@ export function EpubView({
         // The table of contents only names chapters in the status line. Many real books point
         // to a contents file that is missing or misnamed, and then epub.js never settles this
         // promise, so read it on the side instead of waiting for it.
+        // Chapters for the list: the edition's own pages (imprint, colophon) are left out.
+        const sendChapters = () => {
+          if (cancelled || !book) return;
+          const spine = book.spine;
+          onChaptersRef.current?.(
+            toc
+              .filter((item) => item.href && item.label?.trim())
+              .filter((item) => {
+                const file = item.href.split("#")[0] ?? "";
+                if (isClutterSection(null, file)) return false;
+                try {
+                  return spine.get(file)?.linear !== false;
+                } catch {
+                  return true;
+                }
+              })
+              .map((item) => ({ label: item.label.trim(), href: item.href, depth: item.depth })),
+          );
+        };
         void book.loaded.navigation
           .then((navigation) => {
-            const flat = flattenToc((navigation?.toc ?? []) as TocItem[]);
-            toc = flat;
-            if (!cancelled) {
-              onChaptersRef.current?.(
-                flat
-                  .filter((item) => item.href && item.label?.trim())
-                  .map((item) => ({ label: item.label.trim(), href: item.href, depth: item.depth })),
-              );
-            }
+            toc = flattenToc((navigation?.toc ?? []) as TocItem[]);
+            sendChapters();
           })
           .catch(() => {});
 
@@ -503,6 +599,9 @@ export function EpubView({
         // progress bar and the saved place still work.
         await withTimeout(book.loaded.navigation, 3000);
         if (cancelled) return;
+        await hideClutter(book);
+        if (cancelled) return;
+        sendChapters();
         if (!book.pageList) {
           book.pageList = { pageFromCfi: () => -1 } as unknown as Book["pageList"];
         }
@@ -585,21 +684,26 @@ export function EpubView({
     });
   }, [theme, scale, isReady]);
 
-  // How many paragraphs a chapter has, read from the file itself (same on every device).
-  async function countBlocks(index: number): Promise<number> {
-    const cached = blockCountsRef.current.get(index);
+  // A chapter's paragraphs, read from the file itself (same on every device). Pages about
+  // the edition (imprint, colophon) count as empty, so parts pass over them.
+  async function chapterBlocks(index: number): Promise<Element[]> {
+    const cached = blockListsRef.current.get(index);
     if (cached !== undefined) return cached;
     const book = bookRef.current;
     const section = book?.spine.get(index);
-    if (!book || !section) return 0;
+    if (!book || !section) return [];
+    if (!section.linear) {
+      blockListsRef.current.set(index, []);
+      return [];
+    }
     try {
       const doc = (await (section.load(book.load.bind(book)) as unknown as Promise<Document>)) ?? null;
-      const count = findTextBlocks(rootOf(doc)).length;
-      blockCountsRef.current.set(index, count);
-      return count;
+      const blocks = isClutterSection(doc, section.href) ? [] : findTextBlocks(rootOf(doc));
+      blockListsRef.current.set(index, blocks);
+      return blocks;
     } catch {
-      blockCountsRef.current.set(index, 0);
-      return 0;
+      blockListsRef.current.set(index, []);
+      return [];
     }
   }
 
@@ -610,9 +714,12 @@ export function EpubView({
     if (!book || total === 0) return passage;
     let { section, start, end } = passage;
     while (section < total) {
-      const count = await countBlocks(section);
+      const blocks = await chapterBlocks(section);
+      const count = blocks.length;
       if (start < count) {
-        return { section, start, end: Math.min(end, count - 1) };
+        // Finish the sentence (and the stanza or song it runs through) before the part ends.
+        const last = sentenceEnd(blocks, start, Math.min(end, count - 1));
+        return { section, start, end: Math.min(last, start + MAX_PART_BLOCKS - 1) };
       }
       start -= count;
       end -= count;
@@ -620,7 +727,7 @@ export function EpubView({
     }
     // Past the end of the book: stay on its last paragraph.
     for (let index = total - 1; index >= 0; index -= 1) {
-      const count = await countBlocks(index);
+      const count = (await chapterBlocks(index)).length;
       if (count > 0) return { section: index, start: count - 1, end: count - 1 };
     }
     return passage;
@@ -671,9 +778,7 @@ export function EpubView({
         const doc = (await (section.load(book.load.bind(book)) as unknown as Promise<Document>)) ?? null;
         if (cancelled) return;
         const blocks = findTextBlocks(rootOf(doc)).slice(resolvedFocus.start, resolvedFocus.end + 1);
-        const paragraphs = blocks
-          .map((block) => (block.textContent ?? "").replace(/\s+/g, " ").trim())
-          .filter(Boolean);
+        const paragraphs = blocks.map(blockText).filter(Boolean);
         onFocusTextRef.current?.(paragraphs.length > 0 ? paragraphs : null, languageRef.current);
       } catch {
         if (!cancelled) onFocusTextRef.current?.(null);

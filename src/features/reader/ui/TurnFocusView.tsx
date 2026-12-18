@@ -112,7 +112,9 @@ function FitParagraphs({
         className="mx-auto w-full max-w-[72ch] space-y-[0.7em] font-serif leading-[1.55] text-foreground"
       >
         {paragraphs.map((paragraph, index) => (
-          <p key={index}>{paragraph}</p>
+          <p key={index} className="whitespace-pre-line">
+            {paragraph}
+          </p>
         ))}
       </div>
     </div>

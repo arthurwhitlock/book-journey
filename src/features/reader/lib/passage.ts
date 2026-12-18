@@ -39,3 +39,80 @@ export function findTextBlocks(root: Element | null | undefined): Element[] {
     return true;
   });
 }
+
+/** A heading, or a line that belongs to one (a chapter's number and its title). */
+function isHeading(element: Element) {
+  return /^h[1-6]$/i.test(element.localName) || Boolean(element.closest("hgroup, header"));
+}
+
+/** The poem, chapter or other part of the file that a paragraph belongs to. */
+function groupOf(element: Element) {
+  return element.closest("article, section");
+}
+
+// Ends a sentence: . ! ? … with closing quotes, brackets or a note number after it.
+const SENTENCE_END = /[.!?…]["'”’»)\]\d\s]*$/u;
+// Opens in the middle of a sentence: a small letter or a joining mark first.
+const SENTENCE_CONTINUES = /^["'“‘«(\[]*[\p{Ll},;:]/u;
+
+function text(element: Element) {
+  return (element.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** Most extra paragraphs a part grows by to finish its sentence. */
+const MAX_EXTRA_BLOCKS = 12;
+
+/**
+ * Where a part should end so it doesn't stop in the middle of a sentence or on a heading.
+ * Poems often break one sentence over several stanzas, and a song inside a chapter is
+ * followed by the rest of the sentence that led up to it. The part grows paragraph by
+ * paragraph until a sentence ends, never past the poem or chapter it is in.
+ */
+export function sentenceEnd(blocks: readonly Element[], start: number, end: number): number {
+  let last = Math.min(Math.max(end, start), blocks.length - 1);
+  if (last < 0) return end;
+  const limit = Math.min(blocks.length - 1, last + MAX_EXTRA_BLOCKS);
+  while (last < limit) {
+    const current = blocks[last]!;
+    const next = blocks[last + 1]!;
+    if (groupOf(next) !== groupOf(current) && !isHeading(current)) break;
+    if (isHeading(next) && !isHeading(current)) break;
+    const finished = SENTENCE_END.test(text(current)) && !SENTENCE_CONTINUES.test(text(next));
+    if (finished && !isHeading(current)) break;
+    last += 1;
+  }
+  return last;
+}
+
+const CLUTTER_TYPES = /\b(imprint|colophon|copyright-page|halftitlepage)\b/;
+const CLUTTER_FILES = /(^|\/)(imprint|colophon|uncopyright|copyright)\.x?html?$/i;
+
+/**
+ * Pages about the edition rather than the book: the imprint, the colophon, the copyright
+ * page. Standard Ebooks and many other publishers mark them; readers skip them.
+ */
+export function isClutterSection(doc: Document | null | undefined, href?: string): boolean {
+  if (href && CLUTTER_FILES.test(href.split("#")[0] ?? "")) return true;
+  if (!doc) return false;
+  const body = doc.body ?? doc.querySelector("body");
+  if (!body) return false;
+  const marked = [body, ...Array.from(body.children).slice(0, 2)];
+  return marked.some((element) => CLUTTER_TYPES.test(element.getAttribute("epub:type") ?? ""));
+}
+
+const LINE_BREAK = "\uE000";
+
+/**
+ * A paragraph's text with its own line breaks kept, so a stanza or a song still reads line
+ * by line instead of running together. Other white space is folded as a browser would.
+ */
+export function blockText(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll("br").forEach((br) => br.replaceWith(copy.ownerDocument.createTextNode(LINE_BREAK)));
+  return (copy.textContent ?? "")
+    .replace(/\s+/g, " ")
+    .split(LINE_BREAK)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+}
