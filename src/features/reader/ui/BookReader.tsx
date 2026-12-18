@@ -18,6 +18,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   File as FileIcon,
   ListTree,
   ListOrdered,
@@ -699,6 +701,97 @@ export function BookReader({
     </div>
   );
 
+  // Which chapter is on screen: the exact entry if the page is at one, otherwise the
+  // first entry in the same file.
+  const chapterFile = (href?: string) => href?.split("#")[0] ?? "";
+  const currentChapterIndex = (() => {
+    if (!currentChapter) return -1;
+    const exact = chapters.findIndex((chapter) => chapter.href === currentChapter);
+    if (exact >= 0) return exact;
+    return chapters.findIndex((chapter) => chapterFile(chapter.href) === chapterFile(currentChapter));
+  })();
+  const goToChapterAt = (index: number) => {
+    const chapter = chapters[index];
+    if (!chapter) return;
+    playReaderSound("turn");
+    viewRef.current?.goToChapter?.(chapter.href);
+  };
+  const chapterButtonSize = presenting ? "default" : "sm";
+  const chapterControls =
+    chapters.length > 0 ? (
+      <div role="group" aria-label="Chapters" className="flex min-w-0 items-center gap-0.5">
+        <Button
+          type="button"
+          size={presenting ? "icon" : "icon-sm"}
+          variant="ghost"
+          aria-label="Previous chapter"
+          title="Previous chapter"
+          disabled={currentChapterIndex <= 0}
+          onClick={() => goToChapterAt(currentChapterIndex - 1)}
+          className={presenting ? "text-inherit hover:bg-white/10" : undefined}
+        >
+          <ChevronsLeft aria-hidden="true" />
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size={chapterButtonSize}
+              variant="ghost"
+              aria-label="Chapters"
+              className={cn(
+                "min-w-0 max-w-[9rem] justify-start sm:max-w-[14rem]",
+                presenting && "text-inherit hover:bg-white/10",
+              )}
+            >
+              <ListTree aria-hidden="true" />
+              <span className="truncate">
+                {currentChapterIndex >= 0 ? chapters[currentChapterIndex]!.label : "Chapters"}
+              </span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-[65vh] w-80 overflow-y-auto">
+            <DropdownMenuLabel className="flex items-baseline justify-between gap-2">
+              <span>Chapters</span>
+              {currentChapterIndex >= 0 ? (
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                  {currentChapterIndex + 1} of {chapters.length}
+                </span>
+              ) : null}
+            </DropdownMenuLabel>
+            {chapters.map((chapter, index) => {
+              const active = index === currentChapterIndex;
+              return (
+                <DropdownMenuItem
+                  key={`${chapter.href}-${index}`}
+                  onSelect={() => goToChapterAt(index)}
+                  className={cn("gap-2", active && "bg-accent font-semibold")}
+                  style={{ paddingLeft: `${0.5 + chapter.depth * 0.85}rem` }}
+                >
+                  <span className="min-w-0 flex-1 truncate" title={chapter.label}>
+                    {chapter.label}
+                  </span>
+                  {active ? <Check className="size-4" aria-hidden="true" /> : null}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button
+          type="button"
+          size={presenting ? "icon" : "icon-sm"}
+          variant="ghost"
+          aria-label="Next chapter"
+          title="Next chapter"
+          disabled={currentChapterIndex >= chapters.length - 1}
+          onClick={() => goToChapterAt(currentChapterIndex + 1)}
+          className={presenting ? "text-inherit hover:bg-white/10" : undefined}
+        >
+          <ChevronsRight aria-hidden="true" />
+        </Button>
+      </div>
+    ) : null;
+
   const layoutButtons = (
     <div role="group" aria-label="Pages on screen" className="flex items-center gap-1">
       {LAYOUTS.map(({ value, label, Icon }) => (
@@ -795,41 +888,14 @@ export function BookReader({
 
         {presenting ? (
           <>
+            {chapterControls}
             {themeButtons}
             {layoutButtons}
             {scaleButtons}
           </>
         ) : (
           <>
-            {chapters.length > 0 ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button type="button" size="sm" variant="ghost" aria-label="Chapters">
-                    <ListTree aria-hidden="true" />
-                    <span className="hidden sm:inline">Chapters</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="max-h-[60vh] w-72 overflow-y-auto">
-                  <DropdownMenuLabel>Chapters</DropdownMenuLabel>
-                  {chapters.map((chapter, index) => {
-                    const active =
-                      Boolean(currentChapter) &&
-                      chapter.href.split("#")[0] === currentChapter?.split("#")[0];
-                    return (
-                      <DropdownMenuItem
-                        key={`${chapter.href}-${index}`}
-                        onSelect={() => viewRef.current?.goToChapter?.(chapter.href)}
-                        className={cn(active && "font-semibold")}
-                        style={{ paddingLeft: `${0.5 + chapter.depth * 0.85}rem` }}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{chapter.label}</span>
-                        {active ? <Check className="size-4" aria-hidden="true" /> : null}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
+            {chapterControls}
 
             <Popover>
               <PopoverTrigger asChild>
