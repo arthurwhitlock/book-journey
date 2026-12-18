@@ -9,7 +9,35 @@ import { findTextBlocks, isClutterSection } from "@/features/reader/lib/passage"
  * Paragraphs in the part being read are marked so the page can show them.
  */
 export type InsideParagraph = { text: string; current?: boolean; heading?: boolean };
-export type BookInsideText = { paragraphs: InsideParagraph[]; where: string };
+export type BookInsideText = {
+  paragraphs: InsideParagraph[];
+  where: string;
+  /** The title written in the file itself, when it has one. */
+  fileTitle?: string;
+};
+
+const TITLE_FILLER = new Set(["the", "a", "an", "and", "of", "novel", "book", "ebook", "volume", "vol"]);
+
+function titleWords(title: string) {
+  return title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((word) => word.length > 1 && !TITLE_FILLER.has(word));
+}
+
+/**
+ * Whether the title inside a file could be the book's title. They differ in small ways
+ * ("Dracula" and "Dracula: A Novel"), so one shared word is enough; none at all means the
+ * file is most likely another book.
+ */
+export function titlesMatch(fileTitle: string, bookTitle: string): boolean {
+  const file = titleWords(fileTitle);
+  const book = new Set(titleWords(bookTitle));
+  if (file.length === 0 || book.size === 0) return true;
+  return file.some((word) => book.has(word));
+}
 
 const MAX_PARAGRAPHS = 260;
 const MIN_CHARS = 1800;
@@ -114,7 +142,9 @@ async function loadEpub(url: string, passage: FocusPassage | null | undefined): 
       next += 1;
     }
     const where = passage ? "Where the group is reading" : "From the beginning";
-    return { paragraphs: paragraphs.filter((p) => p.text).slice(0, MAX_PARAGRAPHS), where };
+    const metadata = (book as unknown as { packaging?: { metadata?: { title?: string } } }).packaging?.metadata;
+    const fileTitle = clean(metadata?.title ?? "") || undefined;
+    return { paragraphs: paragraphs.filter((p) => p.text).slice(0, MAX_PARAGRAPHS), where, fileTitle };
   } finally {
     book.destroy();
   }

@@ -345,6 +345,22 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
 .bj-paper-button[data-primary="true"]:hover:not(:disabled) {
   background: #47331f;
 }
+.bj-paper-button[data-danger="true"] {
+  border-color: rgba(143, 47, 36, 0.45);
+  color: #8f2f24;
+}
+.bj-paper-button[data-danger="true"]:hover:not(:disabled) {
+  border-color: #8f2f24;
+  background: rgba(143, 47, 36, 0.08);
+}
+.bj-paper-button[data-danger="true"][data-primary="true"] {
+  background: #8f2f24;
+  border-color: #8f2f24;
+  color: #fbf3e6;
+}
+.bj-paper-button[data-danger="true"][data-primary="true"]:hover:not(:disabled) {
+  background: #74241b;
+}
 
 @keyframes bj-notebook-in {
   from { transform: translateX(-104%) rotate(-1.5deg); }

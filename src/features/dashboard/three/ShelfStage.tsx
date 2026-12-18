@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 import type { RoomPalette } from "@/components/background/themes";
+import { freeBookBox, readBookInsets, subscribeBookInsets, watchBookInsets } from "../lib/bookFrame";
 import { CASE_ROWS, placeBooks, type ShelfId } from "../lib/shelfLayout";
 import {
   getPageEdgeTexture,
@@ -83,9 +84,6 @@ const ROW_H = 3.9 / 6;
 const BOOK_DEPTH = 0.26;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
-/** Screen kept free for the page header above a held book, and for its buttons below it, in pixels. */
-const HELD_TOP = 138;
-const HELD_BOTTOM = 142;
 const OPEN_ANGLE = -Math.PI * 0.86;
 /** A turning page comes to rest just above the open cover. */
 const LEAF_END = -Math.PI * 0.84;
@@ -377,11 +375,12 @@ function ShelfBook({
       // Close to the shelf there is less room, so the book comes nearer and is drawn smaller.
       const room = (camera.position.z - (CASE_Z + 0.42)) / Math.max(0.3, -dir.z);
       const distance = THREE.MathUtils.clamp(room, 0.45, INSPECT_DISTANCE);
-      // The whole book stays between the header and the buttons, whatever its height.
+      // The whole book fits in the space the header, the notebook and the bars leave free.
       const perPixel = (2 * distance * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / state.size.height;
-      const free = Math.max(240, state.size.height - HELD_TOP - HELD_BOTTOM) * perPixel;
-      up.set(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar(((HELD_BOTTOM - HELD_TOP) / 2) * perPixel);
-      goalPos.copy(camera.position).addScaledVector(dir, distance).add(up);
+      const box = freeBookBox(state.gl.domElement.getBoundingClientRect(), readBookInsets());
+      up.set(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar(-box.cy * perPixel);
+      right.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(box.cx * perPixel);
+      goalPos.copy(camera.position).addScaledVector(dir, distance).add(up).add(right);
       const t = turn.current!;
       const tk = reducedMotion ? 1 : 1 - Math.exp(-dt * 10);
       t.yaw += (t.goalYaw - t.yaw) * tk;
@@ -389,7 +388,13 @@ function ShelfBook({
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
       goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
-      goalScale = Math.min(INSPECT_SCALE * (distance / INSPECT_DISTANCE), free / H);
+      // Open, the spread is two covers wide; closed, leave room to turn it in your hands.
+      const across = opened ? 2.04 * D : 1.25 * Math.max(D, T);
+      goalScale = Math.min(
+        INSPECT_SCALE * (distance / INSPECT_DISTANCE),
+        (box.height * perPixel) / H,
+        (box.width * perPixel) / across,
+      );
       // Open, the two pages meet at the spine; move the book so the spread is centred.
       if (opened) {
         right.set(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -882,6 +887,11 @@ export default function ShelfStage({
   useEffect(() => () => {
     document.body.style.cursor = "";
   }, []);
+
+  // The book in your hands moves when a panel opens, closes or changes size.
+  const { invalidate } = useThree();
+  useEffect(() => watchBookInsets(), []);
+  useEffect(() => subscribeBookInsets(() => invalidate()), [invalidate]);
 
   const signInk = useMemo(() => {
     const c = new THREE.Color(palette.shelf);

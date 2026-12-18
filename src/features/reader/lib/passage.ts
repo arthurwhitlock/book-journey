@@ -27,17 +27,37 @@ function hasText(element: Element) {
   return (element.textContent ?? "").trim().length > 0;
 }
 
+/**
+ * Project Gutenberg's own header and licence, which its files put around the book.
+ * Newer files mark them; older ones only have the "*** START OF ..." and
+ * "*** END OF ..." lines, so the text outside those lines is left out too.
+ */
+export const BOILERPLATE_SELECTOR =
+  "#pg-header, #pg-footer, #pg-machine-header, #pg-start-separator, #pg-end-separator, .pg-boilerplate";
+const GUTENBERG_START = /^\*{3}\s*START OF (THE|THIS) PROJECT GUTENBERG/i;
+const GUTENBERG_END = /^\*{3}\s*END OF (THE|THIS) PROJECT GUTENBERG/i;
+
+function isOrHoldsBoilerplate(element: Element) {
+  return Boolean(element.closest(BOILERPLATE_SELECTOR) || element.querySelector(BOILERPLATE_SELECTOR));
+}
+
 export function findTextBlocks(root: Element | null | undefined): Element[] {
   if (!root) return [];
-  const candidates = Array.from(root.querySelectorAll(TEXT_BLOCK_SELECTOR)).filter(hasText);
+  const candidates = Array.from(root.querySelectorAll(TEXT_BLOCK_SELECTOR)).filter(
+    (element) => hasText(element) && !isOrHoldsBoilerplate(element),
+  );
   const candidateSet = new Set(candidates);
   // Keep the innermost text holders only, so a <div> around paragraphs isn't counted twice.
-  return candidates.filter((element) => {
+  const blocks = candidates.filter((element) => {
     for (const child of Array.from(element.querySelectorAll(TEXT_BLOCK_SELECTOR))) {
       if (candidateSet.has(child)) return false;
     }
     return true;
   });
+  const start = blocks.findIndex((element) => GUTENBERG_START.test(text(element)));
+  const endAt = blocks.findIndex((element) => GUTENBERG_END.test(text(element)));
+  if (start < 0 && endAt < 0) return blocks;
+  return blocks.slice(start < 0 ? 0 : start + 1, endAt < 0 ? blocks.length : endAt);
 }
 
 /** A heading, or a line that belongs to one (a chapter's number and its title). */
@@ -97,7 +117,9 @@ export function isClutterSection(doc: Document | null | undefined, href?: string
   const body = doc.body ?? doc.querySelector("body");
   if (!body) return false;
   const marked = [body, ...Array.from(body.children).slice(0, 2)];
-  return marked.some((element) => CLUTTER_TYPES.test(element.getAttribute("epub:type") ?? ""));
+  if (marked.some((element) => CLUTTER_TYPES.test(element.getAttribute("epub:type") ?? ""))) return true;
+  // A page that holds nothing but Project Gutenberg's header or licence.
+  return Boolean(body.querySelector(BOILERPLATE_SELECTOR)) && findTextBlocks(body).length === 0;
 }
 
 const LINE_BREAK = "\uE000";

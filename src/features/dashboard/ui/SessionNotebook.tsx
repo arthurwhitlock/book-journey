@@ -20,20 +20,26 @@ type NotebookProps = {
   onStartSession: (book: MyBook | null) => void;
   onReadAlone: (book: MyBook) => void;
   onAddFile: (book: MyBook, file: File) => void;
-  onRemove: (book: MyBook) => void;
+  /** Asks to delete the book: the notebook shows a confirmation first. */
+  deleteAsked: boolean;
+  onAskDelete: (book: MyBook) => void;
+  onCancelDelete: () => void;
+  onDelete: (book: MyBook) => void;
   onAddBook: () => void;
 };
 
 function PaperButton({
   children,
   primary,
+  danger,
   className,
   ...props
-}: ComponentProps<"button"> & { primary?: boolean }) {
+}: ComponentProps<"button"> & { primary?: boolean; danger?: boolean }) {
   return (
     <button
       type="button"
       data-primary={primary ? "true" : undefined}
+      data-danger={danger ? "true" : undefined}
       className={cn("bj-paper-button inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm", className)}
       {...props}
     >
@@ -119,7 +125,10 @@ export function SessionNotebook({
   onStartSession,
   onReadAlone,
   onAddFile,
-  onRemove,
+  deleteAsked,
+  onAskDelete,
+  onCancelDelete,
+  onDelete,
   onAddBook,
 }: NotebookProps) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -152,6 +161,7 @@ export function SessionNotebook({
   return (
     <aside
       aria-label="Sessions notebook"
+      data-book-avoid="left"
       className="bj-paper bj-paper-margin bj-notebook-enter pointer-events-auto fixed top-20 bottom-24 left-0 z-20 flex w-[min(23rem,calc(100vw-1.5rem))] flex-col rounded-r-[4px]"
     >
       {/* the binding */}
@@ -252,14 +262,32 @@ export function SessionNotebook({
               </>
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => onRemove(book)}
-              className="mt-6 inline-flex items-center gap-1.5 text-xs text-[var(--paper-soft)] underline-offset-4 hover:text-[#8f2f24] hover:underline"
-            >
-              <Trash2 className="size-3.5" aria-hidden="true" />
-              Take it off my shelves
-            </button>
+            <div className="mt-6 border-t border-[rgba(43,31,20,0.15)] pt-4">
+              {deleteAsked ? (
+                <div role="alertdialog" aria-label={`Delete ${book.title}`} className="flex flex-col gap-2">
+                  <p className="text-sm">
+                    Delete <span className="font-semibold">{book.title}</span> from My Books?
+                  </p>
+                  <p className="text-xs text-[var(--paper-soft)]">
+                    {book.file || canRead
+                      ? "Its file on this device is deleted too. Sessions you had with it stay."
+                      : "Sessions you had with it stay."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <PaperButton primary danger autoFocus onClick={() => onDelete(book)}>
+                      <Trash2 className="size-4" aria-hidden="true" />
+                      Delete the book
+                    </PaperButton>
+                    <PaperButton onClick={onCancelDelete}>Keep it</PaperButton>
+                  </div>
+                </div>
+              ) : (
+                <PaperButton danger onClick={() => onAskDelete(book)}>
+                  <Trash2 className="size-4" aria-hidden="true" />
+                  Delete this book
+                </PaperButton>
+              )}
+            </div>
           </>
         ) : (
           <>
