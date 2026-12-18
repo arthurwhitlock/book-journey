@@ -84,7 +84,6 @@ const ROW_H = 3.9 / 6;
 const BOOK_DEPTH = 0.26;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
-/** Screen kept free for the page header above a held book, and for its buttons below it, in pixels. */
 const OPEN_ANGLE = -Math.PI * 0.86;
 /** A turning page comes to rest just above the open cover. */
 const LEAF_END = -Math.PI * 0.84;
