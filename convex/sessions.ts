@@ -1011,7 +1011,8 @@ export const listPublicSessionsServer = query({
           hostName: getProfileDisplayName(host) ?? "Unknown",
           hostImage: getProfileDisplayImage(host),
           memberCount: participants.length,
-          isPasscodeProtected: !!session.hostPasscode,
+          isPasscodeProtected:
+            resolveSessionAccessType(session) === "passcode" && Boolean(session.hostPasscode),
           createdAt: session.createdAt,
         };
       }),

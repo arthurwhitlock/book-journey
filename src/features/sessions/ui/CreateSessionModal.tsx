@@ -57,9 +57,11 @@ function ClothCover({ title, author }: { title: string; author: string }) {
   );
 }
 
+// Public comes first and is the default: a session listed under Live now should
+// let people in. A passcode is a choice the host makes, not a surprise for readers.
 const ACCESS_CHOICES = [
+  { value: "public", label: "Public", hint: "Anyone can join, no code needed.", icon: Globe },
   { value: "passcode", label: "Passcode", hint: "Readers enter a code you share.", icon: KeyRound },
-  { value: "public", label: "Open link", hint: "Anyone with the link can join.", icon: Globe },
   { value: "private", label: "Approval", hint: "You let each reader in.", icon: ShieldCheck },
 ] as const;
 
@@ -128,10 +130,8 @@ export function CreateSessionModal({
   const [title, setTitle] = useState("");
   const [synopsis, setSynopsis] = useState("");
   const [sessionAccessType, setSessionAccessType] =
-    useState<SessionAccessType>("passcode");
-  const [sessionPasscode, setSessionPasscode] = useState(() =>
-    buildRandomPasscode(),
-  );
+    useState<SessionAccessType>("public");
+  const [sessionPasscode, setSessionPasscode] = useState("");
   const [isGeneratingPasscode, setIsGeneratingPasscode] = useState(false);
   const [passcodeCopyState, setPasscodeCopyState] = useState<
     "idle" | "copied" | "error"
@@ -353,8 +353,8 @@ export function CreateSessionModal({
       setOpen(false);
       clearBook();
       setTitle("");
-      setSessionAccessType("passcode");
-      setSessionPasscode(buildRandomPasscode());
+      setSessionAccessType("public");
+      setSessionPasscode("");
       setPasscodeCopyState("idle");
       setRoomChoice(null);
       setNewRoomName("");

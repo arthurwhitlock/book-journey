@@ -72,6 +72,8 @@ function describe(session: BookSession) {
   if (session.readingNow) parts.push(`${session.readingNow} is reading`);
   else if (session.readers !== undefined) parts.push(`${session.readers} ${session.readers === 1 ? "reader" : "readers"}`);
   if (session.waiting) parts.push(`${session.waiting} in line`);
+  // Said in words, so a code asked for on joining is no surprise.
+  if (session.needsPasscode && session.role === "open") parts.push("Needs the host's code");
   return parts.join(" · ");
 }
 
