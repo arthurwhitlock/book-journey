@@ -443,7 +443,7 @@ export function EpubView({
     let cancelled = false;
     let book: Book | null = null;
     let rendition: Rendition | null = null;
-    let toc: TocItem[] = [];
+    let toc: (TocItem & { depth: number })[] = [];
     blockListsRef.current = new Map();
 
     void (async () => {
