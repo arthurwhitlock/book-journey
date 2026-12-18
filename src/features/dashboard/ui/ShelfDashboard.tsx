@@ -39,6 +39,7 @@ import {
 } from "@/features/sessions/lib/inviteLinks";
 import type { BookSeed } from "@/features/sessions/lib/bookSeed";
 import {
+  hoverRoomBook,
   playRoomSound,
   readRoomSoundOn,
   saveRoomSoundOn,
@@ -371,11 +372,13 @@ export function ShelfDashboard({ onUseList, isGuest }: { onUseList: () => void; 
     }
   }, [selectedId, bookById]);
 
+  const hoveredRef = useRef<string | null>(null);
   const handleHover = useCallback((id: string | null) => {
-    setHoveredId((prev) => {
-      if (id && id !== prev) playRoomSound("hover", soundRef.current);
-      return id;
-    });
+    if (id !== hoveredRef.current) {
+      hoveredRef.current = id;
+      hoverRoomBook(id, soundRef.current);
+    }
+    setHoveredId(id);
   }, []);
 
   const putBack = useCallback(() => {
