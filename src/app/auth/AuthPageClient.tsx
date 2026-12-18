@@ -4,6 +4,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth } from "convex/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BookOpen, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -14,7 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { userErrorMessage } from "@/lib/errorMessage";
 
 function DiscordIcon({ className }: { className?: string }) {
@@ -30,12 +30,69 @@ function DiscordIcon({ className }: { className?: string }) {
   );
 }
 
-function AuraIcon({ className }: { className?: string }) {
+/** Aura's own app icon, the rounded square with the ring, from the Aura repo. */
+function AuraLogo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="12" cy="12" r="9" opacity="0.45" />
-      <circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none" />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src="/brand/aura-icon.png" alt="" aria-hidden="true" width={96} height={96} className={className} />
+  );
+}
+
+type Method = "guest" | "discord" | "aura";
+
+/** One way in: a logo tile on the left, the label and a short note beside it. */
+function MethodButton({
+  logo,
+  label,
+  note,
+  busyLabel,
+  busy,
+  disabled,
+  primary,
+  onClick,
+  index,
+}: {
+  logo: React.ReactNode;
+  label: string;
+  note: string;
+  busyLabel: string;
+  busy: boolean;
+  disabled: boolean;
+  primary?: boolean;
+  onClick: () => void;
+  index: number;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      data-primary={primary ? "true" : undefined}
+      style={{ "--bj-i": index } as React.CSSProperties}
+      className="bj-paper-button bj-rise group flex w-full items-center gap-3 px-3 py-2.5 text-left"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center">
+        {busy ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : logo}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{busy ? busyLabel : label}</span>
+        <span
+          className={
+            primary
+              ? "block text-xs text-[#f6eedd]/70"
+              : "block text-xs text-[var(--paper-soft)]"
+          }
+        >
+          {note}
+        </span>
+      </span>
+      <span
+        aria-hidden="true"
+        className="text-base opacity-40 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:opacity-80 group-disabled:opacity-0"
+      >
+        &rarr;
+      </span>
+    </button>
   );
 }
 
@@ -44,7 +101,7 @@ export default function AuthPageClient() {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const router = useRouter();
 
-  const [activeMethod, setActiveMethod] = useState<"guest" | "discord" | "aura" | null>(null);
+  const [activeMethod, setActiveMethod] = useState<Method | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDiscordModalOpen, setIsDiscordModalOpen] = useState(false);
 
@@ -102,143 +159,144 @@ export default function AuthPageClient() {
     );
   }
 
+  const locked = activeMethod !== null;
+
   return (
     <div className="relative min-h-screen overflow-hidden text-foreground">
-      <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-sm flex-col items-center justify-center px-4 py-10">
+      <main className="relative z-10 mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-4 py-10">
         <Link
           href="/"
-          className="mb-8 text-sm text-slate-600 underline-offset-4 hover:text-slate-800 hover:underline dark:text-white/70 dark:hover:text-white/70"
+          className="bj-drop mb-6 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
         >
           &larr; Back to home
         </Link>
 
-        <div className="w-full space-y-5 rounded-md border border-border bg-card p-6 shadow-lg">
-          <div className="space-y-1 text-center">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-              Sign in to BookJourney
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Start instantly as a guest, or use Discord or Aura for a persistent profile.
-            </p>
+        <section className="bj-paper bj-paper-margin bj-rise w-full rounded-[3px] py-8 pr-7 pl-16">
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="" aria-hidden="true" width={40} height={40} className="size-10 rounded-[3px]" />
+            <div>
+              <p className="text-[0.62rem] font-semibold tracking-[0.12em] text-[var(--paper-soft)] uppercase">
+                BookJourney
+              </p>
+              <h1 className="font-display text-3xl leading-tight font-medium tracking-tight">Sign in</h1>
+            </div>
           </div>
-
-          <Button
-            type="button"
-            onClick={() => void handleGuestSignIn()}
-            disabled={activeMethod !== null}
-            className="h-11 w-full"
-          >
-            {activeMethod === "guest" ? "Generating guest..." : "Continue as Guest"}
-          </Button>
-          <p className="text-center text-xs text-muted-foreground">
-            We generate a random name and avatar for you automatically.
+          <p className="mt-3 text-sm text-[var(--paper-soft)]">
+            Start right away as a guest, or keep one profile across sessions with Discord or Aura.
           </p>
 
-          {/* Divider */}
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-border" />
-            <span className="text-xs text-muted-foreground">or</span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
+          <div className="mt-6 flex flex-col gap-2.5">
+            <MethodButton
+              index={1}
+              primary
+              logo={
+                <span className="flex size-9 items-center justify-center rounded-[8px] border border-[#f6eedd]/30">
+                  <BookOpen className="size-5" aria-hidden="true" />
+                </span>
+              }
+              label="Continue as guest"
+              busyLabel="Making your guest name..."
+              note="A random name and avatar, ready now."
+              busy={activeMethod === "guest"}
+              disabled={locked}
+              onClick={() => void handleGuestSignIn()}
+            />
 
-          {/* Discord login */}
-          <div className="space-y-2">
-            <Button
-              type="button"
-              variant="outline"
+            <div className="flex items-center gap-3 py-1 text-[var(--paper-soft)]">
+              <span className="h-px flex-1 bg-[rgba(43,31,20,0.18)]" />
+              <span className="font-display text-sm italic">or keep a profile</span>
+              <span className="h-px flex-1 bg-[rgba(43,31,20,0.18)]" />
+            </div>
+
+            <MethodButton
+              index={2}
+              logo={
+                <span className="flex size-9 items-center justify-center rounded-[8px] bg-[#5865F2]">
+                  <DiscordIcon className="size-5 text-white" />
+                </span>
+              }
+              label="Continue with Discord"
+              busyLabel="Redirecting..."
+              note="Only your Discord name and avatar."
+              busy={activeMethod === "discord"}
+              disabled={locked}
               onClick={() => setIsDiscordModalOpen(true)}
-              disabled={activeMethod !== null}
-              className="w-full gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
-            >
-              <DiscordIcon className="size-4" />
-              Continue with Discord
-            </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              Optional: keep a persistent identity across sessions.
-            </p>
-          </div>
+            />
 
-          {/* Aura login */}
-          <div className="space-y-2">
-            <Button
-              type="button"
-              variant="outline"
+            <MethodButton
+              index={3}
+              logo={<AuraLogo className="size-9 rounded-[8px]" />}
+              label="Continue with Aura"
+              busyLabel="Redirecting..."
+              note="Only your Aura name and picture."
+              busy={activeMethod === "aura"}
+              disabled={locked}
               onClick={() => void handleAuraSignIn()}
-              disabled={activeMethod !== null}
-              className="w-full gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
-            >
-              <AuraIcon className="size-4" />
-              {activeMethod === "aura" ? "Redirecting..." : "Continue with Aura"}
-            </Button>
-            <p className="text-center text-xs text-muted-foreground">
-              Uses your Aura account. BookJourney sees only your Aura name and picture.
-            </p>
+            />
           </div>
 
           {errorMessage && (
-            <p className="text-center text-xs text-red-500">{errorMessage}</p>
+            <p role="alert" className="bj-pop mt-4 text-sm text-[#8f2f24]">
+              {errorMessage}
+            </p>
           )}
-          <p className="text-center text-xs text-muted-foreground">
-            <Link
-              href="/privacy"
-              className="underline underline-offset-4 hover:text-foreground"
-            >
+
+          <p className="mt-6 text-xs text-[var(--paper-soft)]">
+            <Link href="/privacy" className="underline underline-offset-4 hover:text-[var(--paper-ink)]">
               Read the privacy policy
             </Link>
           </p>
-        </div>
+        </section>
       </main>
 
       <Dialog open={isDiscordModalOpen} onOpenChange={setIsDiscordModalOpen}>
-        <DialogContent className="border-border bg-card shadow-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <DiscordIcon className="size-5 text-[#5865F2]" />
-              Continue with Discord
-            </DialogTitle>
-            <DialogDescription>
-              Discord is optional. Use it if you want a persistent profile instead of a temporary guest identity.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent className="bj-paper bj-paper-margin max-w-md gap-0 rounded-[3px] border-0 p-0 sm:max-w-md">
+          <div className="flex flex-col gap-5 py-7 pr-7 pl-16">
+            <DialogHeader className="text-left">
+              <DialogTitle className="flex items-center gap-3 font-display text-2xl font-medium tracking-tight text-[var(--paper-ink)]">
+                <span className="flex size-9 items-center justify-center rounded-[8px] bg-[#5865F2]">
+                  <DiscordIcon className="size-5 text-white" />
+                </span>
+                Continue with Discord
+              </DialogTitle>
+              <DialogDescription className="text-sm text-[var(--paper-soft)]">
+                Discord is optional. Use it if you want one profile you keep, instead of a guest name that changes.
+              </DialogDescription>
+            </DialogHeader>
 
-          <div className="space-y-3 text-sm text-muted-foreground">
-            <div className="rounded-md border border-emerald-200/50 bg-emerald-50/50 px-4 py-3 dark:border-emerald-500/15 dark:bg-emerald-500/5">
-              <p className="font-medium text-foreground">Requested Discord scope</p>
-              <p className="mt-1">
-                We only request <strong className="text-foreground">identify</strong>.
-                No email, no servers, no messages.
-              </p>
-            </div>
-
-            <ul className="space-y-2 rounded-md border border-border bg-muted px-4 py-3">
-              <li>Your Discord name and avatar become your persistent BookJourney identity.</li>
-              <li>Your guest data is temporary, but Discord sign-in keeps your identity across sessions.</li>
+            <ul className="space-y-2 text-sm text-[var(--paper-ink)]">
               <li>
-                OAuth returns only through BookJourney&apos;s configured auth
-                callback route.
+                We ask Discord only for <strong>identify</strong>: your name and avatar. No email, servers or messages.
               </li>
+              <li>Your Discord name and avatar become your BookJourney profile.</li>
+              <li>Discord sends you back only to BookJourney&apos;s own sign-in page.</li>
             </ul>
-          </div>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsDiscordModalOpen(false)}
-              disabled={activeMethod === "discord"}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void handleDiscordSignIn()}
-              disabled={activeMethod !== null}
-              className="gap-2 bg-[#5865F2] text-white hover:bg-[#4752c4]"
-            >
-              <DiscordIcon className="size-4" />
-              {activeMethod === "discord" ? "Redirecting..." : "Continue with Discord"}
-            </Button>
-          </DialogFooter>
+            <DialogFooter className="gap-2">
+              <button
+                type="button"
+                className="bj-paper-button px-4 py-2 text-sm"
+                onClick={() => setIsDiscordModalOpen(false)}
+                disabled={activeMethod === "discord"}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDiscordSignIn()}
+                disabled={locked}
+                className="flex items-center justify-center gap-2 rounded-[2px] bg-[#5865F2] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#4752c4] disabled:opacity-50"
+              >
+                {activeMethod === "discord" ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <DiscordIcon className="size-4" />
+                )}
+                {activeMethod === "discord" ? "Redirecting..." : "Continue with Discord"}
+              </button>
+            </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
