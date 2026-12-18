@@ -63,6 +63,8 @@ export function measureBookInsets(): BookInsets {
   const value = found ? next : FALLBACK;
   if (!measured || !same(value, insets)) {
     insets = value;
+    // Panels below the top bar (the notebook) start where it ends.
+    document.documentElement.style.setProperty("--bj-room-top", `${value.top}px`);
     measured = true;
     for (const listener of listeners) listener();
   }

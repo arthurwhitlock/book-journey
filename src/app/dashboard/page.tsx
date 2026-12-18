@@ -2,7 +2,7 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
-import { BookOpen, Library, LayoutList } from "lucide-react";
+import { BookOpen, Library, LayoutList, LogOut } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -161,13 +161,77 @@ export default function DashboardPage() {
 
   return (
     <main className={cn("relative min-h-screen", shelfMode && "pointer-events-none")}>
-      <div className="relative z-10 mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 sm:py-10">
+      <div
+        className={cn(
+          "relative z-10 mx-auto w-full max-w-[1440px]",
+          shelfMode ? "px-4 pt-4 sm:px-6" : "px-4 py-6 sm:px-8 sm:py-10",
+        )}
+      >
+        {shelfMode ? (
+          // Over the room: one strip of card stock, like the notebook and the bars below.
+          <header
+            data-book-avoid="top"
+            className="bj-paper bj-paper-bar pointer-events-auto flex items-center justify-between gap-4 px-4 py-2 animate-in fade-in duration-500"
+          >
+            <div className="flex min-w-0 items-baseline gap-3">
+              <p className="shrink-0 text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-[var(--paper-soft)]">
+                BookJourney
+              </p>
+              <h1 className="truncate font-display text-xl font-medium tracking-tight">
+                Welcome back, {userName}
+              </h1>
+              {profileSyncError ? (
+                <p className="truncate text-xs text-[var(--paper-soft)]" title={profileSyncError}>
+                  Profile sync warning
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 flex-nowrap items-center gap-0.5 whitespace-nowrap">
+              <Button type="button" variant="ghost" size="sm" onClick={() => chooseLayout("list")}>
+                <LayoutList className="size-4" aria-hidden="true" />
+                List view
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <Link href="/read">
+                  <BookOpen className="size-4" aria-hidden="true" />
+                  Reader
+                </Link>
+              </Button>
+              <ThemePicker />
+              <ThemeToggle />
+              <span className="bj-bar-rule" aria-hidden="true" />
+              <Link
+                href="/settings"
+                className="bj-tool inline-flex h-8 min-w-0 items-center gap-2 px-2"
+              >
+                <Avatar size="sm" className="ring-1 ring-[rgba(43,31,20,0.2)]">
+                  <AvatarImage src={userImage ?? undefined} alt={userName} />
+                  <AvatarFallback>{initials}</AvatarFallback>
+                </Avatar>
+                <span className="max-w-36 truncate text-sm">{userName}</span>
+                <span className="bj-bar-label hidden xl:inline">
+                  {profile?.isGuest ? "Guest" : "Discord"}
+                </span>
+              </Link>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isSigningOut}
+                onClick={() => {
+                  void handleSignOut();
+                }}
+              >
+                <LogOut className="size-4" aria-hidden="true" />
+                {isSigningOut ? "Signing out..." : "Sign out"}
+              </Button>
+            </div>
+          </header>
+        ) : (
         <header
-          data-book-avoid={shelfMode ? "top" : undefined}
           className={cn(
             "flex flex-col gap-4 animate-in fade-in duration-500 sm:flex-row sm:items-end sm:justify-between",
-            shelfMode &&
-              "pointer-events-auto rounded-md border border-border bg-card/90 px-4 py-3 shadow-sm backdrop-blur-sm sm:items-center",
           )}
         >
           <div>
@@ -177,9 +241,6 @@ export default function DashboardPage() {
             <h1 className="font-display text-4xl font-medium tracking-tight text-foreground">
               Welcome back, {userName}
             </h1>
-            {shelfMode && profileSyncError ? (
-              <p className="text-xs text-muted-foreground">Profile sync warning: {profileSyncError}</p>
-            ) : null}
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
@@ -233,6 +294,7 @@ export default function DashboardPage() {
             </Button>
           </div>
         </header>
+        )}
 
         {shelfMode ? (
           <ShelfDashboard
