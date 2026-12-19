@@ -20,6 +20,7 @@ import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
 import { SupportBookJourneyCard } from "@/components/support/SupportBookJourneyCard";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ThemeToggle } from "@/features/dashboard/ui/ThemeToggle";
+import { signInLabel } from "@/features/auth/lib/signInLabel";
 import { ShelfDashboard } from "@/features/dashboard/ui/ShelfDashboard";
 import { SessionsDashboardSection } from "@/features/sessions/ui/SessionsDashboardSection";
 import { Separator } from "@/components/ui/separator";
@@ -214,7 +215,7 @@ export default function DashboardPage() {
                 </Avatar>
                 <span className="max-w-36 truncate text-sm">{userName}</span>
                 <span className="bj-bar-label hidden xl:inline">
-                  {profile?.isGuest ? "Guest" : "Discord"}
+                  {signInLabel(profile)}
                 </span>
               </Link>
               <Button
@@ -282,7 +283,7 @@ export default function DashboardPage() {
                 {userName}
               </span>
               <Badge variant="secondary" className="hidden rounded-sm px-1.5 py-0 text-xs sm:inline-flex">
-                {profile?.isGuest ? "Guest" : "Discord"}
+                {signInLabel(profile)}
               </Badge>
             </Link>
             <Button
