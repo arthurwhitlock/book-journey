@@ -28,7 +28,18 @@ export const upsertCurrentUser = mutation({
 export const getCurrentUser = query({
   args: {},
   handler: async (ctx) => {
-    return getViewerProfile(ctx);
+    const profile = await getViewerProfile(ctx);
+    if (!profile) return null;
+    // How this account signs in, read from its linked accounts, so the app can
+    // say "Aura" or "Discord" truthfully instead of guessing from isGuest.
+    const accounts = await ctx.db
+      .query("authAccounts")
+      .withIndex("userIdAndProvider", (q) => q.eq("userId", profile.authUserId))
+      .collect();
+    const signInMethods = [...new Set(accounts.map((account) => account.provider))]
+      .filter((provider) => provider !== "anonymous")
+      .sort();
+    return { ...profile, signInMethods };
   },
 });
 
