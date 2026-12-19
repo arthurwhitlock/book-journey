@@ -11,7 +11,8 @@ import {
 import { deleteAuthUserAndRelatedData, isGuestOnlyAuthUser } from "./users";
 
 /**
- * Guest -> Discord account linking.
+ * Connecting Discord to an account that doesn't have it yet: a guest, or an
+ * account that signs in with Aura.
  *
  * Convex Auth finishes the Discord OAuth flow in an HTTP action and exchanges
  * the returned code with an unauthenticated call, so the auth callbacks never
@@ -25,6 +26,7 @@ const LINK_TOKEN_TTL_MS = 15 * 60 * 1000;
 
 export type CompleteGuestLinkResult =
   | { status: "linked" }
+  | { status: "linked_account" }
   | { status: "still_guest" }
   | { status: "nothing_to_link" }
   | { status: "expired" }
@@ -55,13 +57,16 @@ async function deleteLinkRequestsForGuest(ctx: MutationCtx, guestUserId: Id<"use
   await Promise.all(requests.map((request) => ctx.db.delete(request._id)));
 }
 
-async function hasNonGuestAccount(ctx: MutationCtx | QueryCtx, authUserId: Id<"users">) {
-  const accounts = await ctx.db
+async function hasProviderAccount(
+  ctx: MutationCtx | QueryCtx,
+  authUserId: Id<"users">,
+  provider: string,
+) {
+  const account = await ctx.db
     .query("authAccounts")
-    .withIndex("userIdAndProvider", (q) => q.eq("userId", authUserId))
-    .collect();
-
-  return accounts.some((account) => account.provider !== "anonymous");
+    .withIndex("userIdAndProvider", (q) => q.eq("userId", authUserId).eq("provider", provider))
+    .first();
+  return account !== null;
 }
 
 /**
@@ -78,7 +83,7 @@ async function isEmptyProfileCreatedSince(
     return false;
   }
 
-  const [participant, hostedSession, pushSubscription, word] = await Promise.all([
+  const [participant, hostedSession, pushSubscription, word, book] = await Promise.all([
     ctx.db
       .query("participants")
       .withIndex("by_userId", (q) => q.eq("userId", profile._id))
@@ -95,9 +100,13 @@ async function isEmptyProfileCreatedSince(
       .query("sessionWords")
       .withIndex("by_userId", (q) => q.eq("userId", profile._id))
       .first(),
+    ctx.db
+      .query("books")
+      .withIndex("by_ownerId_updatedAt", (q) => q.eq("ownerId", profile._id))
+      .first(),
   ]);
 
-  return !participant && !hostedSession && !pushSubscription && !word;
+  return !participant && !hostedSession && !pushSubscription && !word && !book;
 }
 
 /** Lets the client know when it is signed in with Discord and can finish a link. */
@@ -116,19 +125,22 @@ export const getViewerLinkState = query({
 
     return {
       authUserId,
-      hasDiscord: await hasNonGuestAccount(ctx, authUserId),
+      hasDiscord: await hasProviderAccount(ctx, authUserId, "discord"),
     };
   },
 });
 
-/** Called by a signed-in guest right before redirecting to Discord. */
+/**
+ * Called right before redirecting to Discord, by a guest or by an account that
+ * signs in another way (Aura) and has no Discord yet.
+ */
 export const startGuestLink = mutation({
   args: {},
   handler: async (ctx): Promise<{ token: string } | null> => {
     const identity = await requireIdentity(ctx);
     const guestUserId = getAuthUserIdFromIdentity(identity);
 
-    if (!(await isGuestOnlyAuthUser(ctx, guestUserId))) {
+    if (await hasProviderAccount(ctx, guestUserId, "discord")) {
       return null;
     }
 
@@ -174,11 +186,11 @@ export const completeGuestLink = mutation({
 
     const guestUserId = request.guestUserId;
 
-    // Still signed in as the guest (the Discord code exchange has not finished
-    // yet): keep the request so the client can try again once it has.
+    // Still signed in as the account that started (the Discord code exchange
+    // has not finished yet): keep the request so the client can try again.
     if (
       guestUserId === currentUserId ||
-      !(await hasNonGuestAccount(ctx, currentUserId))
+      !(await hasProviderAccount(ctx, currentUserId, "discord"))
     ) {
       return { status: "still_guest" };
     }
@@ -186,7 +198,7 @@ export const completeGuestLink = mutation({
     await ctx.db.delete(request._id);
 
     if (!(await isGuestOnlyAuthUser(ctx, guestUserId))) {
-      return { status: "nothing_to_link" };
+      return linkAccountToDiscord(ctx, guestUserId, currentUserId, request.createdAt);
     }
 
     const guestProfile = await getProfileByAuthUserId(ctx, guestUserId);
@@ -219,6 +231,64 @@ export const completeGuestLink = mutation({
     return { status: "linked" };
   },
 });
+
+/**
+ * An account that signs in another way (Aura) has just signed in with Discord.
+ * Its profile, and its other sign-ins, move onto the Discord user, so from now
+ * on Aura and Discord both open the same BookJourney account. The browser stays
+ * signed in as the Discord user, so nothing needs a second sign-in.
+ */
+async function linkAccountToDiscord(
+  ctx: MutationCtx,
+  sourceUserId: Id<"users">,
+  discordUserId: Id<"users">,
+  requestedAt: number,
+): Promise<CompleteGuestLinkResult> {
+  if (!(await ctx.db.get(sourceUserId))) {
+    return { status: "nothing_to_link" };
+  }
+
+  const sourceProfile = await getProfileByAuthUserId(ctx, sourceUserId);
+
+  if (!sourceProfile) {
+    return { status: "nothing_to_link" };
+  }
+
+  const discordProfile = await getProfileByAuthUserId(ctx, discordUserId);
+
+  if (discordProfile) {
+    if (!(await isEmptyProfileCreatedSince(ctx, discordProfile, requestedAt))) {
+      // This Discord account already has its own BookJourney profile.
+      // Leave both accounts as they are.
+      return { status: "discord_account_in_use" };
+    }
+
+    await ctx.db.delete(discordProfile._id);
+  }
+
+  await ctx.db.patch(sourceProfile._id, {
+    authUserId: discordUserId,
+    isGuest: undefined,
+    updatedAt: Date.now(),
+  });
+
+  // Aura (and any other sign-in) now opens the same user.
+  const sourceAccounts = await ctx.db
+    .query("authAccounts")
+    .withIndex("userIdAndProvider", (q) => q.eq("userId", sourceUserId))
+    .collect();
+
+  for (const account of sourceAccounts) {
+    if (account.provider === "anonymous") continue;
+    if (await hasProviderAccount(ctx, discordUserId, account.provider)) continue;
+    await ctx.db.patch(account._id, { userId: discordUserId });
+  }
+
+  // Signs the old account out elsewhere and removes what is left of it.
+  await deleteAuthUserAndRelatedData(ctx, sourceUserId);
+
+  return { status: "linked_account" };
+}
 
 /** Removes link requests nobody came back for. */
 export const cleanupExpiredGuestLinks = internalMutation({

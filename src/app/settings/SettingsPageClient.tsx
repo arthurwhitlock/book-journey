@@ -406,7 +406,25 @@ export default function SettingsPageClient() {
                     </div>
                   ) : null}
                   {signInMethods.length && !hasDiscord ? (
-                    <p>Discord is not connected to this account.</p>
+                    <>
+                      <p>
+                        Discord is not connected to this account. Connect it to sign in
+                        with Discord as well; your profile, books and sessions stay as
+                        they are.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setConnectionError(null);
+                          setIsDiscordModalOpen(true);
+                        }}
+                        className="w-fit gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
+                      >
+                        <DiscordIcon className="size-4 text-[#5865F2]" />
+                        Connect Discord
+                      </Button>
+                    </>
                   ) : null}
                 </>
               )}
@@ -567,8 +585,9 @@ export default function SettingsPageClient() {
               Connect Discord
             </DialogTitle>
             <DialogDescription>
-              Connecting Discord converts this temporary guest account into a
-              normal BookJourney account.
+              {profile?.isGuest
+                ? "Connecting Discord converts this temporary guest account into a normal BookJourney account."
+                : `Connecting Discord lets you sign in to this account with Discord as well as ${accountLabel}.`}
             </DialogDescription>
           </DialogHeader>
 
@@ -577,11 +596,23 @@ export default function SettingsPageClient() {
               <p className="font-medium text-foreground">
                 What changes after connecting
               </p>
-              <ul className="mt-2 space-y-2">
-                <li>Your current guest identity becomes a persistent account.</li>
-                <li>Your current sessions, joins, and saved data stay attached.</li>
-                <li>Signing out will no longer delete this account automatically.</li>
-              </ul>
+              {profile?.isGuest ? (
+                <ul className="mt-2 space-y-2">
+                  <li>Your current guest identity becomes a persistent account.</li>
+                  <li>Your current sessions, joins, and saved data stay attached.</li>
+                  <li>Signing out will no longer delete this account automatically.</li>
+                </ul>
+              ) : (
+                <ul className="mt-2 space-y-2">
+                  <li>Your profile, books, sessions and saved words stay on this account.</li>
+                  <li>You can then sign in with {accountLabel} or with Discord.</li>
+                  <li>
+                    If this Discord account already has its own BookJourney profile, the two
+                    are not merged: you are signed in to the Discord one and this one stays
+                    as it is.
+                  </li>
+                </ul>
+              )}
             </div>
 
             <div className="rounded-md border border-border bg-muted px-4 py-3">
