@@ -47,9 +47,11 @@ export function useCompleteGuestLink(enabled: boolean) {
 
         if (result.status === "linked") {
           toast("Discord connected. Your guest profile is now saved to your Discord account.");
+        } else if (result.status === "linked_account") {
+          toast("Discord connected. You can now sign in with Discord too.");
         } else if (result.status === "discord_account_in_use") {
           toast(
-            "This Discord account already has a BookJourney profile, so you're now signed in to that one.",
+            "This Discord account already has its own BookJourney profile, so you're signed in to that one. Your other account was left as it was.",
           );
         }
       })
