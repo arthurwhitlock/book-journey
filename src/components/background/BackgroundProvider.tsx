@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTheme } from "next-themes";
 
 import { ReadingRoom } from "./ReadingRoom";
@@ -59,6 +59,10 @@ type BackgroundContextValue = {
   can3D: boolean;
   /** True once the 3D room is drawing (3D chosen, mounted and WebGL working). */
   show3D: boolean;
+  /** True while 3D is chosen but its drawing stopped (the browser dropped WebGL, for example after sleep). */
+  failed3D: boolean;
+  /** Starts the 3D room again after it stopped. */
+  retry3D: () => void;
   /**
    * A page can place its own things inside the 3D room (the dashboard puts its
    * shelves there). While a stage is set, the room takes clicks and the page
@@ -85,6 +89,9 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<RoomView>("2d");
   const [can3D, setCan3D] = useState(false);
   const [sceneFailed, setSceneFailed] = useState(false);
+  /** A new key draws a fresh 3D room, with a new WebGL context. */
+  const [sceneKey, setSceneKey] = useState(0);
+  const autoRetries = useRef<number[]>([]);
   const [stage, setStageState] = useState<RoomStage | null>(null);
   const [isMounted, setIsMounted] = useState(false);
   const { resolvedTheme } = useTheme();
@@ -144,14 +151,54 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const onSceneFail = useCallback(() => setSceneFailed(true), []);
+  const retry3D = useCallback(() => {
+    setSceneKey((key) => key + 1);
+    setSceneFailed(false);
+  }, []);
+
+  // Browsers drop WebGL now and then: after sleep, a GPU reset, or with many tabs
+  // open. The flat room shows at once; then the 3D room is drawn again once the tab
+  // is in view, at most three times in two minutes so a broken GPU isn't hammered.
+  useEffect(() => {
+    if (!sceneFailed || view !== "3d") return;
+    let timer = 0;
+    const attempt = () => {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      autoRetries.current = autoRetries.current.filter((at) => now - at < 120_000);
+      if (autoRetries.current.length >= 3) return;
+      autoRetries.current.push(now);
+      timer = window.setTimeout(retry3D, 1500);
+    };
+    attempt();
+    document.addEventListener("visibilitychange", attempt);
+    return () => {
+      document.removeEventListener("visibilitychange", attempt);
+      window.clearTimeout(timer);
+    };
+  }, [sceneFailed, view, retry3D]);
   const setStage = useCallback((next: RoomStage | null) => setStageState(() => next), []);
 
   const theme = BACKGROUND_THEMES.find((t) => t.id === themeId) ?? BACKGROUND_THEMES[0]!;
   const palette = isDark ? theme.dark : theme.light;
   const show3D = isMounted && view === "3d" && !sceneFailed;
+  const failed3D = isMounted && view === "3d" && sceneFailed;
   const value = useMemo(
-    () => ({ theme, setThemeId, themes: BACKGROUND_THEMES, effects, setEffects, view, setView, can3D, show3D, setStage }),
-    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, setStage],
+    () => ({
+      theme,
+      setThemeId,
+      themes: BACKGROUND_THEMES,
+      effects,
+      setEffects,
+      view,
+      setView,
+      can3D,
+      show3D,
+      failed3D,
+      retry3D,
+      setStage,
+    }),
+    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, setStage],
   );
   const activeStage = show3D ? stage : null;
 
@@ -164,7 +211,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
         interactive={Boolean(activeStage)}
         scene={
           show3D ? (
-            <RoomScene palette={palette} isDark={isDark} lively={effects === "lively"} onFail={onSceneFail} stage={activeStage} />
+            <RoomScene key={sceneKey} palette={palette} isDark={isDark} lively={effects === "lively"} onFail={onSceneFail} stage={activeStage} />
           ) : undefined
         }
       />

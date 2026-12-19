@@ -12,7 +12,8 @@ import {
 import { useBackgroundTheme } from "./BackgroundProvider";
 
 export function ThemePicker() {
-  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D } = useBackgroundTheme();
+  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D } =
+    useBackgroundTheme();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -70,11 +71,24 @@ export function ThemePicker() {
                 </button>
               ))}
             </div>
-            <p className="mb-4 text-xs text-muted-foreground">
-              {view === "3d"
-                ? "A library you can look around with your mouse. Turn it off on slower devices."
-                : "A flat picture of the room. Lightest on battery."}
-            </p>
+            {failed3D ? (
+              <p className="mb-4 text-xs text-muted-foreground">
+                The browser paused the 3D room, so the flat room is showing.{" "}
+                <button
+                  type="button"
+                  onClick={retry3D}
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  Draw it again
+                </button>
+              </p>
+            ) : (
+              <p className="mb-4 text-xs text-muted-foreground">
+                {view === "3d"
+                  ? "A library you can look around with your mouse. Turn it off on slower devices."
+                  : "A flat picture of the room. Lightest on battery."}
+              </p>
+            )}
           </>
         ) : null}
 
