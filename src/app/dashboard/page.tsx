@@ -65,7 +65,7 @@ export default function DashboardPage() {
   const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const syncStartedRef = useRef(false);
-  const { can3D, show3D, view, setView } = useBackgroundTheme();
+  const { can3D, show3D, failed3D, view, setView, retry3D } = useBackgroundTheme();
   const shelvesFit = useShelvesFit();
   const [layout, setLayout] = useState<DashboardLayout>("shelves");
 
@@ -84,7 +84,10 @@ export default function DashboardPage() {
     } catch {
       // Storage can be blocked; the choice lasts for this visit.
     }
-    if (next === "shelves" && view !== "3d") setView("3d");
+    if (next !== "shelves") return;
+    // Shelves live in the 3D room: turn it on, or start it again if it stopped.
+    if (view !== "3d") setView("3d");
+    else if (failed3D) retry3D();
   }
 
   const canShelves = can3D && shelvesFit;
