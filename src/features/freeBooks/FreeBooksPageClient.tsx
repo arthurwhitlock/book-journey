@@ -164,7 +164,15 @@ export default function FreeBooksPageClient() {
                     {book.coverUrl ? (
                       // Covers come straight from Gutenberg; they are small and public domain.
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={book.coverUrl} alt="" loading="lazy" className="size-full object-cover" />
+                      <img
+                        src={book.coverUrl}
+                        alt=""
+                        loading="lazy"
+                        className="size-full object-cover"
+                        onError={(event) => {
+                          event.currentTarget.style.visibility = "hidden";
+                        }}
+                      />
                     ) : (
                       <div className="flex size-full items-center justify-center p-3 text-center font-display text-sm text-muted-foreground">
                         {book.title}
@@ -215,7 +223,7 @@ export default function FreeBooksPageClient() {
           <a href="https://www.gutenberg.org" target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
             Project Gutenberg
           </a>
-          , found through the Gutendex catalog. They are in the public domain in the United States; if you live
+          , found through the Gutendex and Open Library catalogs. They are in the public domain in the United States; if you live
           elsewhere, check the copyright laws where you are before reading. BookJourney isn&apos;t connected with
           Project Gutenberg, and these books are free here and everywhere.
         </p>
