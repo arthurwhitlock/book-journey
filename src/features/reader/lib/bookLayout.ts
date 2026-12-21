@@ -36,8 +36,7 @@ type Rule = { selectors: string[]; declarations: [name: string, value: string][]
 // Text that must not be read as CSS: comments, strings and addresses.
 const OPAQUE = /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|url\(\s*[^"')\s][^)]*\)/gi;
 const LENGTH = /(^|[\s,(/:])([-+]?(?:\d+\.?\d*|\.\d+))(px|pt|pc|in|cm|mm|q|rem)(?![\w%-])/gi;
-const SIDE_MARGIN = /^margin(-left|-right)?$/;
-const REACHES_OUT = /(^|\s)(-(?:\d+\.?\d*|\.\d+)%)/g;
+const NEGATIVE = /^-(\d+\.?\d*|\.\d+)(%|[a-z]+)$/i;
 const FIXED_LENGTH = /^[\d.]+(px|pt|pc|in|cm|mm|q|rem)\b/i;
 const PX_PER_UNIT: Record<string, number> = {
   px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, rem: 16,
@@ -71,18 +70,30 @@ function withoutOpaque(css: string, run: (plain: string) => string): string {
 
 const scaled = (length: string) => `calc(${length} * var(${TEXT_SCALE_VAR}, 1))`;
 
+/**
+ * Pictures often reach into the book's own wide margin. The reader's pages have a narrow one,
+ * so a slice of the picture showed on the page before or after. Keeps side margins on the page.
+ */
+function keepOnPage(name: string, value: string, floats: boolean): string {
+  if (!/^margin(-left|-right)?$/.test(name) || value.includes("(")) return value;
+  // In "margin: top right bottom left", every second value is a side.
+  const side = name === "margin" ? 1 : 0;
+  return value
+    .split(/\s+/)
+    .map((part, index) => {
+      const share = NEGATIVE.exec(part);
+      return share && index % 2 === side && (floats || share[2] === "%") ? "0" : part;
+    })
+    .join(" ");
+}
+
 /** One declaration's value with its fixed lengths made to follow the text size. */
 function scaleValue(name: string, value: string): string {
   const isBox = BOX_PROPERTY.test(name);
   if (!isBox && !TYPE_PROPERTY.test(name)) return value;
   const size = name === "font-size" ? SIZE_WORDS[value.replace(/!.*$/, "").trim().toLowerCase()] : undefined;
   if (size) return `${scaled(`${size}px`)}${/!\s*important/i.test(value) ? " !important" : ""}`;
-  // Pictures often reach into the book's own wide margin. The reader's pages have a narrow
-  // one, so a slice of the picture showed on the page before or after.
-  const inside = SIDE_MARGIN.test(name)
-    ? value.replace(REACHES_OUT, (_match, before: string, share: string) => `${before}max(${share}, -0.5em)`)
-    : value;
-  return inside.replace(LENGTH, (match, before: string, amount: string, unit: string) => {
+  return value.replace(LENGTH, (match, before: string, amount: string, unit: string) => {
     const px = Math.abs(Number(amount)) * (PX_PER_UNIT[unit.toLowerCase()] ?? 1);
     if (px === 0 || (isBox && px > MAX_LETTER_PX)) return match;
     return `${before}${scaled(amount + unit)}`;
@@ -102,9 +113,10 @@ function parseDeclarations(body: string): Rule["declarations"] {
 
 function writeDeclarations(declarations: Rule["declarations"]): string {
   const names = new Set(declarations.map(([name]) => name));
+  const floats = declarations.some(([name, value]) => name === "float" && /^(left|right)/i.test(value));
   const out: string[] = [];
   for (const [name, value] of declarations) {
-    const next = scaleValue(name, value);
+    const next = scaleValue(name, keepOnPage(name, value, floats));
     // A box made for a wide page still has to fit on this one.
     if (name === "width" && FIXED_LENGTH.test(value) && !names.has("max-width")) out.push("max-width: 100%");
     if (name === "height") {
@@ -332,6 +344,11 @@ export async function fitChapter(source: string, readStylesheet: StylesheetReade
       sheet.replaceWith(style);
     });
     fitBookLayout(doc, rules);
+    // A page drops a line break that opens a <pre>, once each time it is read.
+    for (const pre of Array.from(doc.querySelectorAll("pre"))) {
+      const first = pre.firstChild;
+      if (first?.nodeType === 3 && first.nodeValue?.startsWith("\n")) first.nodeValue = `\n${first.nodeValue}`;
+    }
     return doc.documentElement.outerHTML;
   } catch {
     // Better the book's own layout than no chapter.
