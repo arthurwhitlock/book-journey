@@ -3,6 +3,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
+import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import {
   blockText,
@@ -58,6 +59,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout">
   return Promise.race([promise, timedOut]).finally(() => window.clearTimeout(timer));
 }
 
+type ChapterSource = { output: string; properties?: string[] };
 type SpineSection = { linear: boolean; href?: string; load: (request: unknown) => Promise<unknown> };
 
 /**
@@ -86,6 +88,28 @@ async function hideClutter(book: Book) {
   await withTimeout(Promise.all(checks), 5000);
 }
 
+/**
+ * True when the page on screen shows a picture. epub.js describes a page by its words, so on a
+ * page that holds only a picture its two ends point at the words around it instead.
+ */
+function pageHasPicture(contents: Contents, { start, end }: RelocatedLocation): boolean {
+  const { document: doc, window: win } = contents;
+  const pictures = Array.from(doc.querySelectorAll("img, svg, image, video"));
+  if (pictures.length === 0) return false;
+  const { direction, writingMode } = win.getComputedStyle(doc.body ?? doc.documentElement);
+  // Pages that run another way are counted from another side; keep every one of them.
+  if (!start.displayed || direction === "rtl" || writingMode.startsWith("vertical")) return true;
+  const { page, total } = start.displayed;
+  const lastPage = end?.index === start.index ? (end?.displayed?.page ?? page) : total;
+  // The frame is as wide as all the chapter's pages side by side.
+  const pageWidth = win.innerWidth / total;
+  return pictures.some((picture) => {
+    const box = picture.getBoundingClientRect();
+    const onPage = box.right > (page - 1) * pageWidth + 1 && box.left < lastPage * pageWidth - 1;
+    return onPage && box.width > 1 && box.height > 1;
+  });
+}
+
 /** True when the page on screen holds no words and no picture, such as the blank page after a chapter. */
 function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean {
   try {
@@ -95,18 +119,19 @@ function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean
       (item) => item?.sectionIndex === location.start.index,
     );
     const doc = contents?.document;
-    if (!doc) return false;
+    if (!contents || !doc) return false;
     const from = rendition.getRange(location.start.cfi);
     const to = rendition.getRange(location.end.cfi);
     if (!from || !to) return false;
     const range = doc.createRange();
     range.setStart(from.startContainer, from.startOffset);
     range.setEnd(to.endContainer, to.endOffset);
-    if (range.toString().trim().length > 0) return false;
-    for (const picture of Array.from(doc.querySelectorAll("img, svg, image, video"))) {
-      if (range.intersectsNode(picture)) return false;
-    }
-    return true;
+    // A printed page number alone is nothing to read.
+    const words = range.cloneContents();
+    words.querySelectorAll(PAGE_MARKS).forEach((mark) => mark.remove());
+    const onlyMark = range.commonAncestorContainer.parentElement?.closest(PAGE_MARKS);
+    if (!onlyMark && (words.textContent ?? "").trim().length > 0) return false;
+    return !pageHasPicture(contents, location);
   } catch {
     return false;
   }
@@ -176,6 +201,8 @@ function pageCss(theme: ReaderTheme, scale: number) {
   const colors = READER_THEME_COLORS[theme];
   const selection = theme === "contrast" ? "#ffff00" : "#b4c6ff";
   return `
+:root { ${TEXT_SCALE_VAR}: ${scale}; }
+${BOOK_LAYOUT_CSS}
 html, body { background: ${colors.background} !important; color: ${colors.foreground} !important; }
 #pg-header, #pg-footer, #pg-machine-header, #pg-start-separator, #pg-end-separator, .pg-boilerplate { display: none !important; }
 body {
@@ -646,8 +673,15 @@ export function EpubView({
 
         // Only now: epub.js adds a step of its own while it opens the book, which would
         // undo this one if it came first.
-        book.spine.hooks.serialize.register((_source: string, section: { output: string }) => {
-          section.output = withPageCss(section.output, themeRef.current, scaleRef.current);
+        // Books with fixed pages are drawn as they are; there is no text size to follow.
+        const metadataLayout = (book.packaging?.metadata as { layout?: string } | undefined)?.layout;
+        const fixedPages = metadataLayout === "pre-paginated";
+        const readStylesheet = stylesheetReader();
+        book.spine.hooks.serialize.register(async (_source: string, section: ChapterSource) => {
+          const ownFixedPage = section.properties?.includes("rendition:layout-pre-paginated");
+          const chapter =
+            fixedPages || ownFixedPage ? section.output : await fitChapter(section.output, readStylesheet);
+          section.output = withPageCss(chapter, themeRef.current, scaleRef.current);
         });
 
         // epub.js reads page numbers from that same contents file while it reports the reading
