@@ -259,7 +259,7 @@ export function MyBooksList({ isGuest }: { isGuest: boolean | undefined }) {
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="font-display text-xl font-medium">Books</CardTitle>
-          <CardDescription>The same books as in Shelf view, newest first.</CardDescription>
+          <CardDescription>Everything on your shelves, newest first.</CardDescription>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
