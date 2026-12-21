@@ -14,6 +14,7 @@ import {
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { stepPassageAfterTurn } from "./lib/passage";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
+import { liveStreak } from "./lib/streaks";
 
 const SKIP_REASON_MAX_LENGTH = 240;
 
@@ -731,9 +732,14 @@ export const getQueueServer = query({
   },
   handler: async (ctx, args) => {
     await getViewerProfileForQuery(ctx);
-    await getSessionByIdOrThrow(ctx, args.sessionId);
+    const session = await getSessionByIdOrThrow(ctx, args.sessionId);
 
     const queue = await getQueueItemsByPosition(ctx, args.sessionId);
+    const streaks = new Map(
+      await Promise.all(
+        queue.map(async (item) => [item.userId, await liveStreak(ctx, session, item.userId, (item.turnsRead ?? 0) > 0)] as const),
+      ),
+    );
     const users = await Promise.all(
       queue.map(async (item) => {
         const user = await ctx.db.get(item.userId);
@@ -757,6 +763,8 @@ export const getQueueServer = query({
         joinedAt: item.joinedAt,
         isAway: Boolean(item.awaySince),
         joinedVia: item.joinedVia ?? (user?.discordGuest ? "discord" : null),
+        streak: streaks.get(item.userId)?.count ?? 0,
+        streakShields: streaks.get(item.userId)?.shields ?? 0,
       };
     });
   },

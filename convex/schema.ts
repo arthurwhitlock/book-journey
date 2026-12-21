@@ -220,6 +220,30 @@ export default defineSchema({
     pushingUntil: v.optional(v.number()),
   }).index("by_sessionId", ["sessionId"]),
 
+  /**
+   * Reading streaks (see lib/streaks.ts): per person and reading group, how
+   * many of the group's sessions in a row they read in. lastSeq is the group's
+   * session number they last read in.
+   */
+  readingStreaks: defineTable({
+    userId: v.id("profiles"),
+    group: v.string(),
+    count: v.number(),
+    best: v.number(),
+    // Streak protection: each one covers one missed session (lib/streaks.ts).
+    shields: v.optional(v.number()),
+    lastSeq: v.number(),
+    updatedAt: v.number(),
+  }).index("by_userId_group", ["userId", "group"]),
+
+  /** How many sessions a reading group has had where someone read, and the last one counted. */
+  streakGroups: defineTable({
+    group: v.string(),
+    seq: v.number(),
+    lastSessionId: v.id("sessions"),
+    updatedAt: v.number(),
+  }).index("by_group", ["group"]),
+
   sessionPasscodeGrants: defineTable({
     sessionId: v.id("sessions"),
     userId: v.id("profiles"),

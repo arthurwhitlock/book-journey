@@ -110,6 +110,12 @@ function canReadNext(item: QueueItem) {
   return item.status === "waiting" && !item.isSkipped && !item.isAway;
 }
 
+function streakTitle(streak: number, shields: number) {
+  const base = `Read in ${streak} sessions of this group in a row`;
+  if (shields <= 0) return base;
+  return `${base}. ${shields} streak ${shields === 1 ? "shield" : "shields"}: missing a session uses one instead of ending the streak.`;
+}
+
 function joinedViaText(joinedVia: QueueItem["joinedVia"]) {
   if (joinedVia === "website") return "From website";
   if (joinedVia === "discord") return "From Discord";
@@ -197,6 +203,15 @@ function SortableQueueItem({
           title={item.name}
         >
           {item.name}
+          {(item.streak ?? 0) >= 2 ? (
+            <span
+              className="ml-1.5 align-middle text-xs font-semibold tabular-nums text-orange-600 dark:text-orange-400"
+              title={streakTitle(item.streak ?? 0, item.streakShields ?? 0)}
+            >
+              🔥 {item.streak}
+              {(item.streakShields ?? 0) > 0 ? <span className="ml-1">🛡️{item.streakShields}</span> : null}
+            </span>
+          ) : null}
         </p>
         <p className="truncate text-xs leading-tight text-muted-foreground" title={meta}>
           {item.status === "reading" ? <span className="text-emerald-600 dark:text-emerald-400">{meta}</span> : meta}

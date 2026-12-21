@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteSharedBookFile } from "./lib/sharedBook";
+import { deleteStreaksOf } from "./lib/streaks";
 import {
   getViewerProfile,
   upsertViewerProfile,
@@ -225,6 +226,9 @@ async function deleteProfileAndRelatedData(ctx: MutationCtx, profile: Doc<"profi
       await transferHostIfNeeded(ctx, participation.sessionId, profileId);
     }
   }
+
+  // Reading streaks belong to the account.
+  await deleteStreaksOf(ctx, profileId);
 
   // 2. Delete all participant records
   await Promise.all(participations.map((participation) => ctx.db.delete(participation._id)));

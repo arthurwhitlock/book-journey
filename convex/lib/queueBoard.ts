@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getProfileDisplayName } from "./authProfile";
 import { siteUrl } from "./auraBot";
 import { discordIdOfAuthUser } from "./voiceGuests";
+import { liveStreak, STREAK_BADGE_MIN } from "./streaks";
 
 /**
  * The live queue that the Aura bot keeps in a Discord voice channel's chat.
@@ -35,6 +36,8 @@ export const queueBoardValidator = v.object({
       via: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
       reading: v.boolean(),
       skipping: v.boolean(),
+      // Sessions of this reading group in a row they read in, from STREAK_BADGE_MIN up.
+      streak: v.optional(v.number()),
     }),
   ),
   // People in the voice channel who aren't in the queue.
@@ -97,12 +100,14 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
   const entries: QueueBoard["entries"] = [];
   for (const item of ordered) {
     const profile = await ctx.db.get(item.userId);
+    const streak = await liveStreak(ctx, session, item.userId, (item.turnsRead ?? 0) > 0);
     entries.push({
       name: nameOf(profile),
       discordId: await discordIdOf(ctx, profile),
       via: item.joinedVia ?? (profile?.discordGuest ? "discord" : undefined),
       reading: item.status === "reading",
       skipping: Boolean(item.isSkipped),
+      ...(streak.count >= STREAK_BADGE_MIN ? { streak: streak.count } : {}),
     });
   }
 

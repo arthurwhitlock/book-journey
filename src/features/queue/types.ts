@@ -12,4 +12,8 @@ export type QueueItem = {
   joinedAt: number;
   /** Where they joined: the site, the Discord button, or the host's voice channel. */
   joinedVia?: "website" | "discord" | "voice" | null;
+  /** Sessions of this reading group in a row they read in, counting this one once they read. */
+  streak?: number;
+  /** Streak protection: missed sessions their streak can still survive. */
+  streakShields?: number;
 };
