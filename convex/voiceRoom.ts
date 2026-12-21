@@ -156,6 +156,7 @@ async function markPresence(
   hostId: Id<"profiles">,
   present: Set<Id<"profiles">>,
   now: number,
+  repeat: boolean,
 ): Promise<boolean> {
   let changed = false;
   const queue = await ctx.db
@@ -227,7 +228,14 @@ async function markPresence(
   const free = (item: (typeof fresh)[number]) =>
     item.status === "waiting" && !item.isSkipped && !item.awaySince;
   const after = leftReader ? leftReader.position : -1;
-  const next = fresh.find((item) => free(item) && item.position > after) ?? fresh.find(free);
+  let next = fresh.find((item) => free(item) && item.position > after) ?? fresh.find(free);
+  // With repeat on, a round that ran out starts again rather than leaving nobody reading.
+  if (!next && leftReader && repeat) {
+    for (const item of fresh) {
+      if (item.status === "done") await ctx.db.patch(item._id, { status: "waiting" });
+    }
+    next = fresh.find((item) => item.status === "done" && !item.isSkipped && !item.awaySince);
+  }
   if (next && leftReader) await ctx.db.patch(next._id, { status: "reading" });
   return true;
 }
@@ -322,7 +330,7 @@ export const applyVoiceRoomInternal = internalMutation({
       notOnBookJourney.push(member.discordUserId);
     }
 
-    if (await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now)) changed = true;
+    if (await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now, Boolean(session.isRepeatEnabled))) changed = true;
 
     // Voice guests who left the channel are no longer waiting to sign in.
     const guests = await ctx.db
