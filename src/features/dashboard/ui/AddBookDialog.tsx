@@ -5,6 +5,7 @@ import { FileUp, Link2, Loader2 } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
+import Link from "next/link";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -166,7 +167,10 @@ export function AddBookDialog({
               Add a book
             </DialogTitle>
             <DialogDescription className="mt-1 text-sm text-[var(--paper-soft)]">
-              It goes on your shelves. A file you add stays on this device and is never uploaded.
+              It goes on your shelves. A file you add stays on this device and is never uploaded.{" "}
+              <Link href="/books" className="underline underline-offset-4">
+                Or pick a free classic.
+              </Link>
             </DialogDescription>
           </div>
 

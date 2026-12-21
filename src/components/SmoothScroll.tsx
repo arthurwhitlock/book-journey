@@ -10,7 +10,7 @@ import { useEffect } from "react";
  * they keep the browser's own scrolling. Off when the system asks for reduced
  * motion.
  */
-const SMOOTH_PATHS = new Set(["/", "/pricing", "/terms", "/refunds", "/privacy"]);
+const SMOOTH_PATHS = new Set(["/", "/pricing", "/terms", "/refunds", "/privacy", "/books"]);
 
 export function SmoothScroll() {
   const pathname = usePathname();

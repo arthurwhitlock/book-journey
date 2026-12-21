@@ -1,23 +1,11 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidate } from "@react-three/fiber";
-import {
-  BookOpen,
-  BookX,
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  Plus,
-  Trash2,
-  Undo2,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+import { BookOpen, BookX, ChevronLeft, ChevronRight, Library, Pencil, Plus, Trash2, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
@@ -904,6 +892,13 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
               <Plus className="size-4" aria-hidden="true" />
               Add a book
             </button>
+            <Link
+              href="/books"
+              className="bj-tool inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-sm"
+            >
+              <Library className="size-4" aria-hidden="true" />
+              Free books
+            </Link>
           </div>
           <div className="bj-paper bj-paper-bar flex items-center gap-0.5 p-1">
             <Button

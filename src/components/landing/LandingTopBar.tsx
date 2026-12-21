@@ -30,6 +30,18 @@ export function LandingTopBar() {
 
       <nav aria-label="Site" className="flex items-center gap-2">
         <Link
+          href="/books"
+          className="hidden h-9 items-center rounded-full border border-black/12 bg-black/6 px-3 text-sm font-medium text-slate-800 transition-colors hover:bg-black/10 sm:inline-flex dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+        >
+          Free books
+        </Link>
+        <Link
+          href="/pricing"
+          className="hidden h-9 items-center rounded-full border border-black/12 bg-black/6 px-3 text-sm font-medium text-slate-800 transition-colors hover:bg-black/10 sm:inline-flex dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
+        >
+          Pricing
+        </Link>
+        <Link
           href="/read"
           className="inline-flex h-9 items-center gap-1.5 rounded-full border border-black/12 bg-black/6 px-3 text-sm font-medium text-slate-800 transition-colors hover:bg-black/10 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
         >
