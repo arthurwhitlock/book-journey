@@ -38,6 +38,8 @@ export type MyBook = {
   libraryId?: string;
   /** The file kept with it, as noted when it was added on some device. */
   file?: { name: string; size: number; format: "epub" | "pdf" };
+  /** Its file is kept on the server (Free books), so it opens on any device. */
+  hasServerFile?: boolean;
   /** Sessions with this book, live ones first. */
   sessions: BookSession[];
   at: number;
@@ -146,6 +148,7 @@ export function collectMyBooks(
       synopsis: row.synopsis,
       libraryId: row.id,
       file: row.file,
+      hasServerFile: row.hasServerFile,
       sessions: [],
       at: row.updatedAt,
     });

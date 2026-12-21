@@ -1,16 +1,16 @@
 "use client";
 
-import { useConvexAuth, useMutation } from "convex/react";
-import { BookPlus, Check, Loader2, Search } from "lucide-react";
+import { useAction, useConvexAuth } from "convex/react";
+import { BookPlus, Check, CircleAlert, Loader2, Search } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { searchFromBrowser, type FreeBook, type FreeBookPage } from "@/features/freeBooks/gutendex";
-import { MAX_BOOK_BYTES, saveLibraryFile, type StoredBook } from "@/features/reader/lib/readerStorage";
+import { userErrorMessage } from "@/lib/errorMessage";
 import { api } from "../../../convex/_generated/api";
 
 const LANGUAGES: Array<[string, string]> = [
@@ -27,17 +27,23 @@ const LANGUAGES: Array<[string, string]> = [
 
 type Status = { kind: "idle" | "loading" } | { kind: "error"; message: string };
 
+/** The Add to shelf window: the book stays "adding" until the server has stored its file. */
+type Adding =
+  | { kind: "adding"; book: FreeBook }
+  | { kind: "added"; book: FreeBook; bookId: string }
+  | { kind: "error"; book: FreeBook; message: string };
+
 /** Free public-domain classics from Project Gutenberg, put on the shelf in one tap. */
 export default function FreeBooksPageClient() {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
-  const addBook = useMutation(api.books.addBookServer);
+  const addFreeBook = useAction(api.freeBooksAction.addFreeBookServer);
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [language, setLanguage] = useState("");
   const [books, setBooks] = useState<FreeBook[]>([]);
   const [nextPage, setNextPage] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
-  const [adding, setAdding] = useState<number | null>(null);
+  const [adding, setAdding] = useState<Adding | null>(null);
   const [added, setAdded] = useState<Set<number>>(() => new Set());
 
   const load = useCallback(async (q: string, lang: string, page: number) => {
@@ -73,28 +79,19 @@ export default function FreeBooksPageClient() {
   }
 
   async function addToShelf(book: FreeBook) {
-    setAdding(book.id);
+    setAdding({ kind: "adding", book });
     try {
-      const response = await fetch(`/api/free-books/epub/${book.id}`);
-      if (!response.ok) throw new Error("This book's file couldn't be fetched just now. Try again in a moment.");
-      const data = await response.arrayBuffer();
-      if (data.byteLength > MAX_BOOK_BYTES) throw new Error("This book is too large for the reader.");
-      const name = `${book.title.slice(0, 120)}.epub`;
-      const stored: StoredBook = { key: `gutenberg:${book.id}`, name, format: "epub", size: data.byteLength, data };
-      const bookId = await addBook({
+      // Resolves only once the book's file is stored on the server.
+      const { bookId } = await addFreeBook({
+        gutenbergId: book.id,
         title: book.title,
         authorName: book.authors[0],
         coverUrl: book.coverUrl ?? undefined,
-        file: { name, size: data.byteLength, format: "epub" },
       });
-      const kept = await saveLibraryFile(bookId, stored);
-      if (!kept) toast.warning("The book is on your shelf, but this browser couldn't keep its file.");
-      else toast.success(`“${book.title}” is on your shelf`);
       setAdded((current) => new Set(current).add(book.id));
+      setAdding({ kind: "added", book, bookId });
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : "The book couldn't be added.");
-    } finally {
-      setAdding(null);
+      setAdding({ kind: "error", book, message: userErrorMessage(error, "The book couldn't be added. Try again in a moment.") });
     }
   }
 
@@ -194,17 +191,17 @@ export default function FreeBooksPageClient() {
                       size="sm"
                       variant={isAdded ? "outline" : "default"}
                       className="mt-auto"
-                      disabled={!isAuthenticated || adding !== null || isAdded}
+                      disabled={!isAuthenticated || adding?.kind === "adding" || isAdded}
                       onClick={() => void addToShelf(book)}
                     >
-                      {adding === book.id ? (
+                      {adding?.kind === "adding" && adding.book.id === book.id ? (
                         <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
                       ) : isAdded ? (
                         <Check className="mr-1.5 size-4" aria-hidden="true" />
                       ) : (
                         <BookPlus className="mr-1.5 size-4" aria-hidden="true" />
                       )}
-                      {isAdded ? "On your shelf" : adding === book.id ? "Adding..." : "Add to shelf"}
+                      {isAdded ? "On your shelf" : adding?.kind === "adding" && adding.book.id === book.id ? "Adding..." : "Add to shelf"}
                     </Button>
                   </div>
                 </li>
@@ -234,6 +231,82 @@ export default function FreeBooksPageClient() {
           Project Gutenberg, and these books are free here and everywhere.
         </p>
       </main>
+      <AddingDialog adding={adding} onClose={() => setAdding(null)} onRetry={(book) => void addToShelf(book)} />
     </div>
+  );
+}
+
+function AddingDialog({
+  adding,
+  onClose,
+  onRetry,
+}: {
+  adding: Adding | null;
+  onClose: () => void;
+  onRetry: (book: FreeBook) => void;
+}) {
+  const busy = adding?.kind === "adding";
+  return (
+    <Dialog
+      open={adding !== null}
+      onOpenChange={(open) => {
+        // While the file is being stored the window stays, so the result isn't missed.
+        if (!open && !busy) onClose();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!busy}
+        onEscapeKeyDown={(event) => busy && event.preventDefault()}
+        onPointerDownOutside={(event) => busy && event.preventDefault()}
+        className="sm:max-w-md"
+      >
+        {adding ? (
+          <>
+            <DialogHeader className="items-center text-center sm:text-center">
+              <div className="mb-2 flex size-12 items-center justify-center rounded-full bg-muted" aria-hidden="true">
+                {adding.kind === "adding" ? (
+                  <Loader2 className="size-6 animate-spin text-muted-foreground" />
+                ) : adding.kind === "added" ? (
+                  <Check className="size-6 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <CircleAlert className="size-6 text-red-600 dark:text-red-400" />
+                )}
+              </div>
+              <DialogTitle>
+                {adding.kind === "adding"
+                  ? "Adding to your shelf"
+                  : adding.kind === "added"
+                    ? "On your shelf"
+                    : "The book wasn't added"}
+              </DialogTitle>
+              <DialogDescription aria-live="polite">
+                {adding.kind === "adding"
+                  ? `Getting “${adding.book.title}” from Project Gutenberg and saving it to your shelf. Larger books can take a little while.`
+                  : adding.kind === "added"
+                    ? `“${adding.book.title}” is saved, so it opens after a refresh and on any device you sign in on.`
+                    : adding.message}
+              </DialogDescription>
+            </DialogHeader>
+            {adding.kind === "added" ? (
+              <DialogFooter className="sm:justify-center">
+                <Button variant="outline" onClick={onClose}>
+                  Keep browsing
+                </Button>
+                <Button asChild>
+                  <Link href={`/read?book=${encodeURIComponent(adding.bookId)}`}>Read now</Link>
+                </Button>
+              </DialogFooter>
+            ) : adding.kind === "error" ? (
+              <DialogFooter className="sm:justify-center">
+                <Button variant="outline" onClick={onClose}>
+                  Close
+                </Button>
+                <Button onClick={() => onRetry(adding.book)}>Try again</Button>
+              </DialogFooter>
+            ) : null}
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }

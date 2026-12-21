@@ -1,6 +1,6 @@
 "use client";
 
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { CloudDownload, Loader2, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { loadLastBook, loadLibraryFile, saveLibraryFile } from "../lib/readerStorage";
+import { loadLastBook, saveLibraryFile } from "../lib/readerStorage";
+import { loadOrDownloadLibraryFile } from "../lib/serverBookFile";
 import { downloadRoomBook, sameBook } from "../lib/roomBook";
 import { BookReader, type BookReaderHandle } from "./BookReader";
 
@@ -32,7 +33,8 @@ export function SoloReader() {
  * it is kept with the book, so next time it opens by itself.
  */
 function LibraryBookReader({ bookId }: { bookId: string }) {
-  const { isAuthenticated } = useConvexAuth();
+  const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
+  const convex = useConvex();
   const books = useQuery(api.books.listMyBooksServer, isAuthenticated ? {} : "skip");
   const setBookFile = useMutation(api.books.setBookFileServer);
   const entry = books?.find((book) => book.id === bookId) ?? null;
@@ -40,22 +42,32 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
   const [state, setState] = useState<"opening" | "missing" | "open">("opening");
   const keptRef = useRef<string | null>(null);
 
+  // Wait for the shelf, which says whether the server keeps this book's file.
+  const shelfReady = !authLoading && (!isAuthenticated || books !== undefined);
+  const serverFile = entry ? { file: entry.file, hasServerFile: entry.hasServerFile } : null;
+  const serverFileRef = useRef(serverFile);
+  serverFileRef.current = serverFile;
   useEffect(() => {
+    if (!shelfReady) return;
     let cancelled = false;
-    void loadLibraryFile(bookId).then((stored) => {
-      if (cancelled) return;
-      if (stored) {
-        keptRef.current = `${stored.name}:${stored.size}`;
-        readerRef.current?.openBook(stored);
-        setState("open");
-      } else {
-        setState("missing");
-      }
-    });
+    loadOrDownloadLibraryFile(bookId, serverFileRef.current, () =>
+      convex.query(api.books.getBookFileUrlServer, { bookId: bookId as Id<"books"> }),
+    )
+      .catch(() => null)
+      .then((stored) => {
+        if (cancelled) return;
+        if (stored) {
+          keptRef.current = `${stored.name}:${stored.size}`;
+          readerRef.current?.openBook(stored);
+          setState("open");
+        } else {
+          setState("missing");
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [bookId]);
+  }, [bookId, convex, shelfReady]);
 
   // A file opened here becomes this book's file on this device.
   const keepOpenedFile = useCallback(

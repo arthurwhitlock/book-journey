@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -15,11 +15,11 @@ import {
   bookKeyFor,
   detectFormat,
   listLibraryFileIds,
-  loadLibraryFile,
   MAX_BOOK_BYTES,
   removeLibraryFile,
   saveLibraryFile,
 } from "@/features/reader/lib/readerStorage";
+import { loadOrDownloadLibraryFile } from "@/features/reader/lib/serverBookFile";
 import { CreateSessionModal } from "@/features/sessions/ui/CreateSessionModal";
 import {
   buildSessionInviteUrl,
@@ -103,6 +103,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const mine = useQuery(api.sessions.listMySessionsServer);
   const joined = useQuery(api.sessions.listJoinedSessionsServer);
   const live = useQuery(api.sessions.listPublicSessionsServer);
+  const convex = useConvex();
   const library = useQuery(api.books.listMyBooksServer);
   const addBook = useMutation(api.books.addBookServer);
   const removeBook = useMutation(api.books.removeBookServer);
@@ -169,7 +170,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     for (const book of myBooks) {
       const liveHere = book.sessions.filter((s) => s.live);
       const hosting = liveHere.find((s) => s.role === "host");
-      const hasFile = Boolean(book.libraryId && localFiles.has(book.libraryId));
+      const hasFile = Boolean(book.libraryId && (localFiles.has(book.libraryId) || book.hasServerFile));
       list.push({
         id: BOOK_PREFIX + book.key,
         shelf: "mine",
@@ -250,7 +251,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   // Where the open book's text comes from: your own file first, else a room you are in.
   const insideSource = useMemo<InsideSource | null>(() => {
     if (!selectedBook) return null;
-    if (selectedBook.libraryId && localFiles.has(selectedBook.libraryId)) {
+    if (selectedBook.libraryId && (localFiles.has(selectedBook.libraryId) || selectedBook.hasServerFile)) {
       return { kind: "local", libraryId: selectedBook.libraryId };
     }
     const room = selectedBook.sessions.find((s) => s.live && s.role !== "open" && s.format);
@@ -264,20 +265,29 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   );
   const [localUrl, setLocalUrl] = useState<{ id: string; url: string; format: "epub" | "pdf" } | null>(null);
   const localId = insideSource?.kind === "local" ? insideSource.libraryId : null;
+  const selectedServerFile = selectedBook ? { file: selectedBook.file, hasServerFile: selectedBook.hasServerFile } : null;
+  const selectedServerFileRef = useRef(selectedServerFile);
+  selectedServerFileRef.current = selectedServerFile;
   useEffect(() => {
     if (!localId) return;
     let url: string | null = null;
     let cancelled = false;
-    void loadLibraryFile(localId).then((stored) => {
-      if (cancelled || !stored) return;
-      url = URL.createObjectURL(new Blob([stored.data]));
-      setLocalUrl({ id: localId, url, format: stored.format });
-    });
+    // This device's copy, else the one kept on the server (Free books).
+    loadOrDownloadLibraryFile(localId, selectedServerFileRef.current, () =>
+      convex.query(api.books.getBookFileUrlServer, { bookId: localId as Id<"books"> }),
+    )
+      .catch(() => null)
+      .then((stored) => {
+        if (cancelled || !stored) return;
+        url = URL.createObjectURL(new Blob([stored.data]));
+        setLocalUrl({ id: localId, url, format: stored.format });
+        setLocalFiles((prev) => (prev.has(localId) ? prev : new Set(prev).add(localId)));
+      });
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [localId]);
+  }, [convex, localId]);
 
   const fileUrl =
     insideSource?.kind === "local"
@@ -466,7 +476,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const readAlone = useCallback(
     (book: MyBook) => {
       playRoomSound("open", soundRef.current);
-      if (book.libraryId && localFiles.has(book.libraryId)) {
+      if (book.libraryId && (localFiles.has(book.libraryId) || book.hasServerFile)) {
         router.push(`/read?book=${encodeURIComponent(book.libraryId)}`);
         return;
       }

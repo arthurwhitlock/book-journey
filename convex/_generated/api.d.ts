@@ -18,6 +18,8 @@ import type * as discordHost from "../discordHost.js";
 import type * as discordQueue from "../discordQueue.js";
 import type * as discordWebhook from "../discordWebhook.js";
 import type * as feedback from "../feedback.js";
+import type * as freeBookFiles from "../freeBookFiles.js";
+import type * as freeBooksAction from "../freeBooksAction.js";
 import type * as guestLink from "../guestLink.js";
 import type * as http from "../http.js";
 import type * as lib_auraBot from "../lib/auraBot.js";
@@ -57,6 +59,8 @@ declare const fullApi: ApiFromModules<{
   discordQueue: typeof discordQueue;
   discordWebhook: typeof discordWebhook;
   feedback: typeof feedback;
+  freeBookFiles: typeof freeBookFiles;
+  freeBooksAction: typeof freeBooksAction;
   guestLink: typeof guestLink;
   http: typeof http;
   "lib/auraBot": typeof lib_auraBot;
