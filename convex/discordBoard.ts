@@ -21,6 +21,11 @@ const RETRY_AFTER_REFUSAL_MS = 5 * 60_000;
 const START_GRACE_MS = 20_000;
 // How long one update may hold the message before another may take over.
 const PUSH_LEASE_MS = 30_000;
+// When the queue moved while an edit was on its way, the next edit follows at once.
+const FOLLOW_UP_MS = 150;
+// While another update holds the message: try again soon. The running update
+// also checks for newer changes when it finishes, so this is only a backstop.
+const BUSY_RETRY_MS = 1_000;
 
 /** The board, and the message it is posted in, if any. */
 export const boardInternal = internalQuery({
@@ -125,7 +130,7 @@ export const saveBoardInternal = internalMutation({
     await ctx.db.patch(row._id, { lastBoard: args.lastBoard, ...(moved ? { messageId: moved } : {}) });
     const session = await ctx.db.get(args.sessionId);
     if (session && JSON.stringify(await buildBoard(ctx, session)) !== args.lastBoard) {
-      await ctx.scheduler.runAfter(1_000, internal.discordBoard.pushBoard, { sessionId: args.sessionId });
+      await ctx.scheduler.runAfter(FOLLOW_UP_MS, internal.discordBoard.pushBoard, { sessionId: args.sessionId });
     }
     return null;
   },
@@ -202,27 +207,34 @@ export const postReceipt = internalAction({
  * pinging the new reader) and deletes the old one; otherwise it edits it, and
  * moves it down only when the chat has buried it. With `check`, nothing changed
  * here: the bot only looks whether the message is buried (the voice sync asks
- * every 20 seconds).
+ * every 20 seconds). With `toBottom`, the message goes to the bottom even when
+ * nothing changed: the host just opened their private Host controls panel,
+ * which only they see and which sits under it, so the bot can't count it.
  */
 export const pushBoard = internalAction({
-  args: { sessionId: v.id("sessions"), check: v.optional(v.boolean()) },
+  args: { sessionId: v.id("sessions"), check: v.optional(v.boolean()), toBottom: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { sessionId, check }): Promise<null> => {
+  handler: async (ctx, { sessionId, check, toBottom }): Promise<null> => {
     const config = botConfig();
     if (!config) return null;
     const token = await ctx.runMutation(internal.discordBoard.claimPushInternal, { sessionId });
     if (!token) {
       // Another update is running; a real change tries again shortly, a check waits for the next sync.
-      if (!check) await ctx.scheduler.runAfter(2_000, internal.discordBoard.pushBoard, { sessionId });
+      if (!check) {
+        await ctx.scheduler.runAfter(BUSY_RETRY_MS, internal.discordBoard.pushBoard, {
+          sessionId,
+          ...(toBottom ? { toBottom: true } : {}),
+        });
+      }
       return null;
     }
     try {
       const target = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
       if (!target?.existing || target.receiptAt) return null;
-      if (!check && target.json === target.lastBoard) return null;
-      if (check && target.board.ended) return null;
+      if (!check && !toBottom && target.json === target.lastBoard) return null;
+      if ((check || toBottom) && target.board.ended) return null;
       const news = check ? { welcome: [], pingReader: false } : boardNews(target.lastBoard, target.board);
-      const repost = news.welcome.length > 0 || news.pingReader;
+      const repost = news.welcome.length > 0 || news.pingReader || Boolean(toBottom);
       let answer: unknown;
       try {
         answer = await callBot(`${config.base}/api/bookjourney/voice-room/board`, config.secret, {

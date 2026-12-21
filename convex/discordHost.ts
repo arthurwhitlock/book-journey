@@ -6,6 +6,7 @@ import { httpAction, internalMutation, type MutationCtx } from "./_generated/ser
 import { getProfileByAuthUserId, getProfileDisplayName } from "./lib/authProfile";
 import { botAuthorized } from "./discordQueue";
 import { advanceTurn, postponeOf, skipTurnOf } from "./queue";
+import { boardRowOf } from "./lib/queueBoard";
 import { endSessionNow } from "./sessions";
 
 /**
@@ -18,12 +19,14 @@ import { endSessionNow } from "./sessions";
  * "not_host" and nothing changes. Each press of a control is checked again.
  *
  * POST /bot/queue/host (Authorization: Bearer AURA_BOT_SECRET)
- * Body: { sessionId, discordUserId, action }
+ * Body: { sessionId, discordUserId, action, panelOpened? }
  *   check: just says whether they are the host, and who reads now
  *   next: the reader finished their part; it counts for them and the part moves on
  *   skip: skip the reader now; the part stays where it is
  *   back: the reader now swaps with the next one
  *   end: end the session (the bot asks the host to confirm first)
+ *   panelOpened: the host just opened a new private panel; it shows under the
+ *   queue message, so the queue message moves to the bottom again
  * Answer: { status, reading?, next? } where status is one of
  *   "ok" | "not_host" | "ended" | "not_found" | "nobody_reading" | "nobody_after"
  */
@@ -36,14 +39,19 @@ export type HostResult = { status: HostStatus; reading?: string; next?: string }
 
 export function parseHostRequest(
   body: unknown,
-): { sessionId: string; discordUserId: string; action: HostAction } | null {
+): { sessionId: string; discordUserId: string; action: HostAction; panelOpened?: true } | null {
   if (!body || typeof body !== "object") return null;
   const b = body as Record<string, unknown>;
   if (typeof b.sessionId !== "string" || !/^[a-z0-9]{10,64}$/.test(b.sessionId)) return null;
   if (typeof b.discordUserId !== "string" || !SNOWFLAKE.test(b.discordUserId)) return null;
   const action = HOST_ACTIONS.find((known) => known === b.action);
   if (!action) return null;
-  return { sessionId: b.sessionId, discordUserId: b.discordUserId, action };
+  return {
+    sessionId: b.sessionId,
+    discordUserId: b.discordUserId,
+    action,
+    ...(b.panelOpened === true ? { panelOpened: true as const } : {}),
+  };
 }
 
 const nameOf = (profile: Doc<"profiles"> | null) =>
@@ -82,6 +90,7 @@ export const hostActionFromDiscordInternal = internalMutation({
     sessionId: v.string(),
     discordUserId: v.string(),
     action: v.union(v.literal("check"), v.literal("next"), v.literal("skip"), v.literal("back"), v.literal("end")),
+    panelOpened: v.optional(v.literal(true)),
   },
   returns: v.object({ status: statusValidator, reading: v.optional(v.string()), next: v.optional(v.string()) }),
   handler: async (ctx, args): Promise<HostResult> => {
@@ -117,7 +126,16 @@ export const hostActionFromDiscordInternal = internalMutation({
       };
     };
 
-    if (args.action === "check") return answer("ok");
+    if (args.action === "check") {
+      // The host's new private panel sits under the queue message, where only they see it: move the message below it.
+      if (args.panelOpened) {
+        const row = await boardRowOf(ctx, sessionId);
+        if (row?.messageId) {
+          await ctx.scheduler.runAfter(0, internal.discordBoard.pushBoard, { sessionId, toBottom: true });
+        }
+      }
+      return answer("ok");
+    }
     if (args.action === "end") {
       await endSessionNow(ctx, session);
       return { status: "ok" };

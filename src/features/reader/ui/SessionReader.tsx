@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { type FocusPassage, type PassageAnchor, samePassage } from "../lib/passage";
+import type { StoredBook } from "../lib/readerStorage";
 import { bookId, downloadRoomBook, sameBook } from "../lib/roomBook";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
 import {
@@ -47,6 +48,7 @@ import {
   requiredReadingMs,
 } from "../lib/readingPace";
 import { PresentQueuePanel } from "./PresentQueuePanel";
+import { RelatedShelfBookButton, ShelfBookList, useShelfBookPicker } from "./ShelfBookPicker";
 import { TurnFocusView } from "./TurnFocusView";
 import type { SelectedWord } from "./types";
 
@@ -66,6 +68,9 @@ type SessionReaderProps = {
   isParticipant: boolean;
   isSessionEnded: boolean;
   queue: QueueEntry[];
+  /** The session's book, so the matching book in My Books can be offered first. */
+  bookTitle?: string;
+  authorName?: string;
   className?: string;
 };
 
@@ -91,6 +96,8 @@ export function SessionReader({
   isParticipant,
   isSessionEnded,
   queue,
+  bookTitle,
+  authorName,
   className,
 }: SessionReaderProps) {
   const reading = useQuery(api.reading.getReadingStateServer, { sessionId });
@@ -377,6 +384,11 @@ export function SessionReader({
       }).catch(() => {});
     }
   }, [bookMatches, generateUploadUrl, passage, passageSize, sessionId, setPassage, shareBook]);
+
+  /** Open a book from My Books; the host's goes to the room like any opened file. */
+  const openShelfBook = useCallback((book: StoredBook) => {
+    readerRef.current?.openBook(book);
+  }, []);
 
   /** Download the room's book and open it, for everyone who doesn't have it open yet. */
   const openRoomBook = useCallback(async () => {
@@ -755,6 +767,15 @@ export function SessionReader({
 
   // What the empty reader says depends on whether the room's file can be opened from here.
   const canOpenRoomBook = Boolean(sharedBook && roomBookUrl);
+  // Without the room's file, the viewer's own books (My Books) can be opened in one tap:
+  // the session's book first, then the others kept on this device or on the server.
+  const shelfPicker = useShelfBookPicker({
+    enabled: !openedBook && !canOpenRoomBook,
+    bookTitle,
+    authorName,
+    file: sharedBook,
+    onOpen: openShelfBook,
+  });
   const emptyTitle = canOpenRoomBook
     ? roomBookState === "loading"
       ? "Opening the room's book…"
@@ -777,7 +798,9 @@ export function SessionReader({
       : isHostOrMod
         ? "Open a PDF or EPUB. It is uploaded once, so everyone in the session can read it here without their own copy. The file is deleted when the session ends."
         : "You can still open one of your own and read along.";
-  const emptyAction = canOpenRoomBook ? (
+  const emptyAction = !canOpenRoomBook ? (
+    <RelatedShelfBookButton picker={shelfPicker} primary />
+  ) : (
     <Button
       type="button"
       size="lg"
@@ -797,7 +820,8 @@ export function SessionReader({
           ? "Try again"
           : "Open the room's book"}
     </Button>
-  ) : null;
+  );
+  const emptyHint = !canOpenRoomBook ? <ShelfBookList picker={shelfPicker} /> : null;
 
   return (
     <>
@@ -839,6 +863,7 @@ export function SessionReader({
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
       emptyAction={emptyAction}
+      emptyHint={emptyHint}
       onSaveWord={isParticipant && !isSessionEnded ? saveWord : undefined}
       wordsSavedCount={isParticipant ? wordsSavedCount : undefined}
       readerRef={readerRef}

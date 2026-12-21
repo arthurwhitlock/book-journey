@@ -84,3 +84,63 @@ export function collectPastBooks(
   }
   return [...byBook.values()];
 }
+
+type ShelfRow = {
+  key: string;
+  title: string;
+  authorName?: string;
+  coverUrl?: string;
+  synopsis?: string;
+  hidden: boolean;
+  aka: string[];
+  updatedAt: number;
+};
+
+export type PickableBook = PastBook & {
+  /** The book is in My Books (added there, not only read in a session). */
+  onShelf: boolean;
+};
+
+/**
+ * The books a new session can start from: the ones in My Books, newest first, then the
+ * books of past sessions that aren't on the shelf. A book taken off the shelf stays off,
+ * and a past session's details fill blanks in the shelf book of the same title and author.
+ */
+export function collectPickableBooks(shelf: ShelfRow[] | undefined, past: PastBook[]): PickableBook[] {
+  const hidden = new Set<string>();
+  const byKey = new Map<string, PickableBook>();
+  const renamed = new Map<string, string>();
+  for (const row of shelf ?? []) {
+    if (row.hidden) {
+      hidden.add(row.key);
+      for (const old of row.aka) hidden.add(old);
+      continue;
+    }
+    const bookTitle = row.title.trim();
+    if (!bookTitle) continue;
+    for (const old of row.aka) renamed.set(old, row.key);
+    byKey.set(row.key, {
+      key: row.key,
+      lastUsedAt: row.updatedAt,
+      bookTitle,
+      authorName: clean(row.authorName),
+      bookCoverUrl: clean(row.coverUrl),
+      synopsis: clean(row.synopsis),
+      onShelf: true,
+    });
+  }
+  const shelfBooks = [...byKey.values()].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+  const others: PickableBook[] = [];
+  for (const book of past) {
+    const key = byKey.has(book.key) ? book.key : (renamed.get(book.key) ?? book.key);
+    if (hidden.has(key)) continue;
+    const onShelf = byKey.get(key);
+    if (onShelf) {
+      onShelf.bookCoverUrl ??= book.bookCoverUrl;
+      onShelf.synopsis ??= book.synopsis;
+      continue;
+    }
+    others.push({ ...book, onShelf: false });
+  }
+  return [...shelfBooks, ...others];
+}
