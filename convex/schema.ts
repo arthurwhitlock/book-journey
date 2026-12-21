@@ -261,6 +261,18 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_userId", ["userId"]),
 
+  /** Book Journey Plus, read aloud: how much of a book someone has read aloud on their own. */
+  readAloudProgress: defineTable({
+    userId: v.id("profiles"),
+    bookKey: v.string(),
+    title: v.string(),
+    words: v.number(),
+    pages: v.number(),
+    seconds: v.number(),
+    finishedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_userId_bookKey", ["userId", "bookKey"]),
+
   sessionPasscodeGrants: defineTable({
     sessionId: v.id("sessions"),
     userId: v.id("profiles"),

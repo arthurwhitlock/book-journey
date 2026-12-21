@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteSharedBookFile } from "./lib/sharedBook";
 import { deletePlusOf } from "./lib/plus";
+import { deleteReadAloudOf } from "./readAloud";
 import { deleteStreaksOf } from "./lib/streaks";
 import {
   getViewerProfile,
@@ -232,6 +233,7 @@ async function deleteProfileAndRelatedData(ctx: MutationCtx, profile: Doc<"profi
   await deleteStreaksOf(ctx, profileId);
   // So does a saved Plus membership. RevenueCat keeps billing until it is cancelled there.
   await deletePlusOf(ctx, profileId);
+  await deleteReadAloudOf(ctx, profileId);
 
   // 2. Delete all participant records
   await Promise.all(participations.map((participation) => ctx.db.delete(participation._id)));

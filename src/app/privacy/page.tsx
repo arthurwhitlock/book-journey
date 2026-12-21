@@ -396,6 +396,21 @@ export default function PrivacyPage() {
               </div>
               <div>
                 <p className="font-medium text-slate-800 dark:text-white/90">
+                  Speech recognition in your browser (only for Read aloud)
+                </p>
+                <p className="text-slate-600 dark:text-white/70">
+                  Used only when a Book Journey Plus member turns on Read aloud
+                  and allows the microphone. Your browser&apos;s own speech
+                  recognition turns your voice into text: in Chrome and Edge
+                  this is done on Google&apos;s or Microsoft&apos;s servers, in
+                  Safari on Apple&apos;s servers or on your device. BookJourney
+                  never receives or stores your audio or the text heard; we
+                  only store how many pages and words you read aloud, for how
+                  long, and whether you finished the book.
+                </p>
+              </div>
+              <div>
+                <p className="font-medium text-slate-800 dark:text-white/90">
                   Web Push (browser native)
                 </p>
                 <p className="text-slate-600 dark:text-white/70">

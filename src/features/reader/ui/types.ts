@@ -29,6 +29,12 @@ export type ReaderViewHandle = {
   goToProgress?: (progress: number) => void;
   /** Where the page on screen starts, for "Start the part here". */
   getVisibleStart?: () => Promise<PassageAnchor | null>;
+  /** EPUB, read aloud: the words on the page on screen, in reading order. */
+  getPageWords?: () => Promise<string[] | null>;
+  /** EPUB, read aloud: marks the first `count` words of the page as read. */
+  markReadWords?: (count: number) => void;
+  /** EPUB: the book's language from its file, such as "en". */
+  getLanguage?: () => string | undefined;
 };
 
 export type SelectedWord = {

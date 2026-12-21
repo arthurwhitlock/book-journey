@@ -65,6 +65,14 @@ const FAQ = [
     a: `Yes. You can ask for a full refund within ${REFUND_WINDOW_DAYS} days of any payment. The Refund Policy explains how.`,
   },
   {
+    q: "How does read aloud work?",
+    a: "Open a book in the reader on your own and press the microphone. As you read the page out loud, the words you have read turn green and the page turns when you reach its end. Your pages, words and time for that book are saved. It works with EPUB books in browsers that can turn speech into text, such as Chrome, Edge and Safari.",
+  },
+  {
+    q: "Does BookJourney hear or keep my voice?",
+    a: "No. Your browser turns your voice into text; in Chrome and Edge that happens on Google's or Microsoft's servers, in Safari on Apple's or on your device. BookJourney only receives how many words and pages you read.",
+  },
+  {
     q: "What are Plus rooms?",
     a: "The library behind BookJourney comes in rooms with their own walls, shelves, books and lamp light. Everyone gets Library, Study, Attic and Café. Plus adds Midnight, Rosewood, Sage and Ember. Pick one from the palette button at the top of the page.",
   },

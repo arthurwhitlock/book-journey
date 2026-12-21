@@ -16,6 +16,7 @@ const FREE = [
 
 const PLUS = [
   "Everything in Free",
+  "Read aloud: words you read out loud are marked as you go, with pages and time saved",
   "4 more rooms to customize your library: Midnight, Rosewood, Sage and Ember",
   "Up to 4 streak shields instead of 2",
   "A ✦ Plus mark next to your name in the queue",

@@ -112,6 +112,55 @@ function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean
   }
 }
 
+/** Name of the CSS highlight that marks words already read aloud. */
+const READ_ALOUD_HIGHLIGHT = "bj-read-aloud";
+
+type HighlightWindow = Window & {
+  CSS?: { highlights?: Map<string, unknown> };
+  Highlight?: new (...ranges: Range[]) => unknown;
+};
+
+/** The words on the page on screen, each with its range in the chapter's document, in reading order. */
+function wordsOnPage(rendition: Rendition, location: RelocatedLocation): { ranges: Range[]; words: string[]; win: HighlightWindow } | null {
+  try {
+    if (!location?.start?.cfi || !location.end?.cfi) return null;
+    const list = rendition.getContents() as unknown as Contents[];
+    const contents = (Array.isArray(list) ? list : [list]).find((item) => item?.sectionIndex === location.start.index);
+    const doc = contents?.document;
+    if (!doc || !contents) return null;
+    const from = rendition.getRange(location.start.cfi);
+    const to = rendition.getRange(location.end.cfi);
+    if (!from || !to) return null;
+    const page = doc.createRange();
+    page.setStart(from.startContainer, from.startOffset);
+    page.setEnd(to.endContainer, to.endOffset);
+    const root = page.commonAncestorContainer;
+    const walker = doc.createTreeWalker(root.nodeType === 3 ? root.parentNode ?? root : root, NodeFilter.SHOW_TEXT);
+    const ranges: Range[] = [];
+    const words: string[] = [];
+    const pattern = /[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!page.intersectsNode(node)) continue;
+      const parent = node.parentElement;
+      if (parent && parent.closest("script, style, rt")) continue;
+      const text = node.textContent ?? "";
+      for (const match of text.matchAll(pattern)) {
+        const start = match.index ?? 0;
+        if (!page.isPointInRange(node, start)) continue;
+        const range = doc.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + match[0].length);
+        ranges.push(range);
+        words.push(match[0]);
+        if (words.length >= 2000) break;
+      }
+    }
+    return { ranges, words, win: contents.window as HighlightWindow };
+  } catch {
+    return null;
+  }
+}
+
 function flattenToc(items: TocItem[], depth = 0): (TocItem & { depth: number })[] {
   return items.flatMap((item) => [{ ...item, depth }, ...flattenToc(item.subitems ?? [], depth + 1)]);
 }
@@ -141,6 +190,7 @@ p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption
 }
 a, a * { color: ${colors.link} !important; }
 ::selection { background: ${selection}; color: #000; }
+::highlight(bj-read-aloud) { background-color: rgba(52, 211, 153, 0.38); }
 `;
 }
 
@@ -290,6 +340,8 @@ export function EpubView({
   // Keeps the reader's place while the page is laid out again.
   const placeRef = useRef<EpubPlace | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
+  // Read aloud: the words on the page on screen and where they are.
+  const pageWordsRef = useRef<{ ranges: Range[]; win: HighlightWindow } | null>(null);
 
   // The part after moving it past chapter ends; this is what the page shows.
   const [resolvedFocus, setResolvedFocus] = useState<FocusPassage | null>(null);
@@ -514,6 +566,9 @@ export function EpubView({
             void (lastTurn.direction === 1 ? rendition.next() : rendition.prev());
             return;
           }
+          // The page changed, so the words marked as read aloud belong to the old page.
+          pageWordsRef.current?.win.CSS?.highlights?.delete(READ_ALOUD_HIGHLIGHT);
+          pageWordsRef.current = null;
           savePosition(bookKey, place.reported(location));
           const chapter = toc.find((item) =>
             location.start.href.endsWith(item.href.split("#")[0] ?? ""),
@@ -877,6 +932,27 @@ export function EpubView({
         const cfi = book.locations.cfiFromPercentage(Math.min(1, Math.max(0, progress)));
         if (cfi) void placeRef.current?.goTo(cfi);
       },
+      getPageWords: async () => {
+        const rendition = renditionRef.current;
+        if (!rendition) return null;
+        const location = (await Promise.resolve(rendition.currentLocation() as unknown)) as RelocatedLocation | null;
+        if (!location) return null;
+        const found = wordsOnPage(rendition, location);
+        if (!found) return null;
+        pageWordsRef.current?.win.CSS?.highlights?.delete(READ_ALOUD_HIGHLIGHT);
+        pageWordsRef.current = { ranges: found.ranges, win: found.win };
+        return found.words;
+      },
+      markReadWords: (count: number) => {
+        const page = pageWordsRef.current;
+        const highlights = page?.win.CSS?.highlights;
+        const Highlight = page?.win.Highlight;
+        if (!page || !highlights || !Highlight) return;
+        const ranges = page.ranges.slice(0, Math.max(0, count));
+        if (ranges.length === 0) highlights.delete(READ_ALOUD_HIGHLIGHT);
+        else highlights.set(READ_ALOUD_HIGHLIGHT, new Highlight(...ranges));
+      },
+      getLanguage: () => languageRef.current,
       getVisibleStart: async () => {
         const rendition = renditionRef.current;
         if (!rendition) return null;

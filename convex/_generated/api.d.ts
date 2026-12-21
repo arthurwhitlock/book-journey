@@ -31,6 +31,7 @@ import type * as plus from "../plus.js";
 import type * as pushNotificationsAction from "../pushNotificationsAction.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
 import type * as queue from "../queue.js";
+import type * as readAloud from "../readAloud.js";
 import type * as reading from "../reading.js";
 import type * as rooms from "../rooms.js";
 import type * as sessionWords from "../sessionWords.js";
@@ -68,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   pushNotificationsAction: typeof pushNotificationsAction;
   pushSubscriptions: typeof pushSubscriptions;
   queue: typeof queue;
+  readAloud: typeof readAloud;
   reading: typeof reading;
   rooms: typeof rooms;
   sessionWords: typeof sessionWords;

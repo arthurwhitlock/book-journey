@@ -42,8 +42,8 @@ export function PricingHero() {
           style={{ animationDelay: "160ms" }}
         >
           Every BookJourney feature for reading sessions is free. Book Journey Plus is a
-          subscription that adds more rooms to customize your library, more streak shields and a ✦
-          mark next to your name.
+          subscription that follows along as you read aloud, adds more rooms to customize your library,
+          more streak shields and a ✦ mark next to your name.
         </p>
 
         <div
@@ -55,6 +55,7 @@ export function PricingHero() {
           </p>
           <WritingTicker
             phrases={[
+              "Read out loud and watch the words you read turn green",
               "Customize your library with 4 more rooms",
               "Hold up to 4 streak shields instead of 2",
               "Miss a session and a shield keeps your streak",
