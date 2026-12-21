@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { hasPlus } from "./plus";
 
 /**
  * Reading streaks. Reading groups meet on their own schedule, not every day,
@@ -18,6 +19,13 @@ export const STREAK_BADGE_MIN = 2;
 export const SHIELD_EVERY = 5;
 /** Shields someone can hold at once. */
 export const MAX_SHIELDS = 2;
+/** Shields a Book Journey Plus member can hold at once. */
+export const PLUS_MAX_SHIELDS = 4;
+
+/** How many shields this reader can hold: more with Plus. Extra shields above the cap go once Plus ends. */
+export async function shieldCapFor(ctx: QueryCtx | MutationCtx, userId: Id<"profiles">): Promise<number> {
+  return (await hasPlus(ctx, userId)) ? PLUS_MAX_SHIELDS : MAX_SHIELDS;
+}
 
 /** Sessions of the group someone missed since they last read, or null when they never read in it. */
 function missedSince(row: Doc<"readingStreaks"> | null, groupSeq: number): number | null {
@@ -63,19 +71,23 @@ export async function liveStreak(
   readThisSession: boolean,
 ): Promise<StreakView> {
   const group = streakGroupOf(session);
-  const [groupState, row] = await Promise.all([groupRow(ctx, group), streakRow(ctx, userId, group)]);
+  const [groupState, row, cap] = await Promise.all([
+    groupRow(ctx, group),
+    streakRow(ctx, userId, group),
+    shieldCapFor(ctx, userId),
+  ]);
   const seq = groupState?.seq ?? 0;
   const alive = survives(row, seq);
   const missed = missedSince(row, seq) ?? 0;
   const before = alive ? row!.count : 0;
-  const shields = alive ? (row!.shields ?? 0) - missed : 0;
+  const shields = alive ? Math.min(cap, (row!.shields ?? 0) - missed) : 0;
   const best = row?.best ?? 0;
   // A session that has ended was already counted.
   if (session.status !== "active" || !readThisSession) return { count: before, shields, best };
   const count = before + 1;
   return {
     count,
-    shields: Math.min(MAX_SHIELDS, shields + (count % SHIELD_EVERY === 0 ? 1 : 0)),
+    shields: Math.min(cap, shields + (count % SHIELD_EVERY === 0 ? 1 : 0)),
     best: Math.max(best, count),
   };
 }
@@ -109,7 +121,8 @@ export async function countSessionForStreaks(
     const missed = missedSince(row, previous) ?? 0;
     const count = alive ? row!.count + 1 : 1;
     const kept = alive ? (row!.shields ?? 0) - missed : 0;
-    const shields = Math.min(MAX_SHIELDS, kept + (count % SHIELD_EVERY === 0 ? 1 : 0));
+    const cap = await shieldCapFor(ctx, userId);
+    const shields = Math.min(cap, kept + (count % SHIELD_EVERY === 0 ? 1 : 0));
     if (row) {
       await ctx.db.patch(row._id, { count, best: Math.max(row.best, count), shields, lastSeq: seq, updatedAt: now });
     } else {

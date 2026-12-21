@@ -4,6 +4,7 @@ import { auth } from "./auth";
 import { discordQueueHost } from "./discordHost";
 import { discordQueueJoin, discordQueueLeave } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
+import { revenueCatWebhook } from "./plus";
 
 const http = httpRouter();
 
@@ -12,6 +13,13 @@ http.route({
   path: "/webhooks/discord",
   method: "POST",
   handler: discordWebhook,
+});
+
+// RevenueCat's webhook for Book Journey Plus.
+http.route({
+  path: "/webhooks/revenuecat",
+  method: "POST",
+  handler: revenueCatWebhook,
 });
 
 // The Aura bot's "Join the queue" button in Discord.

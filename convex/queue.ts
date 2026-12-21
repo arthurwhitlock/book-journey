@@ -14,6 +14,7 @@ import {
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { stepPassageAfterTurn } from "./lib/passage";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
+import { hasPlus } from "./lib/plus";
 import { liveStreak } from "./lib/streaks";
 
 const SKIP_REASON_MAX_LENGTH = 240;
@@ -746,6 +747,11 @@ export const getQueueServer = query({
         return [item.userId, user] as const;
       }),
     );
+    const plusMembers = new Set(
+      (await Promise.all(queue.map(async (item) => ((await hasPlus(ctx, item.userId)) ? item.userId : null)))).filter(
+        (id) => id !== null,
+      ),
+    );
     const usersById = new Map(users.filter(([, user]) => Boolean(user)));
 
     return queue.map((item) => {
@@ -765,6 +771,7 @@ export const getQueueServer = query({
         joinedVia: item.joinedVia ?? (user?.discordGuest ? "discord" : null),
         streak: streaks.get(item.userId)?.count ?? 0,
         streakShields: streaks.get(item.userId)?.shields ?? 0,
+        plus: plusMembers.has(item.userId),
       };
     });
   },

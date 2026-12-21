@@ -244,6 +244,23 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_group", ["group"]),
 
+  /**
+   * Book Journey Plus, the optional subscription. RevenueCat holds the truth;
+   * this row is its last known answer for one profile (convex/plus.ts).
+   */
+  plusMemberships: defineTable({
+    userId: v.id("profiles"),
+    active: v.boolean(),
+    // When the current period ends; missing for a membership with no end.
+    expiresAt: v.optional(v.number()),
+    productId: v.optional(v.string()),
+    store: v.optional(v.string()),
+    sandbox: v.optional(v.boolean()),
+    // Last time RevenueCat was asked, so a refresh button can't flood it.
+    checkedAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_userId", ["userId"]),
+
   sessionPasscodeGrants: defineTable({
     sessionId: v.id("sessions"),
     userId: v.id("profiles"),

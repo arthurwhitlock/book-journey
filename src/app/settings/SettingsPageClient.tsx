@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Link2, RefreshCcw, Shield, Trash2 } from "lucide-react";
+import { ArrowLeft, Link2, RefreshCcw, Shield, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -66,6 +66,7 @@ export default function SettingsPageClient() {
   const router = useRouter();
 
   const profile = useQuery(api.users.getCurrentUser, isAuthenticated ? {} : "skip");
+  const plus = useQuery(api.plus.getMyPlus, isAuthenticated ? {} : "skip");
   const upsertCurrentUser = useMutation(api.users.upsertCurrentUser);
   const deleteAccount = useMutation(api.users.deleteMyAccountServer);
   const startGuestLink = useMutation(api.guestLink.startGuestLink);
@@ -482,6 +483,26 @@ export default function SettingsPageClient() {
                 </Link>{" "}
                 for full details.
               </p>
+            </CardContent>
+          </Card>
+
+          {/* Plus card */}
+          <Card className="border-border bg-card" style={{ boxShadow: cardShadow }}>
+            <CardHeader>
+              <CardTitle className="inline-flex items-center gap-2 text-base">
+                <Sparkles className="size-4 text-violet-600 dark:text-violet-400" />
+                BookJourney Plus
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+              <p>
+                {plus?.active
+                  ? "You're a Plus member. Thank you for supporting BookJourney."
+                  : "More streak shields and a supporter mark. Reading stays free."}
+              </p>
+              <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
+                <Link href="/plus">{plus?.active ? "Manage Plus" : "See Plus"}</Link>
+              </Button>
             </CardContent>
           </Card>
 

@@ -203,6 +203,15 @@ function SortableQueueItem({
           title={item.name}
         >
           {item.name}
+          {item.plus ? (
+            <span
+              className="ml-1.5 align-middle text-xs text-violet-600 dark:text-violet-400"
+              title="Book Journey Plus supporter"
+              aria-label="Plus supporter"
+            >
+              ✦
+            </span>
+          ) : null}
           {(item.streak ?? 0) >= 2 ? (
             <span
               className="ml-1.5 align-middle text-xs font-semibold tabular-nums text-orange-600 dark:text-orange-400"

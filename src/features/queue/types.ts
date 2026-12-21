@@ -16,4 +16,6 @@ export type QueueItem = {
   streak?: number;
   /** Streak protection: missed sessions their streak can still survive. */
   streakShields?: number;
+  /** A Book Journey Plus member. */
+  plus?: boolean;
 };
