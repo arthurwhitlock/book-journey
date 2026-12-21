@@ -106,7 +106,7 @@ async function setNextReader(
   return nextReader._id;
 }
 
-async function clearExtraReaders(
+export async function clearExtraReaders(
   ctx: MutationCtx,
   sessionId: Id<"sessions">,
 ) {
@@ -645,6 +645,47 @@ export const removeFromQueueServer = mutation({
   },
 });
 
+/**
+ * Marks a reader as skipping their upcoming turns. While the mark is on they
+ * stay in the queue but are passed over; pressing Join the queue clears it.
+ * When it is their turn now, the turn passes on to the next reader.
+ */
+export async function skipForNextCycles(
+  ctx: MutationCtx,
+  session: Doc<"sessions">,
+  queueItem: Doc<"queueItems">,
+  reason?: string,
+) {
+  if (queueItem.status === "reading") {
+    await endTurnOf(ctx, session, queueItem, { isSkipped: true, skipReason: reason });
+
+    let nextReaderId = await setNextReader(ctx, session._id, queueItem.position);
+    await normalizeQueuePositions(ctx, session._id);
+    await clearExtraReaders(ctx, session._id);
+
+    if (!nextReaderId && session.isRepeatEnabled !== false) {
+      await resetQueueForRepeat(ctx, session._id);
+      nextReaderId = await setNextReader(ctx, session._id);
+      await clearExtraReaders(ctx, session._id);
+    }
+
+    if (nextReaderId) {
+      const nextItem = await ctx.db.get(nextReaderId);
+      if (nextItem) {
+        await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
+          userId: nextItem.userId,
+          bookTitle: session.bookTitle,
+          sessionId: session._id,
+        });
+      }
+    }
+    return;
+  }
+
+  await ctx.db.patch(queueItem._id, { isSkipped: true, skipReason: reason });
+  await clearExtraReaders(ctx, session._id);
+}
+
 export const setMySkipTagServer = mutation({
   args: {
     sessionId: v.id("sessions"),
@@ -683,46 +724,21 @@ export const setMySkipTagServer = mutation({
       ? (normalizedReason ? normalizedReason.slice(0, SKIP_REASON_MAX_LENGTH) : undefined)
       : undefined;
 
-    if (args.isSkipped && queueItem.status === "reading") {
-      await endTurnOf(ctx, session, queueItem, {
-        isSkipped: true,
-        skipReason: nextReason,
-      });
-
-      let nextReaderId = await setNextReader(ctx, args.sessionId, queueItem.position);
-      await normalizeQueuePositions(ctx, args.sessionId);
-      await clearExtraReaders(ctx, args.sessionId);
-
-      if (!nextReaderId && session.isRepeatEnabled !== false) {
-        await resetQueueForRepeat(ctx, args.sessionId);
-        nextReaderId = await setNextReader(ctx, args.sessionId);
-        await clearExtraReaders(ctx, args.sessionId);
-      }
-
-      if (nextReaderId) {
-        const nextItem = await ctx.db.get(nextReaderId);
-        if (nextItem) {
-          await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-            userId: nextItem.userId,
-            bookTitle: session.bookTitle,
-            sessionId: args.sessionId,
-          });
-        }
-      }
-
+    if (args.isSkipped) {
+      await skipForNextCycles(ctx, session, queueItem, nextReason);
       return { isSkipped: true, reason: nextReason };
     }
 
     await ctx.db.patch(queueItem._id, {
-      isSkipped: args.isSkipped,
-      skipReason: nextReason,
+      isSkipped: false,
+      skipReason: undefined,
     });
 
     await clearExtraReaders(ctx, args.sessionId);
 
     return {
-      isSkipped: args.isSkipped,
-      reason: nextReason,
+      isSkipped: false,
+      reason: undefined,
     };
   },
 });

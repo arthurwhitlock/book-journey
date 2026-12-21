@@ -6,7 +6,7 @@ import { httpAction, internalMutation, type MutationCtx } from "./_generated/ser
 import { getProfileByAuthUserId } from "./lib/authProfile";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { appendToQueue } from "./voiceRoom";
-import { skipTurnOf } from "./queue";
+import { clearExtraReaders, skipForNextCycles, skipTurnOf } from "./queue";
 
 /**
  * "Join the queue" from Discord, for people with no BookJourney account.
@@ -39,6 +39,11 @@ import { skipTurnOf } from "./queue";
  * where it was, and the next reader goes. Anyone else is told it isn't their
  * turn. No record is made for a Discord account that never joined.
  * Answer: { status: "skipped" | "not_reading" | "not_in_queue" | "host" | "ended" | "not_found" }
+ *
+ * "Skip next cycles" (POST /bot/queue/skip-cycles, same body) marks a reader
+ * as skipped for their upcoming turns, passing this turn on when it is theirs.
+ * They stay in the queue until they press Join the queue again.
+ * Answer: { status: "skipped_cycles" | "already_skipping" | "not_in_queue" | "host" | "ended" | "not_found" }
  */
 
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -46,6 +51,9 @@ const SNOWFLAKE = /^\d{17,20}$/;
 export type DiscordLeaveResult = { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" };
 export type DiscordSkipResult = {
   status: "skipped" | "not_reading" | "not_in_queue" | "host" | "ended" | "not_found";
+};
+export type DiscordSkipCyclesResult = {
+  status: "skipped_cycles" | "already_skipping" | "not_in_queue" | "host" | "ended" | "not_found";
 };
 
 export type DiscordJoinResult =
@@ -197,8 +205,16 @@ export const joinFromDiscordInternal = internalMutation({
       .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
       .unique();
     if (existing && existing.status !== "done") {
-      // Pressed again, or back after leaving: they keep their place.
-      await ctx.db.patch(existing._id, { inVoiceAt: now, awaySince: undefined, leftAt: undefined });
+      // Pressed again, or back after leaving or skipping upcoming turns: they keep their place.
+      await ctx.db.patch(existing._id, {
+        inVoiceAt: now,
+        awaySince: undefined,
+        leftAt: undefined,
+        isSkipped: false,
+        skipReason: undefined,
+      });
+      // Coming back can leave the queue with nobody reading.
+      await clearExtraReaders(ctx, sessionId);
     } else if (existing) {
       // Already had their turn: go to the end of the queue for another.
       const queue = await ctx.db
@@ -236,8 +252,8 @@ export const joinFromDiscordInternal = internalMutation({
 
     await scheduleBoardRefresh(ctx, sessionId);
     const { place, reading } = await placeInQueue(ctx, sessionId, profile._id);
-    // Someone who had left and pressed Join again is back in, not "already" in.
-    const wasIn = existing && existing.status !== "done" && !existing.leftAt && !existing.awaySince;
+    // Someone who had left, skipped upcoming turns, or is back from away is in again, not "already" in.
+    const wasIn = existing && existing.status !== "done" && !existing.leftAt && !existing.awaySince && !existing.isSkipped;
     return { status: wasIn ? "already" : "joined", place, reading };
   },
 });
@@ -393,6 +409,60 @@ export const discordQueueSkip = httpAction(async (ctx, request) => {
   const input = parseSkipRequest(await request.json().catch(() => null));
   if (!input) return Response.json({ error: "invalid" }, { status: 400 });
   const result = await ctx.runMutation(internal.discordQueue.skipFromDiscordInternal, input);
+  const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId: input.sessionId });
+  return Response.json({ ...result, board: current?.board ?? null }, { headers: { "cache-control": "no-store" } });
+});
+
+export const skipCyclesFromDiscordInternal = internalMutation({
+  args: { sessionId: v.string(), discordUserId: v.string() },
+  returns: v.object({
+    status: v.union(
+      v.literal("skipped_cycles"),
+      v.literal("already_skipping"),
+      v.literal("not_in_queue"),
+      v.literal("host"),
+      v.literal("ended"),
+      v.literal("not_found"),
+    ),
+  }),
+  handler: async (ctx, args): Promise<DiscordSkipCyclesResult> => {
+    const sessionId = ctx.db.normalizeId("sessions", args.sessionId);
+    if (!sessionId) return { status: "not_found" };
+    const session = await ctx.db.get(sessionId);
+    if (!session) return { status: "not_found" };
+    if (session.status !== "active") return { status: "ended" };
+
+    // Skipping never makes a record: no Discord account here means nothing of theirs to skip.
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", "discord").eq("providerAccountId", args.discordUserId),
+      )
+      .unique();
+    const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
+    if (!profile) return { status: "not_in_queue" };
+    if (profile._id === session.createdBy) return { status: "host" };
+
+    const item = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+      .unique();
+    if (!item || item.status === "done" || item.leftAt || item.awaySince) return { status: "not_in_queue" };
+    if (item.isSkipped) return { status: "already_skipping" };
+
+    // Keeps them in the queue but passes over their upcoming turns; if
+    // they're reading now, this turn goes to the next reader.
+    await skipForNextCycles(ctx, session, item);
+    return { status: "skipped_cycles" };
+  },
+});
+
+/** POST /bot/queue/skip-cycles, called only by the Aura bot. */
+export const discordQueueSkipCycles = httpAction(async (ctx, request) => {
+  if (!botAuthorized(request)) return new Response("unauthorized", { status: 401 });
+  const input = parseSkipRequest(await request.json().catch(() => null));
+  if (!input) return Response.json({ error: "invalid" }, { status: 400 });
+  const result = await ctx.runMutation(internal.discordQueue.skipCyclesFromDiscordInternal, input);
   const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId: input.sessionId });
   return Response.json({ ...result, board: current?.board ?? null }, { headers: { "cache-control": "no-store" } });
 });

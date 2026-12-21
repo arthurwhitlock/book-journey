@@ -2,7 +2,7 @@ import { httpRouter } from "convex/server";
 
 import { auth } from "./auth";
 import { discordQueueHost } from "./discordHost";
-import { discordQueueJoin, discordQueueLeave, discordQueueSkip } from "./discordQueue";
+import { discordQueueJoin, discordQueueLeave, discordQueueSkip, discordQueueSkipCycles } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
 import { revenueCatWebhook } from "./plus";
 
@@ -39,6 +39,12 @@ http.route({
   path: "/bot/queue/skip",
   method: "POST",
   handler: discordQueueSkip,
+});
+// Its "Skip next cycles" button: passes over the presser's upcoming turns too.
+http.route({
+  path: "/bot/queue/skip-cycles",
+  method: "POST",
+  handler: discordQueueSkipCycles,
 });
 // Its Host controls, which only the session's host can use.
 http.route({
