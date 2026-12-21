@@ -411,6 +411,19 @@ export default function PrivacyPage() {
               </div>
               <div>
                 <p className="font-medium text-slate-800 dark:text-white/90">
+                  Project Gutenberg, Gutendex and Open Library (only for Free
+                  books)
+                </p>
+                <p className="text-slate-600 dark:text-white/70">
+                  When you search the free books page, the words you search for
+                  are sent to Gutendex or Open Library, either by our server or
+                  straight from your browser, to find public-domain books. When
+                  you add one, its file is downloaded from Project Gutenberg and
+                  kept only in your browser. No account details are sent.
+                </p>
+              </div>
+              <div>
+                <p className="font-medium text-slate-800 dark:text-white/90">
                   Web Push (browser native)
                 </p>
                 <p className="text-slate-600 dark:text-white/70">

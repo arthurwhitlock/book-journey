@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
-import type { FreeBook, FreeBookPage } from "@/features/freeBooks/gutendex";
+import { searchFromBrowser, type FreeBook, type FreeBookPage } from "@/features/freeBooks/gutendex";
 import { MAX_BOOK_BYTES, saveLibraryFile, type StoredBook } from "@/features/reader/lib/readerStorage";
 import { api } from "../../../convex/_generated/api";
 
@@ -46,9 +46,15 @@ export default function FreeBooksPageClient() {
       const params = new URLSearchParams({ page: String(page) });
       if (q) params.set("q", q);
       if (lang) params.set("lang", lang);
-      const response = await fetch(`/api/free-books/search?${params}`);
-      const body = (await response.json()) as FreeBookPage & { error?: string };
-      if (!response.ok) throw new Error(body.error ?? "The free book catalog didn't answer.");
+      let body: FreeBookPage;
+      try {
+        const response = await fetch(`/api/free-books/search?${params}`);
+        if (!response.ok) throw new Error(`search ${response.status}`);
+        body = (await response.json()) as FreeBookPage;
+      } catch {
+        // The site couldn't reach the catalogs; ask them from the browser instead.
+        body = await searchFromBrowser(q, lang, page);
+      }
       setBooks((current) => (page === 1 ? body.books : [...current, ...body.books]));
       setNextPage(body.nextPage);
       setStatus({ kind: "idle" });

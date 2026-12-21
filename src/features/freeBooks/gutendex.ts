@@ -159,3 +159,56 @@ export const POPULAR_FREE_BOOKS: FreeBook[] = (
   languages: ["en"],
   downloads: 0,
 }));
+
+const OPEN_LIBRARY_LANGUAGES: Record<string, string> = {
+  en: "eng",
+  fr: "fre",
+  de: "ger",
+  es: "spa",
+  it: "ita",
+  pt: "por",
+  nl: "dut",
+  fi: "fin",
+};
+
+/** Books per page when searching through Open Library. */
+export const OPEN_LIBRARY_PAGE = 24;
+
+/** Gutendex search for public-domain EPUBs. The trailing slash avoids a redirect. */
+export function gutendexUrl(query: string, language: string, page: number): URL {
+  const url = new URL("https://gutendex.com/books/");
+  if (query) url.searchParams.set("search", query);
+  url.searchParams.set("copyright", "false");
+  url.searchParams.set("mime_type", "application/epub");
+  if (language in OPEN_LIBRARY_LANGUAGES) url.searchParams.set("languages", language);
+  if (page > 1) url.searchParams.set("page", String(page));
+  return url;
+}
+
+/** Open Library search limited to books that have a Project Gutenberg number. */
+export function openLibraryUrl(query: string, language: string, page: number): URL {
+  const url = new URL("https://openlibrary.org/search.json");
+  const parts = [query, "id_project_gutenberg:*"];
+  if (OPEN_LIBRARY_LANGUAGES[language]) parts.push(`language:${OPEN_LIBRARY_LANGUAGES[language]}`);
+  url.searchParams.set("q", parts.join(" "));
+  url.searchParams.set("fields", "title,author_name,id_project_gutenberg,language");
+  url.searchParams.set("limit", String(OPEN_LIBRARY_PAGE));
+  url.searchParams.set("page", String(page));
+  return url;
+}
+
+/**
+ * Searches straight from the browser, for when the site's own search can't
+ * reach the catalogs. Both catalogs allow this; tries Open Library first.
+ */
+export async function searchFromBrowser(query: string, language: string, page: number): Promise<FreeBookPage> {
+  try {
+    const response = await fetch(openLibraryUrl(query, language, page), { signal: AbortSignal.timeout(12000) });
+    if (response.ok) return parseOpenLibraryPage(await response.json(), page, OPEN_LIBRARY_PAGE);
+  } catch {
+    // Fall through to Gutendex.
+  }
+  const response = await fetch(gutendexUrl(query, language, page), { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("The free book catalog didn't answer. Try again in a moment.");
+  return parseGutendexPage(await response.json(), page);
+}
