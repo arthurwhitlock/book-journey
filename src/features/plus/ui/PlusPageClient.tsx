@@ -209,7 +209,16 @@ export default function PlusPageClient() {
           ))
         : null}
       <p className="text-xs text-muted-foreground">
-        Payments are handled by Paddle. You can cancel any time, and Plus stays on until the end of the period you paid for.
+        Payments are handled by Paddle, our reseller and Merchant of Record. You can cancel any time, and Plus stays on
+        until the end of the period you paid for. See the{" "}
+        <Link href="/terms" className="underline underline-offset-4">
+          Terms of Service
+        </Link>{" "}
+        and{" "}
+        <Link href="/refunds" className="underline underline-offset-4">
+          Refund Policy
+        </Link>
+        .
       </p>
     </div>,
   );
