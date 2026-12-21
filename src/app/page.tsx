@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { LandingFeatures } from "@/components/landing/LandingFeatures";
 import { LandingFeedback } from "@/components/landing/LandingFeedback";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { LandingHowItWorks } from "@/components/landing/LandingHowItWorks";
 import { LandingTopBar } from "@/components/landing/LandingTopBar";
+import { LegalLinks } from "@/components/legal/LegalPage";
 import { LiveSessionsSection } from "@/components/landing/LiveSessionsSection";
 import { SupportBookJourneyCard } from "@/components/support/SupportBookJourneyCard";
 import { Separator } from "@/components/ui/separator";
@@ -27,13 +27,8 @@ export default function Home() {
 
         <footer className="mt-4 flex animate-in fade-in slide-in-from-bottom-2 [animation-delay:620ms] animation-duration-[700ms] fill-mode-[both] items-center justify-between gap-3 text-xs text-muted-foreground">
           <p>No bots. No logs. Just the session.</p>
-          <div className="flex items-center gap-3">
-            <Link
-              href="/privacy"
-              className="underline-offset-4 transition-colors hover:text-foreground hover:underline"
-            >
-              Privacy Policy
-            </Link>
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            <LegalLinks />
             <a
               href="https://github.com/quetrea/book-journey"
               target="_blank"

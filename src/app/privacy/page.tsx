@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 
+import { CONTACT_EMAIL, SELLER_LEGAL_NAME } from "@/lib/legal";
 import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
 export const metadata: Metadata = {
@@ -52,6 +53,17 @@ export default function PrivacyPage() {
               minimum data needed to make the app work, and we try to give you a
               clear choice between staying anonymous and connecting a persistent
               account later. We do not sell, share, or monetize your data.
+            </p>
+            <p className="mt-2">
+              BookJourney is run by {SELLER_LEGAL_NAME}. For privacy questions,
+              email{" "}
+              <a
+                href={`mailto:${CONTACT_EMAIL}`}
+                className="underline underline-offset-4 hover:text-slate-700 dark:hover:text-white/60"
+              >
+                {CONTACT_EMAIL}
+              </a>
+              .
             </p>
           </section>
 
@@ -374,8 +386,9 @@ export default function PrivacyPage() {
                 <p className="text-slate-600 dark:text-white/70">
                   Used only if you choose to subscribe to Book Journey Plus.
                   RevenueCat runs the checkout and keeps track of your
-                  subscription, and Paddle takes the payment as the seller of
-                  record. They receive your account ID and what you enter at
+                  subscription. Paddle.com is our reseller and the Merchant of
+                  Record for all orders, so it takes the payment and receives
+                  your billing details. They receive your account ID and what you enter at
                   checkout, such as your email and payment details. BookJourney
                   never sees your card; we only store whether your Plus
                   membership is active and when its current period ends.
