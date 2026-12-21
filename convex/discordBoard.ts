@@ -207,27 +207,34 @@ export const postReceipt = internalAction({
  * pinging the new reader) and deletes the old one; otherwise it edits it, and
  * moves it down only when the chat has buried it. With `check`, nothing changed
  * here: the bot only looks whether the message is buried (the voice sync asks
- * every 20 seconds).
+ * every 20 seconds). With `toBottom`, the message goes to the bottom even when
+ * nothing changed: the host just opened their private Host controls panel,
+ * which only they see and which sits under it, so the bot can't count it.
  */
 export const pushBoard = internalAction({
-  args: { sessionId: v.id("sessions"), check: v.optional(v.boolean()) },
+  args: { sessionId: v.id("sessions"), check: v.optional(v.boolean()), toBottom: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { sessionId, check }): Promise<null> => {
+  handler: async (ctx, { sessionId, check, toBottom }): Promise<null> => {
     const config = botConfig();
     if (!config) return null;
     const token = await ctx.runMutation(internal.discordBoard.claimPushInternal, { sessionId });
     if (!token) {
       // Another update is running; a real change tries again shortly, a check waits for the next sync.
-      if (!check) await ctx.scheduler.runAfter(BUSY_RETRY_MS, internal.discordBoard.pushBoard, { sessionId });
+      if (!check) {
+        await ctx.scheduler.runAfter(BUSY_RETRY_MS, internal.discordBoard.pushBoard, {
+          sessionId,
+          ...(toBottom ? { toBottom: true } : {}),
+        });
+      }
       return null;
     }
     try {
       const target = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
       if (!target?.existing || target.receiptAt) return null;
-      if (!check && target.json === target.lastBoard) return null;
-      if (check && target.board.ended) return null;
+      if (!check && !toBottom && target.json === target.lastBoard) return null;
+      if ((check || toBottom) && target.board.ended) return null;
       const news = check ? { welcome: [], pingReader: false } : boardNews(target.lastBoard, target.board);
-      const repost = news.welcome.length > 0 || news.pingReader;
+      const repost = news.welcome.length > 0 || news.pingReader || Boolean(toBottom);
       let answer: unknown;
       try {
         answer = await callBot(`${config.base}/api/bookjourney/voice-room/board`, config.secret, {
