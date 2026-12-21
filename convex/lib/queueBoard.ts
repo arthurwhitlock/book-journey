@@ -23,7 +23,9 @@ const MAX_NAMES = 50;
 
 /** How long the thank-you message stays in the voice channel before the receipt replaces it. */
 export const RECEIPT_AFTER_MS = 2 * 60_000;
-const REFRESH_DELAY_MS = 1_000;
+// A short pause only gathers changes that land together (one click can run two
+// mutations); the message used to wait a full second after every change.
+const REFRESH_DELAY_MS = 150;
 
 export const queueBoardValidator = v.object({
   bookTitle: v.string(),

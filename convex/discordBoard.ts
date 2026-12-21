@@ -21,6 +21,11 @@ const RETRY_AFTER_REFUSAL_MS = 5 * 60_000;
 const START_GRACE_MS = 20_000;
 // How long one update may hold the message before another may take over.
 const PUSH_LEASE_MS = 30_000;
+// When the queue moved while an edit was on its way, the next edit follows at once.
+const FOLLOW_UP_MS = 150;
+// While another update holds the message: try again soon. The running update
+// also checks for newer changes when it finishes, so this is only a backstop.
+const BUSY_RETRY_MS = 1_000;
 
 /** The board, and the message it is posted in, if any. */
 export const boardInternal = internalQuery({
@@ -125,7 +130,7 @@ export const saveBoardInternal = internalMutation({
     await ctx.db.patch(row._id, { lastBoard: args.lastBoard, ...(moved ? { messageId: moved } : {}) });
     const session = await ctx.db.get(args.sessionId);
     if (session && JSON.stringify(await buildBoard(ctx, session)) !== args.lastBoard) {
-      await ctx.scheduler.runAfter(1_000, internal.discordBoard.pushBoard, { sessionId: args.sessionId });
+      await ctx.scheduler.runAfter(FOLLOW_UP_MS, internal.discordBoard.pushBoard, { sessionId: args.sessionId });
     }
     return null;
   },
@@ -216,7 +221,7 @@ export const pushBoard = internalAction({
     if (!token) {
       // Another update is running; a real change tries again shortly, a check waits for the next sync.
       if (!check) {
-        await ctx.scheduler.runAfter(2_000, internal.discordBoard.pushBoard, {
+        await ctx.scheduler.runAfter(BUSY_RETRY_MS, internal.discordBoard.pushBoard, {
           sessionId,
           ...(toBottom ? { toBottom: true } : {}),
         });
