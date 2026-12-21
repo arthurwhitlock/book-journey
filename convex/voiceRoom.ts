@@ -52,6 +52,9 @@ const SYNC_EVERY_MS = 20_000;
 const SEEN_WRITE_MS = 30_000;
 // Out of the channel this long: out of the queue, as with Leave the queue.
 const LEAVE_AFTER_MS = 45_000;
+// A website reader's page says it is open every 30 seconds; a background tab may slow that
+// to once a minute, so only this much silence counts as gone.
+const PAGE_QUIET_MS = 150_000;
 // A reader with a Discord account who never came into the channel, this long after joining.
 const NEVER_CAME_MS = 2 * 60_000;
 const SNOWFLAKE = /^\d{17,20}$/;
@@ -187,6 +190,9 @@ async function markPresence(
       continue;
     }
     if (item.status === "done") continue;
+    // Away because their session page went quiet, never seen in voice: they keep their
+    // place and come back when the page does (queue.seenOnSessionPageServer).
+    if (item.awaySince && !item.inVoiceAt) continue;
     // Gone for a while: out of the queue, as if they pressed Leave the queue.
     if (item.awaySince) {
       if (now - item.awaySince >= LEAVE_AFTER_MS) {
@@ -200,7 +206,16 @@ async function markPresence(
       // Discord account can be checked, and they get a little time to come in.
       if (now - item.joinedAt < NEVER_CAME_MS) continue;
       const profile = await ctx.db.get(item.userId);
-      if (!profile || !(await discordIdOfAuthUser(ctx, profile.authUserId))) continue;
+      if (!profile || !(await discordIdOfAuthUser(ctx, profile.authUserId))) {
+        // A website reader without Discord: here while their session page is open. When the
+        // page has gone quiet, they are passed over (the turn moves on if it was theirs).
+        if (item.pageSeenAt && now - item.pageSeenAt > PAGE_QUIET_MS) {
+          await ctx.db.patch(item._id, item.status === "reading" ? { status: "waiting", awaySince: now } : { awaySince: now });
+          if (item.status === "reading") leftReader = item;
+          changed = true;
+        }
+        continue;
+      }
       await ctx.db.patch(item._id, {
         status: "waiting",
         awaySince: item.awaySince ?? now,

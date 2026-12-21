@@ -743,6 +743,43 @@ export const setMySkipTagServer = mutation({
   },
 });
 
+const PAGE_SEEN_WRITE_MS = 20_000;
+
+/**
+ * The session page says it is open, about every 30 seconds. In a Discord voice
+ * session, readers who aren't in the voice channel count as here while this
+ * keeps coming (see voiceRoom.markPresence). A reader who was passed over
+ * because their page went quiet is back in turn as soon as it comes again.
+ */
+export const seenOnSessionPageServer = mutation({
+  args: { sessionId: v.id("sessions") },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const session = await ctx.db.get(sessionId);
+    if (!session || session.status !== "active") return null;
+    const profile = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
+    if (!profile) return null;
+    const item = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+      .unique();
+    if (!item || item.leftAt || item.status === "done") return null;
+    const now = Date.now();
+    // Away only because the page went quiet (never seen in voice): back in turn now.
+    if (item.awaySince && !item.inVoiceAt) {
+      await ctx.db.patch(item._id, { awaySince: undefined, pageSeenAt: now });
+      await clearExtraReaders(ctx, sessionId);
+      return null;
+    }
+    if (!item.pageSeenAt || now - item.pageSeenAt > PAGE_SEEN_WRITE_MS) {
+      await ctx.db.patch(item._id, { pageSeenAt: now });
+    }
+    return null;
+  },
+});
+
 export const getQueueServer = query({
   args: {
     sessionId: v.id("sessions"),
