@@ -11,6 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { copyText } from "@/lib/copyText";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -37,7 +38,8 @@ export function WordsQuickPanel({
   const recentWords = words.slice(0, 5);
 
   function handleCopy(wordId: string, word: string) {
-    void navigator.clipboard.writeText(word).then(() => {
+    void copyText(word).then((copied) => {
+      if (!copied) return;
       setCopiedId(wordId);
       setTimeout(() => setCopiedId(null), 1500);
     });

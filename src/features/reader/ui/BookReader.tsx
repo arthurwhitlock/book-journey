@@ -74,7 +74,7 @@ import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
-import { WordPopup } from "./WordPopup";
+import { useOpenWord, WordTools } from "./WordTools";
 
 const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
   ssr: false,
@@ -134,6 +134,10 @@ type BookReaderProps = {
   emptyAction?: ReactNode;
   /** Saves a looked-up word to the session. Without it the pop-up only explains. */
   onSaveWord?: (selection: SelectedWord) => Promise<void>;
+  /** Why words can't be saved right now, shown in place of the save button. */
+  saveWordHint?: string;
+  /** The words this person has saved, as `wordKey` spells them. */
+  savedWords?: ReadonlySet<string>;
   wordsSavedCount?: number;
   /** Lets a session ask where the page on screen starts, and open or read the book file. */
   readerRef?: RefObject<BookReaderHandle | null>;
@@ -186,6 +190,8 @@ export function BookReader({
   emptyDescription,
   emptyAction,
   onSaveWord,
+  saveWordHint,
+  savedWords,
   wordsSavedCount,
   readerRef,
   picking = false,
@@ -217,7 +223,9 @@ export function BookReader({
     setPresentRoot(presenting ? rootRef.current : null);
   }, [presenting]);
   const [pageInput, setPageInput] = useState("");
-  const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
+  const word = useOpenWord();
+  const { select: selectWord, close: closeWord } = word;
+  const wordOpen = word.open !== null;
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
@@ -283,10 +291,8 @@ export function BookReader({
         ? { name: bookName, size: bookSize, format: bookFormat }
         : null,
     );
-    setSelectedWord(null);
-  }, [bookName, bookSize, bookFormat]);
-
-  const closeWord = useCallback(() => setSelectedWord(null), []);
+    closeWord();
+  }, [bookName, bookSize, bookFormat, closeWord]);
 
   useEffect(() => {
     setPrefs(loadPrefs());
@@ -458,7 +464,7 @@ export function BookReader({
           break;
         case "Escape":
           // Escape closes a word's meaning or the full-screen part first, when one is open.
-          if (selectedWord || event.defaultPrevented) break;
+          if (wordOpen || event.defaultPrevented) break;
           if (presenting && !document.fullscreenElement) {
             event.preventDefault();
             setPresenting(false);
@@ -466,7 +472,7 @@ export function BookReader({
           break;
       }
     },
-    [presenting, selectedWord],
+    [presenting, wordOpen],
   );
 
   // While presenting, keys work wherever focus is.
@@ -1059,7 +1065,7 @@ export function BookReader({
           blurOutside={blurOutside}
           jumpToken={jumpToken}
           onFocusNormalized={onFocusNormalized}
-          onWordSelected={setSelectedWord}
+          onWordSelected={selectWord}
           onChapters={setChapters}
           onFocusText={onFocusText}
           picking={picking}
@@ -1088,10 +1094,11 @@ export function BookReader({
       ) : null}
       </div>
 
-      <WordPopup
-        selection={selectedWord}
-        onClose={closeWord}
+      <WordTools
+        word={word}
         onSave={onSaveWord}
+        saveHint={saveWordHint}
+        savedWords={savedWords}
         savedCount={wordsSavedCount}
         presenting={presenting}
         reducedMotion={reducedMotion}

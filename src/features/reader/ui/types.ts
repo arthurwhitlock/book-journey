@@ -43,7 +43,12 @@ export type SelectedWord = {
   context: string;
   /** Book language from its metadata, such as "en" or "tr". */
   language?: string;
+  /** Where the word is on screen, for the menu beside it. Without it the word card opens. */
+  rect?: ScreenRect;
 };
+
+/** A place in the window, in CSS pixels. */
+export type ScreenRect = { left: number; top: number; width: number; height: number };
 
 export type ReaderViewProps = {
   data: ArrayBuffer;
@@ -73,7 +78,8 @@ export type ReaderViewProps = {
   jumpToken?: number;
   /** A part that runs past a chapter's end, moved to where it really is. */
   onFocusNormalized?: (passage: FocusPassage) => void;
-  onWordSelected?: (selection: SelectedWord) => void;
+  /** A word was selected or right-clicked; null when the reader moved on from it. */
+  onWordSelected?: (selection: SelectedWord | null) => void;
   /** EPUB: the table of contents, once the book has one. */
   onChapters?: (chapters: ReaderChapter[]) => void;
   /** While true, a click or tap on a paragraph (EPUB) or page (PDF) picks where reading starts. */

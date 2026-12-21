@@ -1,84 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { BookmarkPlus, Check, ExternalLink, Sparkles, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { lookUpWord, type WordLookup } from "../lib/dictionary";
+import type { WordLookup } from "../lib/dictionary";
 import type { SelectedWord } from "./types";
+import type { SaveWordState } from "./useSaveWord";
+import type { WordSoundsState } from "./useWordSounds";
 import { WordSounds } from "./WordSounds";
 
 type WordPopupProps = {
-  selection: SelectedWord | null;
+  selection: SelectedWord;
+  /** Null while the word is being looked up. */
+  lookup: WordLookup | null;
+  sounds: WordSoundsState;
   onClose: () => void;
-  /** Saves the word to the room's word list. Left out on the solo reader. */
-  onSave?: (selection: SelectedWord) => Promise<void>;
+  /** Left out where words can't be saved, such as on the solo reader. */
+  saving?: SaveWordState;
+  /** Why the word can't be saved right now, such as not having joined. */
+  saveHint?: string;
   /** How many words this person has saved in the session. */
   savedCount?: number;
-  presenting?: boolean;
-  reducedMotion?: boolean;
+  presenting: boolean;
+  reducedMotion: boolean;
 };
 
-type SaveState = "idle" | "saving" | "saved" | "error";
-
+/** Everything about one word: its meanings, its sounds, and saving it. */
 export function WordPopup({
   selection,
+  lookup,
+  sounds,
   onClose,
-  onSave,
+  saving,
+  saveHint,
   savedCount,
-  presenting = false,
-  reducedMotion = false,
+  presenting,
+  reducedMotion,
 }: WordPopupProps) {
-  const [lookup, setLookup] = useState<WordLookup | null>(null);
-  const [isLooking, setIsLooking] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-
-  const word = selection?.word;
-  const language = selection?.language;
-
-  useEffect(() => {
-    if (!word) return;
-    let cancelled = false;
-    setLookup(null);
-    setSaveState("idle");
-    setIsLooking(true);
-    void lookUpWord(word, language)
-      .then((result) => {
-        if (!cancelled) setLookup(result);
-      })
-      .catch(() => {
-        if (!cancelled) setLookup({ word, language: null, senses: [], source: null, sourceUrl: null });
-      })
-      .finally(() => {
-        if (!cancelled) setIsLooking(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [word, language]);
-
-  useEffect(() => {
-    if (!selection) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [selection, onClose]);
-
-  if (!selection) return null;
-
-  const save = async () => {
-    if (!onSave || saveState === "saving" || saveState === "saved") return;
-    setSaveState("saving");
-    try {
-      await onSave(selection);
-      setSaveState("saved");
-    } catch {
-      setSaveState("error");
-    }
-  };
+  const saved = saving?.status === "saved";
 
   return (
     <aside
@@ -86,9 +46,9 @@ export function WordPopup({
       aria-modal="false"
       aria-label={`Meaning of ${selection.word}`}
       className={cn(
-        "absolute right-3 top-3 z-30 flex max-h-[min(70vh,32rem)] w-[min(22rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-xl",
+        "absolute right-3 top-3 z-30 flex max-h-[min(70vh,32rem,calc(100%-1.5rem))] w-[min(22rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-md border border-border bg-popover text-popover-foreground shadow-xl",
         !reducedMotion && "animate-in fade-in-0 slide-in-from-top-2 duration-200",
-        presenting && "right-5 top-20 text-base",
+        presenting && "right-5 top-20 max-h-[min(70vh,32rem,calc(100%-6.5rem))] text-base",
       )}
     >
       <header className="flex items-start gap-2 border-b border-border px-4 py-3">
@@ -113,16 +73,12 @@ export function WordPopup({
         </Button>
       </header>
 
-      <WordSounds
-        word={selection.word}
-        language={selection.language ?? lookup?.language ?? null}
-        meaning={isLooking ? undefined : lookup?.senses[0]?.definition}
-      />
+      <WordSounds sounds={sounds} meaning={lookup?.senses[0]?.definition} />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
-        {isLooking ? (
+        {lookup === null ? (
           <p className="text-muted-foreground">Looking it up…</p>
-        ) : lookup && lookup.senses.length > 0 ? (
+        ) : lookup.senses.length > 0 ? (
           <ol className="space-y-2.5">
             {lookup.senses.map((sense, index) => (
               <li key={index} className="leading-relaxed">
@@ -136,7 +92,7 @@ export function WordPopup({
           </ol>
         ) : (
           <p className="text-muted-foreground">
-            No meaning found for this word. You can still save it and talk about it together.
+            No meaning found for this word.{saving ? " You can still save it and talk about it together." : null}
           </p>
         )}
 
@@ -147,18 +103,20 @@ export function WordPopup({
         ) : null}
       </div>
 
-      <footer className="flex items-center gap-2 border-t border-border px-4 py-2.5">
-        {onSave ? (
+      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-4 py-2.5">
+        {saving ? (
           <Button
             type="button"
             size="sm"
-            variant={saveState === "saved" ? "secondary" : "default"}
-            onClick={() => void save()}
-            disabled={saveState === "saving" || saveState === "saved"}
+            variant={saved ? "secondary" : "default"}
+            onClick={saving.save}
+            disabled={saved || saving.busy}
           >
-            {saveState === "saved" ? <Check aria-hidden="true" /> : <BookmarkPlus aria-hidden="true" />}
-            {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : "Save to room words"}
+            {saved ? <Check aria-hidden="true" /> : <BookmarkPlus aria-hidden="true" />}
+            {saved ? "Saved" : saving.busy ? "Saving…" : "Save to room words"}
           </Button>
+        ) : saveHint ? (
+          <p className="text-xs text-muted-foreground">{saveHint}</p>
         ) : null}
         {typeof savedCount === "number" ? (
           <span
@@ -181,9 +139,9 @@ export function WordPopup({
         ) : lookup?.source ? (
           <span className="ml-auto text-xs text-muted-foreground">{lookup.source}</span>
         ) : null}
-        {saveState === "error" ? (
+        {saving?.message ? (
           <p role="alert" className="w-full text-xs text-destructive">
-            The word couldn&apos;t be saved. Try again.
+            {saving.message}
           </p>
         ) : null}
       </footer>
