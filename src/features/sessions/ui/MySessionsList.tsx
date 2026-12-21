@@ -775,9 +775,9 @@ export function MySessionsList() {
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Title, author or code"
+              placeholder="Title, author, code"
               aria-label="Search your sessions by title, author or invite code"
-              className="pl-9"
+              className="text-ellipsis pl-9"
             />
           </div>
           <SessionsFilterMenu
