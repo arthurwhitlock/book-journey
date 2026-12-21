@@ -4,22 +4,19 @@ import { useMutation, useQuery } from "convex/react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowUpDown,
-  ChevronRight,
+  BookOpen,
   Globe2,
   Grid3X3,
   LockKeyhole,
   MoreVertical,
   Pencil,
-  Radio,
   type LucideIcon,
   Rows3,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
-  StretchHorizontal,
   Trash2,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -48,19 +45,34 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  buildSessionInviteCodeFromSessionId,
-  buildSessionPathFromSessionId,
-} from "@/features/sessions/lib/inviteLinks";
+import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
 import { cn } from "@/lib/utils";
 import { bookSeedFromSession, type BookSeed } from "../lib/bookSeed";
+import {
+  countLabel,
+  deletionLabel,
+  listSessions,
+  readSortMode,
+  readStatusFilter,
+  sessionByline,
+  sessionTitle,
+  SORT_MODES,
+  STATUS_FILTERS,
+  summarizeSessions,
+  type SessionsSortMode,
+  type SessionStatusFilter,
+} from "../lib/sessionListing";
 import type { SessionListItem } from "../types";
 import { BookMenuItems } from "./BookMenuItems";
 import { CreateSessionModal } from "./CreateSessionModal";
@@ -68,23 +80,6 @@ import { api } from "../../../../convex/_generated/api";
 import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionsViewMode = "compact" | "grid";
-type SessionStatusFilter = "all" | "active" | "ended";
-type SessionsSortMode = "recent" | "title" | "active-first";
-
-function formatDateLabel(timestamp: number) {
-  const now = new Date();
-  const date = new Date(timestamp);
-
-  if (now.toDateString() === date.toDateString()) {
-    return "Today";
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(date);
-}
 
 function formatRelativeTimeLabel(timestamp: number, now: number) {
   const diff = Math.max(0, now - timestamp);
@@ -152,182 +147,130 @@ function ViewToggleButton({
   icon: Icon,
   label,
 }: ViewToggleButtonProps) {
-  const { itemShadow } = useThemeGlow();
   const isActive = mode === activeMode;
 
   return (
     <Button
       type="button"
-      size="sm"
-      variant={isActive ? "secondary" : "ghost"}
+      size="icon-sm"
+      variant="ghost"
+      aria-pressed={isActive}
+      aria-label={label}
+      title={label}
       onClick={() => onSelect(mode)}
       className={cn(
-        "h-8 flex-1 gap-1.5 rounded-lg px-2.5 text-xs sm:flex-none",
-        isActive
-          ? "border border-border bg-muted/70 text-foreground hover:bg-muted"
-          : "text-muted-foreground hover:text-foreground"
+        "size-7",
+        isActive ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground"
       )}
-      style={isActive ? { boxShadow: itemShadow } : undefined}
     >
-      <Icon className="size-3.5" />
-      {label}
+      <Icon className="size-4" aria-hidden="true" />
     </Button>
   );
 }
 
-type ControlButtonProps = {
-  active: boolean;
-  label: string;
-  icon?: LucideIcon;
-  onClick: () => void;
+type SessionsFilterMenuProps = {
+  status: SessionStatusFilter;
+  onStatusChange: (status: SessionStatusFilter) => void;
+  sort: SessionsSortMode;
+  onSortChange: (sort: SessionsSortMode) => void;
+  counts: Record<SessionStatusFilter, number>;
 };
 
-function ControlButton({
-  active,
-  label,
-  icon: Icon,
-  onClick,
-}: ControlButtonProps) {
-  const { itemShadow } = useThemeGlow();
+/** Filter and sort in one place. The button always says what is chosen. */
+function SessionsFilterMenu({
+  status,
+  onStatusChange,
+  sort,
+  onSortChange,
+  counts,
+}: SessionsFilterMenuProps) {
+  const statusLabel = STATUS_FILTERS.find((option) => option.value === status)?.label;
+  const sortLabel = SORT_MODES.find((option) => option.value === sort)?.label;
 
   return (
-    <Button
-      type="button"
-      size="xs"
-      variant={active ? "secondary" : "ghost"}
-      onClick={onClick}
-      className={cn(
-        "h-7 gap-1.5 rounded-lg px-2.5 text-xs",
-        active
-          ? "border border-border bg-card text-foreground hover:bg-muted"
-          : "text-muted-foreground hover:text-foreground"
-      )}
-      style={active ? { boxShadow: itemShadow } : undefined}
-    >
-      {Icon ? <Icon className="size-3.5" /> : null}
-      {label}
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={`Filter and sort. Showing: ${statusLabel}. Sorted by: ${sortLabel}`}
+        >
+          <SlidersHorizontal className="size-4" aria-hidden="true" />
+          <span className="hidden sm:inline">
+            {status === "all" ? sortLabel : `${statusLabel}, ${sortLabel}`}
+          </span>
+          {status !== "all" ? (
+            <span className="size-1.5 rounded-full bg-primary sm:hidden" aria-hidden="true" />
+          ) : null}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Show</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={status}
+          onValueChange={(value) => onStatusChange(readStatusFilter(value))}
+        >
+          {STATUS_FILTERS.map((option) => (
+            <DropdownMenuRadioItem key={option.value} value={option.value}>
+              {option.label}
+              <DropdownMenuShortcut className="tracking-normal">
+                {counts[option.value]}
+              </DropdownMenuShortcut>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Sort by</DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={sort}
+          onValueChange={(value) => onSortChange(readSortMode(value))}
+        >
+          {SORT_MODES.map((option) => (
+            <DropdownMenuRadioItem key={option.value} value={option.value}>
+              {option.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
-function StatusBadge({
-  status,
-  endedAt,
-  now,
-}: {
-  status: SessionListItem["status"];
-  endedAt?: number;
-  now: number;
-}) {
+function ActiveBadge({ className }: { className?: string }) {
   const { orb } = useThemeGlow();
 
-  if (status === "active") {
-    return (
-      <Badge className="rounded-sm border border-border bg-muted/70 px-2.5 text-xs text-foreground hover:bg-card">
-        <span
-          className="size-1.5 rounded-full"
-          style={{ backgroundColor: hexToRgba(orb, 0.85) }}
-        />
-        Active
-      </Badge>
-    );
-  }
-
-  const daysLeft =
-    endedAt !== undefined
-      ? Math.max(
-          0,
-          Math.ceil((endedAt + SEVEN_DAYS_MS - now) / (1000 * 60 * 60 * 24))
-        )
-      : null;
-
   return (
-    <div className="flex flex-col items-end gap-0.5">
-      <Badge variant="secondary" className="rounded-sm px-2.5 text-xs">
-        Ended
-      </Badge>
-      {daysLeft !== null ? (
-        <span className="whitespace-nowrap text-xs text-muted-foreground/65">
-          {daysLeft > 0 ? `Deletes in ${daysLeft}d` : "Deleting soon"}
-        </span>
-      ) : null}
-    </div>
+    <Badge
+      className={cn("border border-border bg-card/95 text-xs text-foreground", className)}
+    >
+      <span
+        className="size-1.5 rounded-full"
+        style={{ backgroundColor: hexToRgba(orb, 0.85) }}
+      />
+      Active
+    </Badge>
   );
 }
+
 function SessionCover({
-  session,
-  viewMode,
+  coverUrl,
+  className,
 }: {
-  session: SessionListItem;
-  viewMode: SessionsViewMode;
+  coverUrl?: string;
+  className?: string;
 }) {
-  const title = session.title ?? session.bookTitle;
-  const isCompact = viewMode === "compact";
-  const isGrid = viewMode === "grid";
-  const hasCover = Boolean(session.bookCoverUrl);
-
-  if (isCompact) {
-    return (
-      <div className="flex gap-3">
-        <div
-          className={cn(
-            "relative w-[96px] shrink-0 overflow-hidden rounded-md border border-border bg-linear-to-br from-muted via-muted/60 to-muted",
-            hasCover ? "bg-cover bg-center" : ""
-          )}
-          style={
-            hasCover
-              ? { backgroundImage: `url(${JSON.stringify(session.bookCoverUrl)})` }
-              : undefined
-          }
-        >
-          <div className="aspect-[3/4]" />
-          <div className="absolute inset-0 bg-linear-to-t from-black/55 via-black/10 to-transparent" />
-        </div>
-
-        <div className="min-w-0 flex-1 self-end">
-          <p className="line-clamp-2 text-base font-semibold tracking-tight text-foreground">
-            {title}
-          </p>
-          <p className="mt-1 line-clamp-1 text-sm text-muted-foreground/85">
-            {session.authorName
-              ? `by ${session.authorName}`
-              : session.bookTitle}
-          </p>
-          <p className="mt-2 text-xs uppercase tracking-[0.18em] text-muted-foreground/72">
-            Tap cover to enter
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div
+      aria-hidden="true"
       className={cn(
-        "relative overflow-hidden rounded-md border border-border bg-linear-to-br from-white/75 via-white/20 to-black/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]",
-        isGrid ? "aspect-[4/5] w-full" : "aspect-[8/4.6] w-full",
-        hasCover ? "bg-cover bg-center" : ""
+        "flex items-center justify-center bg-muted bg-cover bg-center text-muted-foreground/60",
+        className
       )}
       style={
-        hasCover
-          ? { backgroundImage: `url(${JSON.stringify(session.bookCoverUrl)})` }
-          : undefined
+        coverUrl ? { backgroundImage: `url(${JSON.stringify(coverUrl)})` } : undefined
       }
     >
-      <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/24 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 p-4">
-        <p className="line-clamp-2 text-lg font-semibold tracking-tight text-white">
-          {title}
-        </p>
-        <p className="mt-1 line-clamp-1 text-sm text-white/80">
-          {session.authorName ? `by ${session.authorName}` : session.bookTitle}
-        </p>
-        <p className="mt-3 text-xs font-medium uppercase tracking-[0.22em] text-white/62">
-          Open to see details
-        </p>
-      </div>
+      {coverUrl ? null : <BookOpen className="size-1/4 min-w-4" />}
     </div>
   );
 }
@@ -496,33 +439,40 @@ function EditSessionDialog({
   );
 }
 
+const SESSIONS_GRID_CLASS = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4";
+const SESSIONS_ROWS_CLASS =
+  "divide-y divide-border overflow-hidden rounded-md border border-border bg-card/75";
+
 function renderLoadingSkeleton(viewMode: SessionsViewMode) {
-  const skeletonGridClass =
-    viewMode === "grid" ? "grid gap-2.5 md:grid-cols-2" : "space-y-2.5";
+  if (viewMode === "compact") {
+    return (
+      <div className={SESSIONS_ROWS_CLASS}>
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={`sessions-skeleton-${index}`} className="flex items-center gap-3 px-3 py-2.5">
+            <Skeleton className="aspect-[3/4] w-10 shrink-0 rounded-sm" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
-    <div className={skeletonGridClass}>
-      {Array.from({ length: 3 }).map((_, index) => (
-        <Card
-          key={`sessions-skeleton-${index}`}
-          className={cn(
-            "border-border bg-card/75 px-4 py-4",
-            viewMode === "grid" ? "h-full" : ""
-          )}
-        >
-          <CardContent className="space-y-3 p-0">
-            <div className="flex items-center justify-between gap-2">
-              <Skeleton className="h-6 w-28 rounded-full" />
-              <Skeleton className="size-8 rounded-full" />
-            </div>
-            <Skeleton className="h-52 w-full rounded-md" />
-            <Skeleton className="h-12 w-full rounded-md" />
-          </CardContent>
-        </Card>
+    <div className={SESSIONS_GRID_CLASS}>
+      {Array.from({ length: 4 }).map((_, index) => (
+        <div key={`sessions-skeleton-${index}`} className="space-y-2">
+          <Skeleton className="aspect-[4/5] w-full rounded-md" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-3 w-1/2" />
+        </div>
       ))}
     </div>
   );
 }
+
 type SessionCardProps = {
   session: SessionListItem;
   viewMode: SessionsViewMode;
@@ -533,7 +483,7 @@ type SessionCardProps = {
 
 function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCardProps) {
   const deleteSession = useMutation(api.sessions.deleteSessionServer);
-  const { itemShadow, orb, isDark } = useThemeGlow();
+  const { itemShadow } = useThemeGlow();
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -554,131 +504,136 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
     }
   }
 
-  const isCompactView = viewMode === "compact";
-  const isGridView = viewMode === "grid";
+  const title = sessionTitle(session);
+  const byline = sessionByline(session);
+  const isActive = session.status === "active";
   const accessMeta = resolveAccessMeta(session.accessType);
   const AccessIcon = accessMeta.icon;
-  const participantCount = session.participantCount ?? 0;
+  const readers = countLabel(session.participantCount ?? 0, "reader");
+  const queued = session.activeQueueCount ? `${session.activeQueueCount} in queue` : null;
+  const timing = isActive
+    ? `Started ${formatRelativeTimeLabel(session.createdAt, now)}`
+    : `Ended ${formatRelativeTimeLabel(session.endedAt ?? session.createdAt, now)}`;
+  const deletion = isActive ? null : deletionLabel(session.endedAt, now);
+
+  const access = (
+    <span title={accessMeta.label} className="relative z-10 mt-px shrink-0">
+      <AccessIcon className="size-3.5" aria-hidden="true" />
+      <span className="sr-only">{accessMeta.label}</span>
+    </span>
+  );
+
+  // The title's link covers the whole card; only the menu sits above it.
+  const titleLink = (
+    <Link
+      href={buildSessionPathFromSessionId(session._id)}
+      className="after:absolute after:inset-0 after:rounded-md focus-visible:outline-none! focus-visible:after:outline-3 focus-visible:after:-outline-offset-3 focus-visible:after:outline-[var(--focus)]"
+    >
+      {title}
+    </Link>
+  );
+
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className={cn(
+            "z-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground",
+            viewMode === "grid"
+              ? "absolute right-2 top-2 bg-card/90 text-foreground hover:bg-card"
+              : "relative"
+          )}
+          aria-label={`Options for ${title}`}
+        >
+          <MoreVertical className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <BookMenuItems sessionId={session._id} onNewSession={onNewSession} />
+        <DropdownMenuSeparator />
+        {isActive ? (
+          <>
+            <DropdownMenuItem onSelect={() => setIsEditOpen(true)}>
+              <Pencil className="size-4" />
+              Edit details
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => setIsDeleteOpen(true)}
+        >
+          <Trash2 className="size-4" />
+          Delete session
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
-    <div className="group relative">
-      <Card
-        className={cn(
-          "relative isolate gap-0 overflow-hidden transition-all duration-250 hover:-translate-y-0.5 animate-in fade-in slide-in-from-bottom-1",
-          session.status === "active"
-            ? "border-border bg-card/90 hover:bg-card"
-            : "border-border bg-card/75 hover:bg-card/90",
-          isCompactView ? "px-3 py-3" : "px-4 py-4",
-          isGridView ? "h-full" : ""
-        )}
-        style={{
-          animationDelay: `${Math.min(index * 45, 180)}ms`,
-          boxShadow: itemShadow,
-        }}
-      >
-        <span
-          className={`pointer-events-none absolute left-0 top-0 h-full w-[2.5px] transition-opacity duration-300 ${
-            session.status === "active"
-              ? "opacity-90 group-hover:opacity-100"
-              : "opacity-70 group-hover:opacity-90"
-          }`}
-          style={{
-            backgroundColor: hexToRgba(
-              orb,
-              session.status === "active" ? 0.58 : 0.36
-            ),
-          }}
-        />
-
-        <CardContent className="relative z-10 p-0">
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge
-                  status={session.status}
-                  endedAt={session.endedAt}
-                  now={now}
-                />
-                <Badge
-                  variant="secondary"
-                  className="rounded-sm border border-border bg-muted/70 px-2 text-xs text-foreground"
-                >
-                  <AccessIcon className="size-3.5" />
-                  {accessMeta.label}
-                </Badge>
-              </div>
-
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0 rounded-full text-muted-foreground/55 hover:text-foreground"
-                    aria-label={`Options for ${session.title ?? session.bookTitle}`}
-                  >
-                    <MoreVertical className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-60">
-                  <BookMenuItems sessionId={session._id} onNewSession={onNewSession} />
-                  <DropdownMenuSeparator />
-                  {session.status === "active" ? (
-                    <>
-                      <DropdownMenuItem onSelect={() => setIsEditOpen(true)}>
-                        <Pencil className="size-4" />
-                        Edit details
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                    </>
-                  ) : null}
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => setIsDeleteOpen(true)}
-                  >
-                    <Trash2 className="size-4" />
-                    Delete session
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-
-            <Link
-              href={buildSessionPathFromSessionId(session._id)}
-              className="block"
-            >
-              <SessionCover session={session} viewMode={viewMode} />
-            </Link>
-
-            <div
-              className={cn(
-                "flex items-center justify-between gap-3 rounded-md border border-border bg-muted/70",
-                isCompactView ? "px-3 py-2.5" : "px-3.5 py-3"
-              )}
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">
-                  {participantCount} reader{participantCount === 1 ? "" : "s"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Started {formatRelativeTimeLabel(session.createdAt, now)}
-                  {session.status === "ended"
-                    ? ` • ${formatDateLabel(session.endedAt ?? session.createdAt)} archive`
-                    : ""}
-                </p>
-              </div>
-
-              <Link
-                href={buildSessionPathFromSessionId(session._id)}
-                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-foreground/72 transition-colors hover:text-foreground"
-              >
-                Open
-                <ChevronRight className="size-3.5" />
-              </Link>
-            </div>
+    <li className={viewMode === "grid" ? "min-w-0" : undefined}>
+      {viewMode === "compact" ? (
+        <div className="relative flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/50">
+          <SessionCover
+            coverUrl={session.bookCoverUrl}
+            className="aspect-[3/4] w-10 shrink-0 rounded-sm border border-border"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-foreground">{titleLink}</p>
+            {byline ? (
+              <p className="truncate text-xs text-muted-foreground">{byline}</p>
+            ) : null}
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              {access}
+              <span className="truncate">
+                {[readers, queued].filter(Boolean).join(" · ")}
+              </span>
+            </p>
           </div>
-        </CardContent>
-      </Card>
+          <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
+            {isActive ? <ActiveBadge /> : null}
+            {/* Phones keep the title readable; the start or end time needs a wider row. */}
+            <span className="hidden sm:inline">{timing}</span>
+            {deletion ? <span>{deletion}</span> : null}
+          </div>
+          {menu}
+        </div>
+      ) : (
+        <Card
+          className="relative isolate h-full gap-0 overflow-hidden bg-card/90 py-0 transition-all duration-250 hover:-translate-y-0.5 hover:bg-card animate-in fade-in slide-in-from-bottom-1"
+          style={{
+            animationDelay: `${Math.min(index * 45, 180)}ms`,
+            boxShadow: itemShadow,
+          }}
+        >
+          <SessionCover
+            coverUrl={session.bookCoverUrl}
+            className={cn("aspect-[4/5] w-full", isActive ? "" : "opacity-75")}
+          />
+          {isActive ? <ActiveBadge className="absolute left-2 top-2" /> : null}
+          {menu}
+          <CardContent className="flex flex-1 flex-col gap-0.5 p-3">
+            <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+              {titleLink}
+            </p>
+            {byline ? (
+              <p className="truncate text-xs text-muted-foreground">{byline}</p>
+            ) : null}
+            <div className="mt-auto pt-2 text-xs text-muted-foreground">
+              <p className="flex items-start gap-1.5">
+                {access}
+                <span>{[readers, queued].filter(Boolean).join(" · ")}</span>
+              </p>
+              <p>{timing}</p>
+              {deletion ? <p>{deletion}</p> : null}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <EditSessionDialog
         open={isEditOpen}
@@ -691,7 +646,7 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this session?</AlertDialogTitle>
             <AlertDialogDescription>
-              &quot;{session.title ?? session.bookTitle}&quot; and all its data
+              &quot;{title}&quot; and all its data
               (queue, words, participants) will be permanently deleted. This
               cannot be undone.
             </AlertDialogDescription>
@@ -710,9 +665,10 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </li>
   );
 }
+
 export function MySessionsList() {
   const sessions = useQuery(api.sessions.listMySessionsServer);
 
@@ -725,22 +681,18 @@ export function MySessionsList() {
     const stored = window.localStorage.getItem("sessions-view-mode");
     return stored === "compact" ? "compact" : "grid";
   });
-  const [statusFilter, setStatusFilter] = useState<SessionStatusFilter>(() => {
-    if (typeof window === "undefined") return "all";
-    const stored = window.localStorage.getItem("sessions-status-filter");
-    return stored === "all" || stored === "active" || stored === "ended"
-      ? stored
-      : "all";
-  });
-  const [sortMode, setSortMode] = useState<SessionsSortMode>(() => {
-    if (typeof window === "undefined") return "recent";
-    const stored = window.localStorage.getItem("sessions-sort-mode");
-    return stored === "recent" ||
-      stored === "title" ||
-      stored === "active-first"
-      ? stored
-      : "recent";
-  });
+  const [statusFilter, setStatusFilter] = useState<SessionStatusFilter>(() =>
+    typeof window === "undefined"
+      ? "all"
+      : readStatusFilter(window.localStorage.getItem("sessions-status-filter"))
+  );
+  const [sortMode, setSortMode] = useState<SessionsSortMode>(() =>
+    readSortMode(
+      typeof window === "undefined"
+        ? null
+        : window.localStorage.getItem("sessions-sort-mode")
+    )
+  );
 
   function handleViewModeChange(mode: SessionsViewMode) {
     setViewMode(mode);
@@ -757,10 +709,9 @@ export function MySessionsList() {
     window.localStorage.setItem("sessions-sort-mode", mode);
   }
 
-  function resetListingControls() {
+  function clearFilters() {
     setSearchQuery("");
     handleStatusFilterChange("all");
-    handleSortModeChange("recent");
   }
 
   useEffect(() => {
@@ -774,82 +725,18 @@ export function MySessionsList() {
   }, []);
 
   const normalizedSessions = useMemo(() => sessions ?? [], [sessions]);
-  const normalizedSearch = searchQuery.trim().toLowerCase();
-  const sessionSummary = useMemo(() => {
-    const active = normalizedSessions.filter(
-      (session) => session.status === "active"
-    ).length;
-    const ended = normalizedSessions.length - active;
-    const participantTotal = normalizedSessions.reduce(
-      (total, session) => total + (session.participantCount ?? 0),
-      0
-    );
-    const queueTotal = normalizedSessions.reduce(
-      (total, session) => total + (session.activeQueueCount ?? 0),
-      0
-    );
-
-    return {
-      total: normalizedSessions.length,
-      active,
-      ended,
-      participantTotal,
-      queueTotal,
-    };
-  }, [normalizedSessions]);
-
-  const filteredSessions = useMemo(() => {
-    const filtered = normalizedSessions.filter((session) => {
-      const matchesStatus =
-        statusFilter === "all" ? true : session.status === statusFilter;
-
-      if (!matchesStatus) {
-        return false;
-      }
-
-      if (!normalizedSearch) {
-        return true;
-      }
-
-      const searchFields = [
-        session.title,
-        session.bookTitle,
-        session.authorName,
-        session._id,
-        buildSessionInviteCodeFromSessionId(session._id),
-      ];
-
-      return searchFields.some(
-        (value) =>
-          typeof value === "string" &&
-          value.toLowerCase().includes(normalizedSearch)
-      );
-    });
-
-    filtered.sort((left, right) => {
-      switch (sortMode) {
-        case "title":
-          return (left.title ?? left.bookTitle).localeCompare(
-            right.title ?? right.bookTitle
-          );
-        case "active-first":
-          if (left.status !== right.status) {
-            return left.status === "active" ? -1 : 1;
-          }
-          return right.createdAt - left.createdAt;
-        case "recent":
-        default:
-          return right.createdAt - left.createdAt;
-      }
-    });
-
-    return filtered;
-  }, [normalizedSearch, normalizedSessions, sortMode, statusFilter]);
-
-  const hasActiveControls =
-    searchQuery.trim().length > 0 ||
-    statusFilter !== "all" ||
-    sortMode !== "recent";
+  const totals = useMemo(() => summarizeSessions(normalizedSessions), [normalizedSessions]);
+  const filteredSessions = useMemo(
+    () =>
+      listSessions(normalizedSessions, {
+        search: searchQuery,
+        status: statusFilter,
+        sort: sortMode,
+      }),
+    [normalizedSessions, searchQuery, sortMode, statusFilter]
+  );
+  const shown = useMemo(() => summarizeSessions(filteredSessions), [filteredSessions]);
+  const isFiltered = searchQuery.trim().length > 0 || statusFilter !== "all";
 
   if (sessions === undefined) {
     return renderLoadingSkeleton(viewMode);
@@ -876,63 +763,35 @@ export function MySessionsList() {
     );
   }
 
-  const sessionsWrapperClass =
-    viewMode === "grid"
-      ? "grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4  "
-      : "space-y-2.5";
-
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2.5 rounded-md border border-border bg-card/75 p-2.5">
-        <div className="grid gap-2 sm:grid-cols-3">
-          <div className="rounded-md border border-border bg-muted/70 px-3 py-3">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Hosted
-            </p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
-              {sessionSummary.total}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Total rooms in your library
-            </p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/70 px-3 py-3">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Active now
-            </p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
-              {sessionSummary.active}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {sessionSummary.ended} ended session
-              {sessionSummary.ended === 1 ? "" : "s"} archived
-            </p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/70 px-3 py-3">
-            <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Readers + queue
-            </p>
-            <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
-              {sessionSummary.participantTotal}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {sessionSummary.queueTotal} queued across your sessions
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search by title, book, author, or invite code..."
-              className="h-9 border-border bg-muted/70 pl-9 text-sm"
+              placeholder="Title, author, code"
+              aria-label="Search your sessions by title, author or invite code"
+              className="text-ellipsis pl-9"
             />
           </div>
-
-          <div className="grid w-full grid-cols-2 items-center rounded-md border border-border bg-muted/70 p-1 sm:inline-flex sm:w-auto">
+          <SessionsFilterMenu
+            status={statusFilter}
+            onStatusChange={handleStatusFilterChange}
+            sort={sortMode}
+            onSortChange={handleSortModeChange}
+            counts={{ all: totals.total, active: totals.active, ended: totals.ended }}
+          />
+          <div
+            role="group"
+            aria-label="View"
+            className="flex h-9 shrink-0 items-center gap-0.5 rounded-md border border-border px-1"
+          >
             <ViewToggleButton
               mode="grid"
               activeMode={viewMode}
@@ -944,80 +803,31 @@ export function MySessionsList() {
               mode="compact"
               activeMode={viewMode}
               onSelect={handleViewModeChange}
-              icon={StretchHorizontal}
+              icon={Rows3}
               label="Compact"
             />
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Filter
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/70 p-1">
-              <ControlButton
-                active={statusFilter === "all"}
-                label={`All (${sessionSummary.total})`}
-                onClick={() => handleStatusFilterChange("all")}
-              />
-              <ControlButton
-                active={statusFilter === "active"}
-                label={`Active (${sessionSummary.active})`}
-                onClick={() => handleStatusFilterChange("active")}
-              />
-              <ControlButton
-                active={statusFilter === "ended"}
-                label={`Ended (${sessionSummary.ended})`}
-                onClick={() => handleStatusFilterChange("ended")}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Sort
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/70 p-1">
-              <ControlButton
-                active={sortMode === "recent"}
-                label="Recent"
-                icon={ArrowUpDown}
-                onClick={() => handleSortModeChange("recent")}
-              />
-              <ControlButton
-                active={sortMode === "active-first"}
-                label="Active first"
-                icon={Radio}
-                onClick={() => handleSortModeChange("active-first")}
-              />
-              <ControlButton
-                active={sortMode === "title"}
-                label="A-Z"
-                icon={Rows3}
-                onClick={() => handleSortModeChange("title")}
-              />
-            </div>
-
-            {hasActiveControls ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                className="h-7 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground"
-                onClick={resetListingControls}
-              >
-                <X className="size-3.5" />
-                Reset
-              </Button>
-            ) : null}
-          </div>
+        <div className="flex min-h-6 items-center gap-2 px-1 text-xs text-muted-foreground">
+          <p>
+            {[
+              isFiltered
+                ? `${shown.total} of ${countLabel(totals.total, "session")}`
+                : countLabel(totals.total, "session"),
+              statusFilter === "all" ? `${shown.active} active` : null,
+              countLabel(shown.readers, "reader"),
+              `${shown.queued} in queue`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {isFiltered ? (
+            <Button type="button" size="xs" variant="ghost" onClick={clearFilters}>
+              Clear
+            </Button>
+          ) : null}
         </div>
-
-        <p className="px-1 text-xs text-muted-foreground">
-          Showing {filteredSessions.length} of {normalizedSessions.length}{" "}
-          sessions
-        </p>
       </div>
 
       {filteredSessions.length === 0 ? (
@@ -1038,7 +848,12 @@ export function MySessionsList() {
         </Card>
       ) : null}
 
-      <div className={sessionsWrapperClass}>
+      <ul
+        className={cn(
+          viewMode === "grid" ? SESSIONS_GRID_CLASS : SESSIONS_ROWS_CLASS,
+          filteredSessions.length === 0 && "hidden"
+        )}
+      >
         {filteredSessions.map((session, index) => (
           <SessionCard
             key={session._id}
@@ -1052,7 +867,7 @@ export function MySessionsList() {
             }}
           />
         ))}
-      </div>
+      </ul>
 
       <CreateSessionModal
         open={createOpen}

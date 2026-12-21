@@ -10,8 +10,10 @@ import {
   findTextBlocks,
   type FocusPassage,
   isClutterSection,
+  partFrom,
+  partialWords,
+  rangeOfWords,
   samePassage,
-  sentenceEnd,
 } from "../lib/passage";
 import {
   type HighlightColor,
@@ -24,6 +26,7 @@ import {
   savePosition,
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
+import { DEFAULT_PART_WORDS } from "../lib/readingParts";
 import { playReaderSound } from "../lib/readerSounds";
 import { sentenceAround, wordFrom } from "../lib/wordSelection";
 import type { ReaderViewProps } from "./types";
@@ -40,8 +43,6 @@ const PICKING_CLASS = "bj-picking";
 const pickListening = new WeakSet<Document>();
 
 const OPEN_TIMEOUT_MS = 30000;
-/** The server takes parts up to 80 paragraphs long; stay well inside that. */
-const MAX_PART_BLOCKS = 60;
 /** How many empty pages in a row a turn skips over. */
 const MAX_BLANK_SKIPS = 3;
 
@@ -139,6 +140,10 @@ function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean
 
 /** Name of the CSS highlight that marks words already read aloud. */
 const READ_ALOUD_HIGHLIGHT = "bj-read-aloud";
+
+/** The words of a shared paragraph that are in the part, and those that aren't. */
+const PART_HIGHLIGHT = "bj-part";
+const PART_OUTSIDE_HIGHLIGHT = "bj-part-outside";
 
 type HighlightWindow = Window & {
   CSS?: { highlights?: Map<string, unknown> };
@@ -277,6 +282,8 @@ html.${PICKING_CLASS} [${BLOCK_ATTR}]:hover {
   box-shadow: 0 0 0 0.3em ${mark} !important;
   border-radius: 0.15em;
 }
+::highlight(${PART_HIGHLIGHT}) { background-color: ${mark}; }
+::highlight(${PART_OUTSIDE_HIGHLIGHT}) { color: transparent; text-shadow: 0 0 0.55em ${haze}; }
 `;
 }
 
@@ -297,8 +304,16 @@ function blocksOf(doc: Document): Element[] {
   return blocks;
 }
 
-/** Where a paragraph's text starts. epub.js looks for the paragraph itself in a wrong way and logs an error. */
-function startOf(contents: Contents, block: Element) {
+/**
+ * Where a paragraph's text starts, or a later word of it. epub.js looks for the paragraph
+ * itself in a wrong way and logs an error.
+ */
+function startOf(contents: Contents, block: Element, word = 0) {
+  const from = word > 0 ? rangeOfWords(block, word) : null;
+  if (from) {
+    from.collapse(true);
+    return contents.cfiFromRange(from);
+  }
   const text = contents.document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode();
   if (!text) return contents.cfiFromNode(block);
   const range = contents.document.createRange();
@@ -327,6 +342,7 @@ export function EpubView({
   onError,
   controlRef,
   focus,
+  partWords = DEFAULT_PART_WORDS,
   blurOutside = false,
   highlight = "yellow",
   highlightStrength = "medium",
@@ -425,15 +441,40 @@ export function EpubView({
     }
 
     const section = contents.sectionIndex;
+    const win = contents.window as HighlightWindow;
+    // Browsers without CSS highlights mark a shared paragraph whole.
+    const highlights = win.Highlight ? win.CSS?.highlights : undefined;
+    const inside: Range[] = [];
+    const outside: Range[] = [];
     blocksOf(doc).forEach((element, index) => {
       const inFocus =
         Boolean(active) && active!.section === section && index >= active!.start && index <= active!.end;
       const dim = Boolean(active) && blur && !inFocus;
-      if (inFocus) element.setAttribute(FOCUS_ATTR, "");
+      const shared = inFocus && highlights ? partialWords(active!, index) : null;
+      if (shared) {
+        const { from, to } = shared;
+        const range = rangeOfWords(element, from, to);
+        if (range) inside.push(range);
+        if (blur) {
+          const before = from > 0 ? rangeOfWords(element, 0, from) : null;
+          const after = to !== undefined ? rangeOfWords(element, to) : null;
+          if (before) outside.push(before);
+          if (after) outside.push(after);
+        }
+      }
+      if (inFocus && !shared) element.setAttribute(FOCUS_ATTR, "");
       else element.removeAttribute(FOCUS_ATTR);
       if (dim) element.setAttribute(DIM_ATTR, "");
       else element.removeAttribute(DIM_ATTR);
     });
+    if (!highlights || !win.Highlight) return;
+    for (const [name, ranges] of [
+      [PART_HIGHLIGHT, inside],
+      [PART_OUTSIDE_HIGHLIGHT, pickRef.current.picking ? [] : outside],
+    ] as const) {
+      if (ranges.length > 0) highlights.set(name, new win.Highlight(...ranges));
+      else highlights.delete(name);
+    }
   }
 
   function applyFocusEverywhere() {
@@ -570,7 +611,7 @@ export function EpubView({
             pendingJumpRef.current = null;
             const target = blocksOf(contents.document)[pending.start];
             if (target) {
-              const cfi = startOf(contents, target);
+              const cfi = startOf(contents, target, pending.startWord);
               window.setTimeout(() => void placeRef.current?.goTo(cfi), 0);
             }
           }
@@ -797,23 +838,21 @@ export function EpubView({
     }
   }
 
-  /** Move a part that runs past the end of a chapter into the chapters after it. */
+  /**
+   * The part that starts where `passage` does, with its end worked out from the wanted
+   * length. A start past the end of a chapter moves into the chapters after it.
+   */
   async function normalizePassage(passage: FocusPassage): Promise<FocusPassage> {
     const book = bookRef.current;
     const total = (book?.spine as unknown as { length?: number } | undefined)?.length ?? 0;
     if (!book || total === 0) return passage;
-    let { section, start, end } = passage;
-    while (section < total) {
-      const blocks = await chapterBlocks(section);
-      const count = blocks.length;
-      if (start < count) {
-        // Finish the sentence (and the stanza or song it runs through) before the part ends.
-        const last = sentenceEnd(blocks, start, Math.min(end, count - 1));
-        return { section, start, end: Math.min(last, start + MAX_PART_BLOCKS - 1) };
-      }
-      start -= count;
-      end -= count;
-      section += 1;
+    let from = passage;
+    while (from.section < total) {
+      const blocks = await chapterBlocks(from.section);
+      const part = partFrom(blocks, from, partWords);
+      if (part) return part;
+      const start = Math.max(0, from.start - blocks.length);
+      from = { section: from.section + 1, start, end: start };
     }
     // Past the end of the book: stay on its last paragraph.
     for (let index = total - 1; index >= 0; index -= 1) {
@@ -826,32 +865,44 @@ export function EpubView({
   const focusSection = focus?.section;
   const focusStart = focus?.start;
   const focusEnd = focus?.end;
+  const focusStartWord = focus?.startWord;
+  const focusEndWord = focus?.endWord;
   const requestedKey =
     focusSection === undefined || focusStart === undefined || focusEnd === undefined
       ? null
-      : `${focusSection}:${focusStart}:${focusEnd}`;
+      : `${focusSection}:${focusStart}:${focusEnd}:${focusStartWord ?? 0}:${focusEndWord ?? 0}:${partWords}`;
 
   useEffect(() => {
     if (!isReady) return;
-    if (focusSection === undefined || focusStart === undefined || focusEnd === undefined) {
+    if (
+      requestedKey === null ||
+      focusSection === undefined ||
+      focusStart === undefined ||
+      focusEnd === undefined
+    ) {
       setResolvedFocus(null);
       setResolvedFromKey(null);
       return;
     }
-    const requested = { section: focusSection, start: focusStart, end: focusEnd };
-    const key = `${focusSection}:${focusStart}:${focusEnd}`;
+    const requested: FocusPassage = {
+      section: focusSection,
+      start: focusStart,
+      end: focusEnd,
+      startWord: focusStartWord,
+      endWord: focusEndWord,
+    };
     let cancelled = false;
     void normalizePassage(requested).then((normalized) => {
       if (cancelled) return;
       setResolvedFocus((current) => (samePassage(current, normalized) ? current : normalized));
-      setResolvedFromKey(key);
+      setResolvedFromKey(requestedKey);
       if (!samePassage(normalized, requested)) onFocusNormalizedRef.current?.(normalized);
     });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, focusSection, focusStart, focusEnd]);
+  }, [isReady, requestedKey]);
 
   // Hand the part's text up, read from the file itself, for the reader's own view of it.
   useEffect(() => {
@@ -868,7 +919,12 @@ export function EpubView({
         const doc = (await (section.load(book.load.bind(book)) as unknown as Promise<Document>)) ?? null;
         if (cancelled) return;
         const blocks = findTextBlocks(rootOf(doc)).slice(resolvedFocus.start, resolvedFocus.end + 1);
-        const paragraphs = blocks.map(blockText).filter(Boolean);
+        const paragraphs = blocks
+          .map((block, offset) => {
+            const shared = partialWords(resolvedFocus, resolvedFocus.start + offset);
+            return shared ? blockText(block, shared.from, shared.to) : blockText(block);
+          })
+          .filter(Boolean);
         onFocusTextRef.current?.(paragraphs.length > 0 ? paragraphs : null, languageRef.current);
       } catch {
         if (!cancelled) onFocusTextRef.current?.(null);
@@ -915,7 +971,7 @@ export function EpubView({
     if (shown) {
       const target = blocksOf(shown.document)[resolvedFocus.start];
       if (target) {
-        void placeRef.current?.goTo(startOf(shown, target));
+        void placeRef.current?.goTo(startOf(shown, target, resolvedFocus.startWord));
         return;
       }
     }

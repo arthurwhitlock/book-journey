@@ -49,6 +49,42 @@ export function bookKeyOf(title: string, authorName?: string) {
   return `${title.trim().toLowerCase()}|${(authorName ?? "").trim().toLowerCase()}`;
 }
 
+/** A room you are in that shares this book's file. */
+export function sharedRoomOf(book: MyBook) {
+  return book.sessions.find((s) => s.live && s.role !== "open" && s.format);
+}
+
+/** Who is reading the book now, or null when nobody is. */
+export function liveHeadingOf(book: MyBook) {
+  const live = book.sessions.filter((s) => s.live);
+  if (live.some((s) => s.role === "host")) return "You're hosting it · live";
+  return live.length ? "Being read together · live" : null;
+}
+
+/** Where the book's file is, or an empty string when it has none. */
+export function fileNoteOf(book: MyBook, hasFile: boolean) {
+  return hasFile ? "Its file is on this device." : book.file ? "Its file is on another device." : "";
+}
+
+/** One line about a session: who hosts it, who reads, who waits. */
+export function describeSession(session: BookSession) {
+  if (!session.live) return "Ended";
+  const parts: string[] = [];
+  if (session.role === "host") parts.push("You host it");
+  else if (session.hostName) parts.push(`Hosted by ${session.hostName}`);
+  if (session.readingNow) parts.push(`${session.readingNow} is reading`);
+  else if (session.readers !== undefined) parts.push(`${session.readers} ${session.readers === 1 ? "reader" : "readers"}`);
+  if (session.waiting) parts.push(`${session.waiting} in line`);
+  // Said in words, so a code asked for on joining is no surprise.
+  if (session.needsPasscode && session.role === "open") parts.push("Needs the host's code");
+  return parts.join(" · ");
+}
+
+/** What the button to go into a session says. */
+export function sessionActionLabel(session: BookSession) {
+  return session.role === "open" ? "Join" : session.live ? "Enter" : "Open";
+}
+
 type SessionFileFields = {
   sharedBook?: { format: "epub" | "pdf"; storageId?: string };
   passage?: { section: number; start: number; end: number };

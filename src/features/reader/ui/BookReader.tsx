@@ -113,6 +113,8 @@ type BookReaderProps = {
   className?: string;
   /** The part being read in a session; outside it the page can be blurred. */
   focus?: FocusPassage | null;
+  /** EPUB: about how many words one reader's part has. */
+  partWords?: number;
   blurOutside?: boolean;
   /** Changes when the page should turn to `focus`. */
   jumpToken?: number;
@@ -172,6 +174,7 @@ export function BookReader({
   fill = false,
   className,
   focus,
+  partWords,
   blurOutside = false,
   jumpToken,
   onFocusNormalized,
@@ -1052,6 +1055,7 @@ export function BookReader({
           onStatus={setStatus}
           onError={handleViewError}
           focus={focus}
+          partWords={partWords}
           blurOutside={blurOutside}
           jumpToken={jumpToken}
           onFocusNormalized={onFocusNormalized}

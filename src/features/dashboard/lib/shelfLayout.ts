@@ -57,3 +57,33 @@ export function placeBooks(items: SizedBook[]): Map<string, ShelfPlace> {
   }
   return places;
 }
+
+/** The blank notebook that adds a book; it stands before the first book. */
+export const ADD_ITEM = { id: "create:add", kind: "create", seed: 1 } as const satisfies SizedBook;
+
+function hashSeed(id: string) {
+  let h = 0;
+  for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+export const BOOK_PREFIX = "book:";
+
+/** How one of the viewer's books stands on the shelves, from its key. */
+export function shelfItemOf(bookKey: string) {
+  return { id: `${BOOK_PREFIX}${bookKey}`, kind: "book", seed: hashSeed(bookKey) } as const satisfies SizedBook;
+}
+
+/**
+ * The same split without the room: the books on the My Books case, and the ones on the
+ * More books case. Books past the last shelf, which the room leaves out, are in `more`.
+ */
+export function splitShelves<T extends { key: string }>(books: T[]): { mine: T[]; more: T[] } {
+  const places = placeBooks([ADD_ITEM, ...books.map((book) => shelfItemOf(book.key))]);
+  const mine: T[] = [];
+  const more: T[] = [];
+  for (const book of books) {
+    (places.get(shelfItemOf(book.key).id)?.shelf === "mine" ? mine : more).push(book);
+  }
+  return { mine, more };
+}

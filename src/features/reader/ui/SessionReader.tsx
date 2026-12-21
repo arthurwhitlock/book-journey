@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { type FocusPassage, type PassageAnchor, samePassage } from "../lib/passage";
+import { DEFAULT_PART_WORDS } from "../lib/readingParts";
 import type { StoredBook } from "../lib/readerStorage";
 import { bookId, downloadRoomBook, sameBook } from "../lib/roomBook";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
@@ -129,7 +130,15 @@ export function SessionReader({
   const autoSharedRef = useRef<string | null>(null);
   const passage = reading?.passage ?? null;
   const focus: FocusPassage | null =
-    bookMatches && passage ? { section: passage.section, start: passage.start, end: passage.end } : null;
+    bookMatches && passage
+      ? {
+          section: passage.section,
+          start: passage.start,
+          end: passage.end,
+          startWord: passage.startWord,
+          endWord: passage.endWord,
+        }
+      : null;
   const viewerIsReading = Boolean(reading?.viewerIsReading);
   const canMovePart = !isSessionEnded && (isHostOrMod || viewerIsReading);
   const blurOutside = Boolean(reading?.focusBlur) && Boolean(focus);
@@ -160,10 +169,14 @@ export function SessionReader({
   const pace: ReadingPace = reading?.readingPace ?? DEFAULT_READING_PACE;
   const wordCount = useMemo(() => (focusText ? countWords(focusText) : 0), [focusText]);
   const requiredMs = viewerIsReading && !isSessionEnded ? requiredReadingMs(wordCount, pace) : 0;
+  // Where the part starts. Several parts can start in one long paragraph.
+  const focusKey = focus
+    ? `${focus.section}:${focus.start}${focus.startWord ? `:${focus.startWord}` : ""}`
+    : null;
   // One key per turn and part, so a reload keeps the time already spent reading.
   const turnKey =
     viewerIsReading && focus && viewerUserId
-      ? `bj-turn:${sessionId}:${viewerUserId}:${focus.section}:${focus.start}`
+      ? `bj-turn:${sessionId}:${viewerUserId}:${focusKey}`
       : null;
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null);
   useEffect(() => {
@@ -201,7 +214,6 @@ export function SessionReader({
   // and part, and the bar's button opens it again.
   const [closedTurnViewKey, setClosedTurnViewKey] = useState<string | null>(null);
   const hasFocusText = Boolean(focusText && focusText.length > 0);
-  const focusKey = focus ? `${focus.section}:${focus.start}` : null;
   const ownTurnViewKey =
     !isSessionEnded && turnKey && hasFocusText ? `own:${turnKey}` : null;
   const sharedTurnViewKey =
@@ -293,18 +305,32 @@ export function SessionReader({
     void run("finish", () => finishMyTurn({ sessionId }), "Your turn couldn't be finished.");
   }, [busy, doneLocked, finishMyTurn, remainingMs, run, sessionId]);
 
-  // A part that runs past a chapter's end is moved by the devices that may move it.
+  // Where a part ends, and a part that runs past a chapter's end, is worked out by the
+  // devices that may move it, because only they have the text.
   // Every device works it out the same way from the same file, so writes agree.
   const handleNormalized = useCallback(
     (normalized: FocusPassage) => {
       if (!canMovePart || !passage) return;
       if (samePassage(normalized, passage)) return;
-      void setPassage({ sessionId, ...normalized }).catch(() => {});
+      void setPassage({
+        sessionId,
+        ...normalized,
+        startWord: normalized.startWord ?? 0,
+        workedOutFrom: {
+          section: passage.section,
+          start: passage.start,
+          startWord: passage.startWord ?? 0,
+        },
+      }).catch(() => {});
     },
     [canMovePart, passage, sessionId, setPassage],
   );
 
   const passageSize = reading?.passageSize ?? 1;
+  const partWords = reading?.passageWords ?? DEFAULT_PART_WORDS;
+  const isPdf = sharedBook?.format === "pdf";
+  // For an EPUB the devices work out the end from the length in words.
+  const endFrom = useCallback((start: number, pdf: boolean) => (pdf ? start + passageSize - 1 : start), [passageSize]);
 
   // The host or reader picks the paragraph (EPUB) or page (PDF) where reading starts.
   const [picking, setPicking] = useState(false);
@@ -331,14 +357,15 @@ export function SessionReader({
             sessionId,
             section: anchor.section,
             start: anchor.start,
-            end: anchor.start + passageSize - 1,
+            startWord: 0,
+            end: endFrom(anchor.start, isPdf),
           });
           toast.success("Reading starts there.", { id: "pick-start" });
         },
         "The starting point couldn't be set.",
       );
     },
-    [passageSize, run, sessionId, setPassage],
+    [endFrom, isPdf, run, sessionId, setPassage],
   );
 
   /**
@@ -380,10 +407,11 @@ export function SessionReader({
         sessionId,
         section: anchor.section,
         start: anchor.start,
-        end: anchor.start + passageSize - 1,
+        startWord: 0,
+        end: endFrom(anchor.start, book.format === "pdf"),
       }).catch(() => {});
     }
-  }, [bookMatches, generateUploadUrl, passage, passageSize, sessionId, setPassage, shareBook]);
+  }, [bookMatches, generateUploadUrl, passage, endFrom, sessionId, setPassage, shareBook]);
 
   /** Open a book from My Books; the host's goes to the room like any opened file. */
   const openShelfBook = useCallback((book: StoredBook) => {
@@ -440,14 +468,29 @@ export function SessionReader({
     return words.filter((word) => word.userId === viewerUserId).length;
   }, [words, viewerUserId]);
 
-  const formatLabel = sharedBook?.format === "pdf" ? "page" : "paragraph";
   const partLabel = focus
-    ? sharedBook?.format === "pdf"
+    ? isPdf
       ? focus.start === focus.end
         ? `Page ${focus.start}`
         : `Pages ${focus.start}–${focus.end}`
-      : `${focus.end - focus.start + 1} ${focus.end === focus.start ? "paragraph" : "paragraphs"}`
+      : wordCount > 0
+        ? `${wordCount} ${wordCount === 1 ? "word" : "words"}`
+        : null
     : null;
+  // One step shorter or longer for each reader's part: pages for a PDF, words for an EPUB.
+  const partSize = isPdf
+    ? { now: passageSize, step: 1, min: 1, max: 20, unit: "page" }
+    : { now: partWords, step: 50, min: 50, max: 600, unit: "word" };
+  const partSizeText = `${isPdf ? "" : "About "}${partSize.now} ${partSize.unit}${partSize.now === 1 ? "" : "s"} per turn`;
+  const partStepText = isPdf ? "One page" : `${partSize.step} words`;
+  const changePartSize = (direction: -1 | 1) => {
+    const size = Math.min(partSize.max, Math.max(partSize.min, partSize.now + direction * partSize.step));
+    void run(
+      "size",
+      () => setSettings({ sessionId, ...(isPdf ? { passageSize: size } : { passageWords: size }) }),
+      "The part size couldn't change.",
+    );
+  };
 
   const canShare = isHostOrMod && !isSessionEnded && Boolean(openedBook);
   const shareLabel = !sharedBook
@@ -643,35 +686,27 @@ export function SessionReader({
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel>
-                      {passageSize} {passageSize === 1 ? formatLabel : `${formatLabel}s`} per turn
+                      {partSizeText}
                     </DropdownMenuLabel>
                     <DropdownMenuItem
-                      disabled={busy !== null || passageSize <= 1}
+                      disabled={busy !== null || partSize.now <= partSize.min}
                       onSelect={(event) => {
                         keepOpen(event);
-                        void run(
-                          "size",
-                          () => setSettings({ sessionId, passageSize: passageSize - 1 }),
-                          "The part size couldn't change.",
-                        );
+                        changePartSize(-1);
                       }}
                     >
                       <Minus aria-hidden="true" />
-                      One {formatLabel} less
+                      {partStepText} less
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      disabled={busy !== null || passageSize >= 20}
+                      disabled={busy !== null || partSize.now >= partSize.max}
                       onSelect={(event) => {
                         keepOpen(event);
-                        void run(
-                          "size",
-                          () => setSettings({ sessionId, passageSize: passageSize + 1 }),
-                          "The part size couldn't change.",
-                        );
+                        changePartSize(1);
                       }}
                     >
                       <Plus aria-hidden="true" />
-                      One {formatLabel} more
+                      {partStepText} more
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuCheckboxItem
@@ -831,6 +866,7 @@ export function SessionReader({
       className={className}
       currentReaderName={currentReader?.name ?? null}
       focus={focus}
+      partWords={partWords}
       blurOutside={blurOutside}
       jumpToken={focus ? jumpToken : undefined}
       onFocusNormalized={handleNormalized}
@@ -878,7 +914,7 @@ export function SessionReader({
     {showTurnView ? (
       <TurnFocusView
         paragraphs={focusText}
-        partLabel={partLabel}
+        partLabel={isPdf ? partLabel : null}
         wordCount={wordCount}
         requiredMs={requiredMs}
         remainingMs={remainingMs}

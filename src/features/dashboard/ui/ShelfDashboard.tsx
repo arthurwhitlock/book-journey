@@ -1,31 +1,18 @@
 "use client";
 
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useQuery } from "convex/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidate } from "@react-three/fiber";
 import { BookOpen, BookX, ChevronLeft, ChevronRight, Library, Pencil, Plus, Trash2, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
-import { toast } from "sonner";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import {
-  bookKeyFor,
-  detectFormat,
-  listLibraryFileIds,
-  MAX_BOOK_BYTES,
-  removeLibraryFile,
-  saveLibraryFile,
-} from "@/features/reader/lib/readerStorage";
 import { loadOrDownloadLibraryFile } from "@/features/reader/lib/serverBookFile";
 import { CreateSessionModal } from "@/features/sessions/ui/CreateSessionModal";
-import {
-  buildSessionInviteUrl,
-  buildSessionPathFromSessionId,
-  buildSoloReadPathFromSessionId,
-} from "@/features/sessions/lib/inviteLinks";
+import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import type { BookSeed } from "@/features/sessions/lib/bookSeed";
 import {
   hoverRoomBook,
@@ -36,13 +23,13 @@ import {
   stopRoomAmbience,
 } from "../lib/roomSounds";
 import { loadBookInside, titlesMatch, type BookInsideText } from "../lib/bookInside";
-import { collectMyBooks, collectSessions, type MyBook } from "../lib/myBooks";
-import { placeBooks } from "../lib/shelfLayout";
+import { seedOf, useMyBooks, type BookDetails } from "../hooks/useMyBooks";
+import { fileNoteOf, liveHeadingOf, sharedRoomOf, type MyBook } from "../lib/myBooks";
+import { ADD_ITEM, BOOK_PREFIX, placeBooks, shelfItemOf } from "../lib/shelfLayout";
 import type { ShelfBookItem, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
 import { layoutInsidePages } from "../three/shelfTextures";
 import { AddBookDialog } from "./AddBookDialog";
-import { userErrorMessage } from "@/lib/errorMessage";
-import { SessionNotebook, type BookDetails } from "./SessionNotebook";
+import { SessionNotebook } from "./SessionNotebook";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -52,12 +39,6 @@ const ShelfStage = lazy(() => import("../three/ShelfStage"));
 /** How close the camera starts to a bookcase you look at (0 far, 1 close). */
 const FOCUS_ZOOM = 0.55;
 const ZOOM_STEP = 0.2;
-
-function hashSeed(id: string) {
-  let h = 0;
-  for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return h;
-}
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -73,17 +54,6 @@ function useReducedMotion() {
 
 const TIPS_ID = "extra:tips";
 const PLUS_ID = "extra:plus";
-const ADD_ID = "create:add";
-const BOOK_PREFIX = "book:";
-
-function seedOf(book: MyBook): BookSeed {
-  return {
-    bookTitle: book.title,
-    authorName: book.authorName,
-    bookCoverUrl: book.coverUrl,
-    synopsis: book.synopsis,
-  };
-}
 
 /** Where the text inside a book comes from: its file on this device, or a room you are in. */
 type InsideSource =
@@ -100,15 +70,9 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const router = useRouter();
   const { setStage } = useBackgroundTheme();
   const reducedMotion = useReducedMotion();
-  const mine = useQuery(api.sessions.listMySessionsServer);
-  const joined = useQuery(api.sessions.listJoinedSessionsServer);
-  const live = useQuery(api.sessions.listPublicSessionsServer);
   const convex = useConvex();
-  const library = useQuery(api.books.listMyBooksServer);
-  const addBook = useMutation(api.books.addBookServer);
-  const removeBook = useMutation(api.books.removeBookServer);
-  const setBookFile = useMutation(api.books.setBookFileServer);
-  const updateBook = useMutation(api.books.updateBookServer);
+  const { sessions, myBooks, loading, markLocalFile, hasFile, readAlone, addFile, saveDetails, deleteBook, copyInvite } =
+    useMyBooks();
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -125,14 +89,12 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const [deleteAsk, setDeleteAsk] = useState<string | null>(null);
   /** The book whose details are being edited in the notebook. */
   const [editAsk, setEditAsk] = useState<string | null>(null);
-  const [localFiles, setLocalFiles] = useState<Set<string>>(() => new Set());
   const [soundOn, setSoundOn] = useState(true);
   const soundRef = useRef(true);
   soundRef.current = soundOn;
 
   useEffect(() => {
     setSoundOn(readRoomSoundOn());
-    void listLibraryFileIds().then((ids) => setLocalFiles(new Set(ids)));
   }, []);
 
   // The room tone may only start after a click or key press.
@@ -147,47 +109,39 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     };
   }, []);
 
-  const sessions = useMemo(() => collectSessions(mine, joined, live), [mine, joined, live]);
   const liveSessions = useMemo(
     () => sessions.filter((s) => s.live).sort((a, b) => (a.role === b.role ? b.at - a.at : a.role === "host" ? -1 : b.role === "host" ? 1 : a.role === "member" ? -1 : 1)),
     [sessions],
   );
-  const myBooks = useMemo(() => collectMyBooks(library, mine, joined, sessions), [library, mine, joined, sessions]);
   const myBookById = useMemo(() => new Map(myBooks.map((b) => [BOOK_PREFIX + b.key, b])), [myBooks]);
 
   const books = useMemo<ShelfBookItem[]>(() => {
     const list: ShelfBookItem[] = [
       {
-        id: ADD_ID,
+        ...ADD_ITEM,
         shelf: "mine",
-        kind: "create",
         title: "Add a book",
-        seed: 1,
         color: "#efe4cc",
         page: { heading: "Add a book", lines: [], buttons: [] },
       },
     ];
     for (const book of myBooks) {
       const liveHere = book.sessions.filter((s) => s.live);
-      const hosting = liveHere.find((s) => s.role === "host");
-      const hasFile = Boolean(book.libraryId && (localFiles.has(book.libraryId) || book.hasServerFile));
       list.push({
-        id: BOOK_PREFIX + book.key,
+        ...shelfItemOf(book.key),
         shelf: "mine",
-        kind: "book",
         title: book.title,
         subtitle: book.authorName ? `by ${book.authorName}` : undefined,
         coverUrl: book.coverUrl,
         live: liveHere.length > 0,
-        seed: hashSeed(book.key),
         page: {
-          heading: hosting ? "You're hosting it · live" : liveHere.length ? "Being read together · live" : "My Books",
+          heading: liveHeadingOf(book) ?? "My Books",
           lines: [
             book.authorName ? `by ${book.authorName}` : "",
             liveHere.length
               ? `${liveHere.length} live ${liveHere.length === 1 ? "session" : "sessions"} · see the notebook`
               : "",
-            hasFile ? "Its file is on this device." : book.file ? "Its file is on another device." : "",
+            fileNoteOf(book, hasFile(book)),
           ].filter(Boolean),
           buttons: [
             { id: "read-alone", label: "Read by myself", primary: true },
@@ -240,23 +194,22 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     return list
       .filter((item) => places.has(item.id))
       .map((item) => ({ ...item, shelf: places.get(item.id)!.shelf }));
-  }, [myBooks, localFiles, isGuest]);
+  }, [myBooks, hasFile, isGuest]);
 
   const bookById = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const selected = selectedId ? bookById.get(selectedId) ?? null : null;
   const selectedBook = selectedId ? myBookById.get(selectedId) ?? null : null;
   const hovered = hoveredId ? bookById.get(hoveredId) ?? null : null;
-  const loading = mine === undefined || joined === undefined || live === undefined || library === undefined;
 
   // Where the open book's text comes from: your own file first, else a room you are in.
   const insideSource = useMemo<InsideSource | null>(() => {
     if (!selectedBook) return null;
-    if (selectedBook.libraryId && (localFiles.has(selectedBook.libraryId) || selectedBook.hasServerFile)) {
+    if (selectedBook.libraryId && hasFile(selectedBook)) {
       return { kind: "local", libraryId: selectedBook.libraryId };
     }
-    const room = selectedBook.sessions.find((s) => s.live && s.role !== "open" && s.format);
+    const room = sharedRoomOf(selectedBook);
     return room?.format ? { kind: "session", sessionId: room.id, format: room.format, passage: room.passage } : null;
-  }, [selectedBook, localFiles]);
+  }, [selectedBook, hasFile]);
   const canRead = insideSource !== null;
 
   const roomFileUrl = useQuery(
@@ -281,13 +234,13 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         if (cancelled || !stored) return;
         url = URL.createObjectURL(new Blob([stored.data]));
         setLocalUrl({ id: localId, url, format: stored.format });
-        setLocalFiles((prev) => (prev.has(localId) ? prev : new Set(prev).add(localId)));
+        markLocalFile(localId);
       });
     return () => {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [convex, localId]);
+  }, [convex, localId, markLocalFile]);
 
   const fileUrl =
     insideSource?.kind === "local"
@@ -412,7 +365,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
 
   const handleSelect = useCallback(
     (id: string) => {
-      if (id === ADD_ID) {
+      if (id === ADD_ITEM.id) {
         openAddBook();
         return;
       }
@@ -444,81 +397,18 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     [router],
   );
 
-  const copyInvite = useCallback((sessionId: string) => {
-    const url = buildSessionInviteUrl(window.location.origin, sessionId);
-    void navigator.clipboard
-      .writeText(url)
-      .then(() => toast.success("Invite link copied"))
-      .catch(() => toast.error("The invite link couldn't be copied."));
-  }, []);
-
   const startSession = useCallback((book: MyBook | null) => {
     playRoomSound("open", soundRef.current);
     setCreateBook(book ? seedOf(book) : null);
     setCreateOpen(true);
   }, []);
 
-  /** Makes sure the book has its own row in My Books, so a file can be kept with it. */
-  const ensureLibraryRow = useCallback(
-    async (book: MyBook, file?: { name: string; size: number; format: "epub" | "pdf" }) => {
-      if (book.libraryId && !file) return book.libraryId;
-      return (await addBook({
-        title: book.title,
-        authorName: book.authorName,
-        coverUrl: book.coverUrl,
-        synopsis: book.synopsis,
-        file,
-      })) as string;
-    },
-    [addBook],
-  );
-
-  const readAlone = useCallback(
+  const openReader = useCallback(
     (book: MyBook) => {
       playRoomSound("open", soundRef.current);
-      if (book.libraryId && (localFiles.has(book.libraryId) || book.hasServerFile)) {
-        router.push(`/read?book=${encodeURIComponent(book.libraryId)}`);
-        return;
-      }
-      const room = book.sessions.find((s) => s.live && s.role !== "open" && s.format);
-      if (room) {
-        router.push(buildSoloReadPathFromSessionId(room.id));
-        return;
-      }
-      void ensureLibraryRow(book)
-        .then((id) => router.push(`/read?book=${encodeURIComponent(id)}`))
-        .catch(() => toast.error("The book couldn't be opened."));
+      readAlone(book);
     },
-    [ensureLibraryRow, localFiles, router],
-  );
-
-  const addFile = useCallback(
-    async (book: MyBook, picked: File) => {
-      if (picked.size > MAX_BOOK_BYTES) {
-        toast.error("That file is over 100 MB.");
-        return;
-      }
-      try {
-        const data = await picked.arrayBuffer();
-        const format = detectFormat(data, picked.name);
-        if (!format) {
-          toast.error("Pick an EPUB or a PDF.");
-          return;
-        }
-        const id = await ensureLibraryRow(book, { name: picked.name, size: picked.size, format });
-        const kept = await saveLibraryFile(id, { key: bookKeyFor(picked), name: picked.name, size: picked.size, format, data });
-        if (!kept) {
-          await setBookFile({ bookId: id as Id<"books">, file: undefined }).catch(() => {});
-          toast.error("This browser couldn't keep the file.");
-          return;
-        }
-        setLocalFiles((prev) => new Set(prev).add(id));
-        toast.success(`The file is with “${book.title}” on this device`);
-      } catch {
-        toast.error("That file couldn't be added.");
-      }
-    },
-    [ensureLibraryRow, setBookFile],
+    [readAlone],
   );
 
   const askDelete = useCallback((book: MyBook) => {
@@ -535,47 +425,23 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
 
   const saveEdit = useCallback(
     async (book: MyBook, details: BookDetails) => {
-      try {
-        const id = await ensureLibraryRow(book);
-        const saved = await updateBook({
-          bookId: id as Id<"books">,
-          title: details.title,
-          authorName: details.authorName,
-          coverUrl: details.coverUrl,
-          synopsis: details.synopsis,
-        });
-        setEditAsk(null);
-        // A new title or author gives the book a new key: keep it in your hands.
-        setSelectedId((prev) => (prev === BOOK_PREFIX + book.key ? BOOK_PREFIX + saved.key : prev));
-        toast.success(`“${details.title.trim()}” is updated`);
-        return true;
-      } catch (error) {
-        toast.error(userErrorMessage(error, "The book couldn't be saved. Please try again."));
-        return false;
-      }
+      const key = await saveDetails(book, details);
+      if (key === null) return false;
+      setEditAsk(null);
+      // A new title or author gives the book a new key: keep it in your hands.
+      setSelectedId((prev) => (prev === BOOK_PREFIX + book.key ? BOOK_PREFIX + key : prev));
+      return true;
     },
-    [ensureLibraryRow, updateBook],
+    [saveDetails],
   );
 
-  const deleteBook = useCallback(
+  const takeOffShelves = useCallback(
     (book: MyBook) => {
       setDeleteAsk(null);
       putBack();
-      void removeBook({ title: book.title, authorName: book.authorName })
-        .then(() => {
-          if (book.libraryId) {
-            void removeLibraryFile(book.libraryId);
-            setLocalFiles((prev) => {
-              const next = new Set(prev);
-              next.delete(book.libraryId!);
-              return next;
-            });
-          }
-          toast.success(`“${book.title}” is deleted from My Books`);
-        })
-        .catch(() => toast.error("The book couldn't be deleted. Please try again."));
+      deleteBook(book);
     },
-    [putBack, removeBook],
+    [deleteBook, putBack],
   );
 
   const handleAction = useCallback(
@@ -584,7 +450,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
       if (actionId === "back") {
         putBack();
       } else if (actionId === "read-alone" && book) {
-        readAlone(book);
+        openReader(book);
       } else if (actionId === "new-session" && book) {
         startSession(book);
       } else if (actionId === "plus") {
@@ -595,7 +461,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         turnPage(-1);
       }
     },
-    [myBookById, putBack, readAlone, router, startSession, turnPage],
+    [myBookById, openReader, putBack, router, startSession, turnPage],
   );
 
   const handleFocusShelf = useCallback(
@@ -751,12 +617,12 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         onEnter={enterSession}
         onInvite={copyInvite}
         onStartSession={startSession}
-        onReadAlone={readAlone}
+        onReadAlone={openReader}
         onAddFile={(book, file) => void addFile(book, file)}
         deleteAsked={Boolean(selectedBook && deleteAsk === selectedBook.key)}
         onAskDelete={askDelete}
         onCancelDelete={() => setDeleteAsk(null)}
-        onDelete={deleteBook}
+        onDelete={takeOffShelves}
         editAsked={Boolean(selectedBook && editAsk === selectedBook.key)}
         onAskEdit={askEdit}
         onCancelEdit={() => setEditAsk(null)}
@@ -975,8 +841,8 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         <AddBookDialog
           open={addOpen}
           onOpenChange={setAddOpen}
-          onAdded={(id, hasFile) => {
-            if (hasFile) setLocalFiles((prev) => new Set(prev).add(id));
+          onAdded={(id, fileKept) => {
+            if (fileKept) markLocalFile(id);
           }}
         />
         <CreateSessionModal open={createOpen} onOpenChange={setCreateOpen} hideTrigger initialBook={createBook} />
