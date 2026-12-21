@@ -332,7 +332,7 @@ export const applyVoiceRoomInternal = internalMutation({
       notOnBookJourney.push(member.discordUserId);
     }
 
-    if (await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now, Boolean(session.isRepeatEnabled))) changed = true;
+    if (await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now, session.isRepeatEnabled !== false)) changed = true;
 
     // Voice guests who left the channel are no longer waiting to sign in.
     const guests = await ctx.db

@@ -2,7 +2,7 @@ import { httpRouter } from "convex/server";
 
 import { auth } from "./auth";
 import { discordQueueHost } from "./discordHost";
-import { discordQueueJoin, discordQueueLeave } from "./discordQueue";
+import { discordQueueJoin, discordQueueLeave, discordQueueSkip } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
 import { revenueCatWebhook } from "./plus";
 
@@ -33,6 +33,12 @@ http.route({
   path: "/bot/queue/leave",
   method: "POST",
   handler: discordQueueLeave,
+});
+// Its "Skip me" button: the current reader passes their own turn on.
+http.route({
+  path: "/bot/queue/skip",
+  method: "POST",
+  handler: discordQueueSkip,
 });
 // Its Host controls, which only the session's host can use.
 http.route({

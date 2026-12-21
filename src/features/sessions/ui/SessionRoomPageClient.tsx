@@ -41,6 +41,8 @@ type SessionRoomPageClientProps = {
 
 type SessionPanel = "queue" | "words" | "people" | "session";
 
+const PEOPLE_SIDEBAR_KEY = "bj-session-people-sidebar";
+
 function PremidStateScript({ state }: { state: PremidSessionState }) {
   const serializedState = JSON.stringify(state).replace(/</g, "\\u003c");
 
@@ -112,7 +114,27 @@ export function SessionRoomPageClient({
   );
   const [isEntrySubmitting, setIsEntrySubmitting] = useState(false);
   const [isParticipantsExpanded, setIsParticipantsExpanded] = useState(true);
+  const [isPeopleSidebarOpen, setIsPeopleSidebarOpen] = useState(true);
   const [activePanel, setActivePanel] = useState<SessionPanel>("queue");
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(PEOPLE_SIDEBAR_KEY) === "closed") {
+        setIsPeopleSidebarOpen(false);
+      }
+    } catch {
+      // Storage is a convenience only; the sidebar still works without it.
+    }
+  }, []);
+
+  function setPeopleSidebarOpen(open: boolean) {
+    setIsPeopleSidebarOpen(open);
+    try {
+      localStorage.setItem(PEOPLE_SIDEBAR_KEY, open ? "open" : "closed");
+    } catch {
+      // ignore
+    }
+  }
 
   const [isJoiningAsGuest, setIsJoiningAsGuest] = useState(false);
   const [guestJoinError, setGuestJoinError] = useState<string | null>(null);
@@ -766,11 +788,19 @@ export function SessionRoomPageClient({
             createdAt={details.session.createdAt}
             endedAt={details.session.endedAt}
             cardShadow={cardShadow}
+            isPeopleSidebarOpen={isPeopleSidebarOpen}
+            onTogglePeopleSidebar={() => setPeopleSidebarOpen(!isPeopleSidebarOpen)}
           />
         </motion.div>
 
         {/* One screen on wide displays: the book on the left, the queue on the right. */}
-        <div className="grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_56px_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]">
+        <div
+          className={
+            isPeopleSidebarOpen
+              ? "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_56px_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]"
+              : "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]"
+          }
+        >
           <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto">
             <SessionReader
               className="h-full"
@@ -784,13 +814,15 @@ export function SessionRoomPageClient({
           </div>
 
           {/* Who is here, beside the book: wide screens only, where there is room for it. */}
-          <div className="hidden min-h-0 lg:block">
-            <RoomPresenceStrip
-              participants={safeParticipants}
-              queue={safeQueue}
-              viewerUserId={details.viewerUserId}
-            />
-          </div>
+          {isPeopleSidebarOpen ? (
+            <div className="hidden min-h-0 lg:block">
+              <RoomPresenceStrip
+                participants={safeParticipants}
+                queue={safeQueue}
+                viewerUserId={details.viewerUserId}
+              />
+            </div>
+          ) : null}
 
           <aside
             aria-label="Session panel"
@@ -901,7 +933,7 @@ export function SessionRoomPageClient({
                           sessionId={sessionIdAsConvex}
                           isHost={details.isHost}
                           isModerator={details.isModerator}
-                          isRepeatEnabled={Boolean(details.session.isRepeatEnabled)}
+                          isRepeatEnabled={details.session.isRepeatEnabled !== false}
                           viewerUserId={details.viewerUserId}
                           safeIsCurrentUserParticipant={safeIsCurrentUserParticipant}
                           safeQueue={safeQueue}

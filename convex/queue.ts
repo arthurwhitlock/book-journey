@@ -162,7 +162,7 @@ async function endTurnOf(
   item: Doc<"queueItems">,
   extra: Partial<Pick<Doc<"queueItems">, "turnsRead" | "paragraphsRead" | "isSkipped" | "skipReason">> = {},
 ) {
-  if (!session.isRepeatEnabled) {
+  if (session.isRepeatEnabled === false) {
     await ctx.db.patch(item._id, { ...extra, status: "done" });
     return;
   }
@@ -331,7 +331,7 @@ export const leaveQueueServer = mutation({
     if (wasReader) {
       let nextReaderId = await setNextReader(ctx, args.sessionId);
 
-      if (!nextReaderId && session.isRepeatEnabled) {
+      if (!nextReaderId && session.isRepeatEnabled !== false) {
         await resetQueueForRepeat(ctx, args.sessionId);
         nextReaderId = await setNextReader(ctx, args.sessionId);
       }
@@ -394,7 +394,7 @@ export const skipMyTurnServer = mutation({
     await normalizeQueuePositions(ctx, args.sessionId);
     await clearExtraReaders(ctx, args.sessionId);
 
-    if (!nextReaderId && session.isRepeatEnabled) {
+    if (!nextReaderId && session.isRepeatEnabled !== false) {
       await resetQueueForRepeat(ctx, args.sessionId);
       nextReaderId = await setNextReader(ctx, args.sessionId);
       await clearExtraReaders(ctx, args.sessionId);
@@ -442,7 +442,7 @@ export async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
   await normalizeQueuePositions(ctx, sessionId);
   await clearExtraReaders(ctx, sessionId);
 
-  if (!nextReaderId && session.isRepeatEnabled) {
+  if (!nextReaderId && session.isRepeatEnabled !== false) {
     await resetQueueForRepeat(ctx, sessionId);
     nextReaderId = await setNextReader(ctx, sessionId);
     await clearExtraReaders(ctx, sessionId);
@@ -622,7 +622,7 @@ export const removeFromQueueServer = mutation({
     if (wasReader) {
       let nextReaderId = await setNextReader(ctx, args.sessionId);
 
-      if (!nextReaderId && session.isRepeatEnabled) {
+      if (!nextReaderId && session.isRepeatEnabled !== false) {
         await resetQueueForRepeat(ctx, args.sessionId);
         nextReaderId = await setNextReader(ctx, args.sessionId);
       }
@@ -693,7 +693,7 @@ export const setMySkipTagServer = mutation({
       await normalizeQueuePositions(ctx, args.sessionId);
       await clearExtraReaders(ctx, args.sessionId);
 
-      if (!nextReaderId && session.isRepeatEnabled) {
+      if (!nextReaderId && session.isRepeatEnabled !== false) {
         await resetQueueForRepeat(ctx, args.sessionId);
         nextReaderId = await setNextReader(ctx, args.sessionId);
         await clearExtraReaders(ctx, args.sessionId);
@@ -882,7 +882,7 @@ export async function skipTurnOf(ctx: MutationCtx, session: Doc<"sessions">, tar
     let nextReaderId = await setNextReader(ctx, sessionId, item.position);
     await normalizeQueuePositions(ctx, sessionId);
     await clearExtraReaders(ctx, sessionId);
-    if (!nextReaderId && session.isRepeatEnabled) {
+    if (!nextReaderId && session.isRepeatEnabled !== false) {
       await resetQueueForRepeat(ctx, sessionId);
       nextReaderId = await setNextReader(ctx, sessionId);
       await clearExtraReaders(ctx, sessionId);

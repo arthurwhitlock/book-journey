@@ -399,6 +399,7 @@ export const createSessionServer = mutation({
           : undefined,
       accessType: requestedAccessType,
       isPrivate: requestedAccessType === "private" ? true : undefined,
+      isRepeatEnabled: true,
       createdBy: viewer._id,
       createdAt: Date.now(),
       status: "active",
@@ -1149,7 +1150,8 @@ export const toggleRepeatModeServer = mutation({
       throw new Error("Session has ended.");
     }
 
-    const newValue = !session.isRepeatEnabled;
+    // Sessions created before this default existed have no value and count as on.
+    const newValue = session.isRepeatEnabled === false;
     await ctx.db.patch(args.sessionId, { isRepeatEnabled: newValue });
     return newValue;
   },

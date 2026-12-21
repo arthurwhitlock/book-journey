@@ -6,6 +6,7 @@ import { httpAction, internalMutation, type MutationCtx } from "./_generated/ser
 import { getProfileByAuthUserId } from "./lib/authProfile";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { appendToQueue } from "./voiceRoom";
+import { skipTurnOf } from "./queue";
 
 /**
  * "Join the queue" from Discord, for people with no BookJourney account.
@@ -32,11 +33,20 @@ import { appendToQueue } from "./voiceRoom";
  * the turn passes on. Unlike leaving the channel, staying in the channel
  * doesn't put them back; pressing Join the queue again does, at their old place.
  * Answer: { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" }
+ *
+ * "Skip me" (POST /bot/queue/skip, body { sessionId, discordUserId }) lets the
+ * reader whose turn it is pass it on: their turn is skipped, the part stays
+ * where it was, and the next reader goes. Anyone else is told it isn't their
+ * turn. No record is made for a Discord account that never joined.
+ * Answer: { status: "skipped" | "not_reading" | "not_in_queue" | "host" | "ended" | "not_found" }
  */
 
 const SNOWFLAKE = /^\d{17,20}$/;
 
 export type DiscordLeaveResult = { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" };
+export type DiscordSkipResult = {
+  status: "skipped" | "not_reading" | "not_in_queue" | "host" | "ended" | "not_found";
+};
 
 export type DiscordJoinResult =
   | { status: "joined" | "already"; place: number; reading: boolean }
@@ -321,6 +331,68 @@ export const discordQueueLeave = httpAction(async (ctx, request) => {
   if (!input) return Response.json({ error: "invalid" }, { status: 400 });
   const result = await ctx.runMutation(internal.discordQueue.leaveFromDiscordInternal, input);
   // The queue as it is now, for the bot to show in the message whose button was pressed.
+  const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId: input.sessionId });
+  return Response.json({ ...result, board: current?.board ?? null }, { headers: { "cache-control": "no-store" } });
+});
+
+export function parseSkipRequest(body: unknown): { sessionId: string; discordUserId: string } | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (typeof b.sessionId !== "string" || !/^[a-z0-9]{10,64}$/.test(b.sessionId)) return null;
+  if (typeof b.discordUserId !== "string" || !SNOWFLAKE.test(b.discordUserId)) return null;
+  return { sessionId: b.sessionId, discordUserId: b.discordUserId };
+}
+
+export const skipFromDiscordInternal = internalMutation({
+  args: { sessionId: v.string(), discordUserId: v.string() },
+  returns: v.object({
+    status: v.union(
+      v.literal("skipped"),
+      v.literal("not_reading"),
+      v.literal("not_in_queue"),
+      v.literal("host"),
+      v.literal("ended"),
+      v.literal("not_found"),
+    ),
+  }),
+  handler: async (ctx, args): Promise<DiscordSkipResult> => {
+    const sessionId = ctx.db.normalizeId("sessions", args.sessionId);
+    if (!sessionId) return { status: "not_found" };
+    const session = await ctx.db.get(sessionId);
+    if (!session) return { status: "not_found" };
+    if (session.status !== "active") return { status: "ended" };
+
+    // Skipping never makes a record: no Discord account here means nothing of theirs to skip.
+    const account = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", "discord").eq("providerAccountId", args.discordUserId),
+      )
+      .unique();
+    const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
+    if (!profile) return { status: "not_in_queue" };
+    if (profile._id === session.createdBy) return { status: "host" };
+
+    const item = await ctx.db
+      .query("queueItems")
+      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
+      .unique();
+    if (!item || item.status === "done" || item.leftAt || item.awaySince) return { status: "not_in_queue" };
+    if (item.status !== "reading") return { status: "not_reading" };
+
+    // The same skip the host's Skip reader and the site's Skip my turn use:
+    // the part stays where it was and the turn moves on to the next reader.
+    await skipTurnOf(ctx, session, profile._id);
+    return { status: "skipped" };
+  },
+});
+
+/** POST /bot/queue/skip, called only by the Aura bot. */
+export const discordQueueSkip = httpAction(async (ctx, request) => {
+  if (!botAuthorized(request)) return new Response("unauthorized", { status: 401 });
+  const input = parseSkipRequest(await request.json().catch(() => null));
+  if (!input) return Response.json({ error: "invalid" }, { status: 400 });
+  const result = await ctx.runMutation(internal.discordQueue.skipFromDiscordInternal, input);
   const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId: input.sessionId });
   return Response.json({ ...result, board: current?.board ?? null }, { headers: { "cache-control": "no-store" } });
 });
