@@ -15,6 +15,7 @@ import { assertHost, assertHostOrModerator } from "./lib/permissions";
 import { deleteSharedBookFile } from "./lib/sharedBook";
 import { RECEIPT_AFTER_MS, scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
+import { countSessionForStreaks } from "./lib/streaks";
 import { internal } from "./_generated/api";
 import {
   buildSessionInviteCodeFromSessionId,
@@ -490,6 +491,12 @@ export async function endSessionNow(ctx: MutationCtx, session: Doc<"sessions">) 
       }),
     ),
   );
+
+  // Everyone who read a turn keeps their streak going in this reading group.
+  const readers = queue
+    .filter((item) => item.status === "reading" || (item.turnsRead ?? 0) > 0)
+    .map((item) => item.userId);
+  await countSessionForStreaks(ctx, session, readers);
 }
 
 export const endSessionServer = mutation({
