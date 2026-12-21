@@ -131,9 +131,29 @@ async function withStore<T>(
   }
 }
 
-/** A My Books file, kept on this device only, by the book's id. */
+let persistAsked = false;
+
+/**
+ * Asks the browser to keep this site's storage, so books kept on the device aren't
+ * cleared when space runs low. Asked once per page load; the browser may say no.
+ */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.storage?.persist) return false;
+    if (await navigator.storage.persisted()) return true;
+    if (persistAsked) return false;
+    persistAsked = true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+/** A My Books file, kept on this device by the book's id, in storage the browser is asked to keep. */
 export async function saveLibraryFile(bookId: string, book: StoredBook): Promise<boolean> {
-  return (await withStore("readwrite", (store) => store.put(book, LIBRARY_PREFIX + bookId))).ok;
+  const { ok } = await withStore("readwrite", (store) => store.put(book, LIBRARY_PREFIX + bookId));
+  if (ok) void requestPersistentStorage();
+  return ok;
 }
 
 export async function loadLibraryFile(bookId: string): Promise<StoredBook | null> {
