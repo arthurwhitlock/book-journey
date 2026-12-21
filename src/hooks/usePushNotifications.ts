@@ -4,6 +4,11 @@ import { useEffect, useState, useCallback } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../convex/_generated/api";
 
+/** Two soft wooden notes, in the same family as the shelf and page sounds. */
+const NOTIFICATION_SOUND = "/sounds/notification.mp3";
+/** Clearly above the page turn, so it carries from another tab without being loud. */
+const NOTIFICATION_VOLUME = 0.35;
+
 type NotificationPermission = "default" | "granted" | "denied";
 
 type UsePushNotificationsReturn = {
@@ -98,7 +103,8 @@ export function usePushNotifications(): UsePushNotificationsReturn {
 
     const handleMessage = (event: MessageEvent) => {
       if ((event.data as { type?: string } | null)?.type === "PLAY_NOTIFICATION_SOUND") {
-        const audio = new Audio("/notification2.mp3");
+        const audio = new Audio(NOTIFICATION_SOUND);
+        audio.volume = NOTIFICATION_VOLUME;
         audio.play().catch(() => {});
       }
     };

@@ -196,6 +196,10 @@ export default defineSchema({
     leftAt: v.optional(v.number()),
     // Where they joined from. The Discord queue message shows "(from website)" for the site.
     joinedVia: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
+    // Last time this reader's session page said it was open. Only set by pages that send it;
+    // in a Discord voice session, a reader who isn't in voice and whose page has gone quiet
+    // is passed over like a reader who left voice, and keeps their place.
+    pageSeenAt: v.optional(v.number()),
     // What they read in this session: finished turns, and paragraphs (EPUB) or pages (PDF)
     // in them. The session receipt in Discord shows these as points.
     turnsRead: v.optional(v.number()),
