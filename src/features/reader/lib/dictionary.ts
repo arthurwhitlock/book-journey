@@ -1,3 +1,5 @@
+import { baseLanguage } from "./language";
+
 /**
  * Looks up a word in public dictionaries, straight from the browser.
  * Wiktionary first (it covers many languages, Turkish included), then
@@ -26,10 +28,6 @@ function plainText(html: string) {
   // Wiktionary puts style sheets inside some definitions; their rules are not text.
   doc.querySelectorAll("style, script").forEach((element) => element.remove());
   return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
-}
-
-function baseLanguage(language?: string | null) {
-  return (language ?? "").toLowerCase().split(/[-_]/)[0] || null;
 }
 
 type WiktionaryEntry = {
@@ -179,57 +177,115 @@ type PhoneticsEntry = {
 };
 
 const soundCache = new Map<string, Promise<WordPronunciation>>();
-const NO_SOUNDS: WordPronunciation = { ipa: null, sounds: [] };
+
+async function pronunciationFromFreeDictionary(word: string, signal: AbortSignal): Promise<WordPronunciation | null> {
+  const response = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, {
+    signal,
+  });
+  if (!response.ok) return null;
+  const data = (await response.json()) as PhoneticsEntry[];
+  let ipa: string | null = null;
+  const sounds: WordSound[] = [];
+  for (const entry of data) {
+    ipa ??= entry.phonetic?.trim() || null;
+    for (const item of entry.phonetics ?? []) {
+      ipa ??= item.text?.trim() || null;
+      const url = item.audio?.trim();
+      if (!url || !/^https:\/\//.test(url)) continue;
+      const label = accentOf(url);
+      // Two recordings for one accent read as a repeat; keep the first.
+      if (sounds.some((sound) => sound.label === label)) continue;
+      sounds.push({ label, url });
+    }
+  }
+  return { ipa, sounds: sounds.slice(0, 3) };
+}
+
+type WiktionaryFile = {
+  title?: string;
+  videoinfo?: { url?: string; derivatives?: { src?: string; type?: string }[] }[];
+};
 
 /**
- * Recorded pronunciations and the phonetic spelling, from dictionaryapi.dev.
- * It only has English, so other languages get nothing here and the popup
- * reads the word aloud with the browser's own voices instead.
+ * The language and accent in a Wiktionary sound file's name, such as
+ * "File:En-us-hello.ogg" or "File:LL-Q256 (tur)-Someone-merhaba.wav".
+ */
+export function soundFileInfo(title: string): { language: string | null; label: string } {
+  const name = title.replace(/^[^:]+:/, "");
+  const lingua = /^LL-Q\d+ \(([a-z]{3})\)-/i.exec(name);
+  if (lingua) return { language: baseLanguage(lingua[1]), label: "Recording" };
+  const plain = /^([a-z]{2,3})-(?:([a-z]{2})-)?/i.exec(name);
+  if (!plain) return { language: null, label: "Recording" };
+  return { language: baseLanguage(plain[1]), label: ACCENTS[plain[2]?.toLowerCase() ?? ""] ?? "Recording" };
+}
+
+/** Recordings on the word's Wiktionary page, which has them for many languages. */
+async function soundsFromWiktionary(word: string, language: string, signal: AbortSignal): Promise<WordSound[]> {
+  const query = new URLSearchParams({
+    action: "query",
+    format: "json",
+    formatversion: "2",
+    origin: "*",
+    titles: word,
+    generator: "images",
+    gimlimit: "100",
+    prop: "videoinfo",
+    viprop: "url|derivatives",
+  });
+  const response = await fetch(`https://en.wiktionary.org/w/api.php?${query}`, { signal });
+  if (!response.ok) return [];
+  const data = (await response.json()) as { query?: { pages?: WiktionaryFile[] } };
+  const sounds: WordSound[] = [];
+  for (const file of data.query?.pages ?? []) {
+    const title = file.title ?? "";
+    if (!/\.(?:ogg|oga|opus|wav|mp3|flac)$/i.test(title)) continue;
+    // A page covers every language that has the word, and other forms of it.
+    if (!title.toLowerCase().includes(word.toLowerCase())) continue;
+    const { language: spoken, label } = soundFileInfo(title);
+    if (spoken !== language || sounds.some((sound) => sound.label === label)) continue;
+    const info = file.videoinfo?.[0];
+    // The MP3 copy plays everywhere; older Safari can't play the Ogg original.
+    const url = info?.derivatives?.find((item) => item.type?.startsWith("audio/mpeg"))?.src ?? info?.url;
+    if (url && /^https:\/\//.test(url)) sounds.push({ label, url });
+  }
+  return sounds.slice(0, 3);
+}
+
+/**
+ * Recorded pronunciations and the phonetic spelling. English comes from
+ * dictionaryapi.dev; when it has no recording, and for other languages, from Wiktionary.
  */
 export function lookUpPronunciation(rawWord: string, language?: string | null): Promise<WordPronunciation> {
-  const word = rawWord.trim().toLowerCase();
-  const lang = baseLanguage(language);
-  if (!word || (lang && lang !== "en")) return Promise.resolve(NO_SOUNDS);
-  const cached = soundCache.get(word);
+  const word = rawWord.trim();
+  const lang = baseLanguage(language) ?? "en";
+  if (!word) return Promise.resolve({ ipa: null, sounds: [] });
+  const key = `${lang}:${word.toLowerCase()}`;
+  const cached = soundCache.get(key);
   if (cached) return cached;
 
   const promise = (async () => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(
-        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
-        { signal: controller.signal },
-      );
-      if (!response.ok) return NO_SOUNDS;
-      const data = (await response.json()) as PhoneticsEntry[];
-      let ipa: string | null = null;
-      const sounds: WordSound[] = [];
-      const seen = new Set<string>();
-      for (const entry of data) {
-        ipa ??= entry.phonetic?.trim() || null;
-        for (const item of entry.phonetics ?? []) {
-          ipa ??= item.text?.trim() || null;
-          const url = item.audio?.trim();
-          if (!url || !/^https:\/\//.test(url) || seen.has(url)) continue;
-          seen.add(url);
-          const label = accentOf(url);
-          // Two recordings for one accent read as a repeat; keep the first.
-          if (sounds.some((sound) => sound.label === label)) continue;
-          sounds.push({ label, url });
-        }
+      const found: WordPronunciation = { ipa: null, sounds: [] };
+      if (lang === "en") {
+        const result = await pronunciationFromFreeDictionary(word.toLowerCase(), controller.signal).catch(() => null);
+        if (result) Object.assign(found, result);
       }
-      return { ipa, sounds: sounds.slice(0, 3) };
-    } catch {
-      return NO_SOUNDS;
+      // Page names keep their capitals, and a word that starts a sentence has one.
+      for (const title of new Set([word.toLocaleLowerCase(lang), word])) {
+        if (found.sounds.length > 0) break;
+        found.sounds = await soundsFromWiktionary(title, lang, controller.signal).catch(() => []);
+      }
+      return found;
     } finally {
       window.clearTimeout(timer);
     }
   })();
 
-  soundCache.set(word, promise);
+  soundCache.set(key, promise);
   void promise.then((result) => {
-    if (!result.ipa && result.sounds.length === 0) soundCache.delete(word);
+    if (!result.ipa && result.sounds.length === 0) soundCache.delete(key);
   });
   return promise;
 }

@@ -9,9 +9,9 @@ import { useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
 
 import { formatDuration } from "../lib/readingPace";
-import { sentenceAround, wordFrom } from "../lib/wordSelection";
+import { sameRange, screenRect, selectRange, sentenceAround, wordFrom, wordRangeAt } from "../lib/wordSelection";
 import type { SelectedWord } from "./types";
-import { WordPopup } from "./WordPopup";
+import { useOpenWord, WordTools } from "./WordTools";
 
 const MIN_FONT_PX = 15;
 const MAX_FONT_PX = 64;
@@ -31,7 +31,7 @@ function FitParagraphs({
 }: {
   paragraphs: string[];
   reducedMotion: boolean;
-  onWordSelected: (word: string, context: string) => void;
+  onWordSelected: (selection: SelectedWord) => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
@@ -67,24 +67,52 @@ function FitParagraphs({
     }
   }, [current, reducedMotion]);
 
-  // Selecting a word asks for its meaning, as on the book's own pages.
+  // Selecting or right-clicking a word opens its menu, as on the book's own pages.
   useEffect(() => {
     let timer: number | undefined;
+    let pointerType = "mouse";
+    // One selection opens its menu once, also when closing the menu moves the focus.
+    let reported: Range | null = null;
+    const paragraphOf = (node: Node | null) => {
+      const paragraph = (node instanceof Element ? node : node?.parentElement)?.closest("p");
+      return paragraph && textRef.current?.contains(paragraph) ? paragraph : null;
+    };
+    const report = (range: Range) => {
+      const paragraph = paragraphOf(range.startContainer);
+      const word = wordFrom(range.toString());
+      if (!paragraph || !word || sameRange(reported, range)) return;
+      reported = range.cloneRange();
+      onWordSelected({ word, context: sentenceAround(paragraph.textContent ?? "", word), rect: screenRect(range) });
+    };
     const onSelection = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         const selection = document.getSelection();
-        const node = selection?.anchorNode;
-        const paragraph = (node instanceof Element ? node : node?.parentElement)?.closest("p");
-        if (!selection || !paragraph || !textRef.current?.contains(paragraph)) return;
-        const word = wordFrom(selection.toString());
-        if (word) onWordSelected(word, sentenceAround(paragraph.textContent ?? "", word));
+        if (selection && selection.rangeCount > 0 && !selection.isCollapsed) report(selection.getRangeAt(0));
       }, SELECTION_PAUSE_MS);
     };
+    const onPointer = (event: PointerEvent) => {
+      pointerType = event.pointerType;
+      if (event.target instanceof Node && textRef.current?.contains(event.target)) reported = null;
+    };
+    const onContextMenu = (event: MouseEvent) => {
+      // Touch selects the word by itself; Shift gives the browser's own menu.
+      if (pointerType === "touch" || event.shiftKey) return;
+      if (!(event.target instanceof Node) || !paragraphOf(event.target)) return;
+      const range = wordRangeAt(document, event.clientX, event.clientY);
+      if (!range) return;
+      event.preventDefault();
+      selectRange(document, range);
+      report(range);
+    };
     document.addEventListener("selectionchange", onSelection);
+    document.addEventListener("pointerdown", onPointer, true);
+    document.addEventListener("contextmenu", onContextMenu);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("selectionchange", onSelection);
+      document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("contextmenu", onContextMenu);
     };
   }, [onWordSelected]);
 
@@ -182,6 +210,8 @@ export function TurnFocusView({
   language,
   wordsSavedCount,
   onSaveWord,
+  saveWordHint,
+  savedWords,
   onStayOpenChange,
   onDone,
   onClose,
@@ -205,6 +235,10 @@ export function TurnFocusView({
   language?: string;
   wordsSavedCount?: number;
   onSaveWord?: (selection: SelectedWord) => Promise<void>;
+  /** Why words can't be saved right now, shown in place of the save button. */
+  saveWordHint?: string;
+  /** The words this person has saved, as `wordKey` spells them. */
+  savedWords?: ReadonlySet<string>;
   onStayOpenChange: (stayOpen: boolean) => void;
   onDone: () => void;
   onClose: () => void;
@@ -219,11 +253,12 @@ export function TurnFocusView({
   const locked = remainingMs > 0;
   const progress = requiredMs > 0 ? Math.min(1, 1 - remainingMs / requiredMs) : 1;
 
-  const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
-  const closeWord = useCallback(() => setSelectedWord(null), []);
+  const word = useOpenWord();
+  const { select, close: closeWord } = word;
+  const wordOpen = word.open !== null;
   const selectWord = useCallback(
-    (word: string, context: string) => setSelectedWord({ word, context, language }),
-    [language],
+    (selection: SelectedWord) => select({ ...selection, language }),
+    [language, select],
   );
 
   useEffect(() => {
@@ -238,13 +273,13 @@ export function TurnFocusView({
       if (event.key !== "Escape") return;
       // Marked as used, so the screen share view around this page stays.
       event.preventDefault();
-      if (selectedWord) closeWord();
+      if (wordOpen) closeWord();
       else onClose();
     };
     // Before the reader's own keys, which listen on the document.
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [closeWord, onClose, selectedWord]);
+  }, [closeWord, onClose, wordOpen]);
 
   const title = !reader
     ? "Waiting for the next reader"
@@ -285,7 +320,7 @@ export function TurnFocusView({
         {paragraphs ? (
           <p className="text-sm text-muted-foreground">
             {[partLabel, `${wordCount} ${wordCount === 1 ? "word" : "words"}`].filter(Boolean).join(" · ")}
-            <span className="hidden lg:inline"> · Select a word to see what it means · Click a paragraph or press ↓ to keep your place</span>
+            <span className="hidden lg:inline"> · Select or right-click a word for its meaning and sound · Click a paragraph or press ↓ to keep your place</span>
           </p>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
@@ -320,10 +355,11 @@ export function TurnFocusView({
             The next part shows here as soon as it is picked in the book.
           </p>
         )}
-        <WordPopup
-          selection={selectedWord}
-          onClose={closeWord}
+        <WordTools
+          word={word}
           onSave={onSaveWord}
+          saveHint={saveWordHint}
+          savedWords={savedWords}
           savedCount={wordsSavedCount}
           reducedMotion={reducedMotion}
         />

@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
@@ -18,7 +18,7 @@ async function getSessionByIdOrThrow(
   const session = await ctx.db.get(sessionId);
 
   if (!session) {
-    throw new Error("Session not found.");
+    throw new ConvexError("Session not found.");
   }
 
   return session;
@@ -47,13 +47,13 @@ export const addWordServer = mutation({
     const session = await getSessionByIdOrThrow(ctx, args.sessionId);
 
     if (session.status === "ended") {
-      throw new Error("Session has ended.");
+      throw new ConvexError("Session has ended.");
     }
 
     const trimmedWord = args.word.trim();
 
     if (!trimmedWord) {
-      throw new Error("Word cannot be empty.");
+      throw new ConvexError("Word cannot be empty.");
     }
 
     const viewer = await upsertViewerProfile(ctx);
@@ -64,7 +64,7 @@ export const addWordServer = mutation({
     );
 
     if (!participant) {
-      throw new Error("Join the session first.");
+      throw new ConvexError("Join the session first.");
     }
 
     return ctx.db.insert("sessionWords", {
@@ -100,7 +100,7 @@ export const removeWordServer = mutation({
     const isOwner = wordEntry.userId === viewer._id;
 
     if (!isHost && !isOwner) {
-      throw new Error("You can only remove your own words.");
+      throw new ConvexError("You can only remove your own words.");
     }
 
     await ctx.db.delete(args.wordId);

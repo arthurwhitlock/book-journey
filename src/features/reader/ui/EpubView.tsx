@@ -24,7 +24,14 @@ import {
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
 import { playReaderSound } from "../lib/readerSounds";
-import { sentenceAround, wordFrom } from "../lib/wordSelection";
+import {
+  sameRange,
+  screenRect,
+  selectRange,
+  sentenceAround,
+  wordFrom,
+  wordRangeAt,
+} from "../lib/wordSelection";
 import type { ReaderViewProps } from "./types";
 
 type TocItem = { label: string; href: string; subitems?: TocItem[] };
@@ -35,8 +42,10 @@ const FOCUS_ATTR = "data-bj-focus";
 const STYLE_ID = "bj-focus-style";
 /** On a chapter's <html> while the host picks where reading starts. */
 const PICKING_CLASS = "bj-picking";
-/** Chapters that already listen for a pick. */
-const pickListening = new WeakSet<Document>();
+/** Chapters that already listen for a pick and for the word menu. */
+const listening = new WeakSet<Document>();
+/** How often Safari's selection is looked at; it sends no events from the book's frame. */
+const SELECTION_POLL_MS = 300;
 
 const OPEN_TIMEOUT_MS = 30000;
 /** The server takes parts up to 80 paragraphs long; stay well inside that. */
@@ -324,6 +333,8 @@ export function EpubView({
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
   const onFocusTextRef = useRef(onFocusText);
+  // The words last handed up, so one selection doesn't open its menu twice.
+  const reportedRef = useRef<Range | null>(null);
   const pickRef = useRef({ picking, onPick, onPickCancel });
   useEffect(() => {
     pickRef.current = { picking, onPick, onPickCancel };
@@ -361,6 +372,34 @@ export function EpubView({
     onFocusTextRef.current = onFocusText;
   }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters, onFocusText]);
 
+  /** Hands up the word in a range, with its sentence and where it is on screen. */
+  function reportWord(range: Range) {
+    if (sameRange(reportedRef.current, range)) return;
+    const word = wordFrom(range.toString());
+    if (!word) return;
+    reportedRef.current = range.cloneRange();
+    const node = range.startContainer;
+    const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    const block = element?.closest(`[${BLOCK_ATTR}]`) ?? element;
+    onWordSelectedRef.current?.({
+      word,
+      context: sentenceAround(block?.textContent ?? "", word),
+      language: languageRef.current,
+      rect: screenRect(range),
+    });
+  }
+
+  function dismissWord() {
+    reportedRef.current = null;
+    onWordSelectedRef.current?.(null);
+  }
+
+  function reportSelection(doc: Document | null | undefined) {
+    if (pickRef.current.picking) return;
+    const selection = doc?.getSelection();
+    if (selection && selection.rangeCount > 0 && !selection.isCollapsed) reportWord(selection.getRangeAt(0));
+  }
+
   function applyFocus(contents: Contents) {
     const doc = contents.document;
     if (!doc) return;
@@ -375,8 +414,8 @@ export function EpubView({
     if (style.textContent !== css) style.textContent = css;
 
     doc.documentElement.classList.toggle(PICKING_CLASS, pickRef.current.picking);
-    if (!pickListening.has(doc)) {
-      pickListening.add(doc);
+    if (!listening.has(doc)) {
+      listening.add(doc);
       // Capture first, so a pick isn't also a word lookup or a link.
       doc.addEventListener(
         "click",
@@ -393,7 +432,28 @@ export function EpubView({
         true,
       );
       doc.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && pickRef.current.picking) pickRef.current.onPickCancel?.();
+        if (event.key !== "Escape") return;
+        if (pickRef.current.picking) pickRef.current.onPickCancel?.();
+        else dismissWord();
+      });
+      // A press anywhere in the book closes the last word's menu.
+      let pointerType = "mouse";
+      doc.addEventListener("pointerdown", (event) => {
+        pointerType = event.pointerType;
+        dismissWord();
+      });
+      doc.addEventListener("contextmenu", (event) => {
+        // A long press on a touch screen selects the word by itself, and that opens the menu.
+        // Shift gives the browser's own menu.
+        if (pickRef.current.picking || pointerType === "touch" || event.shiftKey) return;
+        if (!onWordSelectedRef.current) return;
+        const target = event.target as Element | null;
+        if (target?.closest?.(`[${DIM_ATTR}]`)) return;
+        const range = wordRangeAt(doc, event.clientX, event.clientY);
+        if (!range) return;
+        event.preventDefault();
+        selectRange(doc, range);
+        reportWord(range);
       });
     }
 
@@ -471,6 +531,48 @@ export function EpubView({
   useEffect(() => {
     motionRef.current = { pageAnimation, reducedMotion };
   }, [pageAnimation, reducedMotion]);
+
+  // Safari gives this page no events from inside the book's frame, because the frame may not
+  // run scripts (WebKit bug 218086). Selecting a word did nothing there, so look at the
+  // selection now and then instead.
+  useEffect(() => {
+    if (!isReady || !navigator.vendor.startsWith("Apple")) return;
+    let last: { range: Range; seen: number } | null = null;
+    let pressedAt = 0;
+    const onPress = () => {
+      pressedAt = Date.now();
+    };
+    window.addEventListener("pointerdown", onPress, true);
+    const timer = window.setInterval(() => {
+      const rendition = renditionRef.current;
+      if (!rendition || document.hidden) return;
+      const list = rendition.getContents() as unknown as Contents[];
+      let range: Range | null = null;
+      for (const contents of Array.isArray(list) ? list : [list]) {
+        const selection = contents?.document?.getSelection();
+        if (selection && selection.rangeCount > 0 && !selection.isCollapsed) range = selection.getRangeAt(0);
+      }
+      if (!range) {
+        // A tap on the menu can clear the selection too; only a tap in the book closes the menu.
+        if (last && Date.now() - pressedAt > 1000) dismissWord();
+        last = null;
+        return;
+      }
+      // Wait until the selection stops moving.
+      if (last && sameRange(last.range, range)) {
+        last.seen += 1;
+        if (last.seen === 1) reportSelection(range.startContainer.ownerDocument);
+      } else {
+        last = { range: range.cloneRange(), seen: 0 };
+      }
+    }, SELECTION_POLL_MS);
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+      window.clearInterval(timer);
+    };
+    // reportSelection and dismissWord only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReady]);
 
   // Switch between one page and two; keep the reader on the same spot.
   useEffect(() => {
@@ -569,6 +671,7 @@ export function EpubView({
           // The page changed, so the words marked as read aloud belong to the old page.
           pageWordsRef.current?.win.CSS?.highlights?.delete(READ_ALOUD_HIGHLIGHT);
           pageWordsRef.current = null;
+          dismissWord();
           savePosition(bookKey, place.reported(location));
           const chapter = toc.find((item) =>
             location.start.href.endsWith(item.href.split("#")[0] ?? ""),
@@ -591,22 +694,8 @@ export function EpubView({
           if (event.key === "ArrowLeft" || event.key === "PageUp") turn(-1);
         });
 
-        // Selecting a word asks for its meaning.
-        rendition.on("selected", (_cfiRange: string, contents: Contents) => {
-          if (pickRef.current.picking) return;
-          const selection = contents.window?.getSelection();
-          const word = wordFrom(selection?.toString() ?? "");
-          if (!word) return;
-          const anchor = selection?.anchorNode ?? null;
-          const element =
-            anchor && anchor.nodeType === 1 ? (anchor as Element) : (anchor?.parentElement ?? null);
-          const block = element?.closest(`[${BLOCK_ATTR}]`) ?? element;
-          onWordSelectedRef.current?.({
-            word,
-            context: sentenceAround(block?.textContent ?? "", word),
-            language: languageRef.current,
-          });
-        });
+        // Selecting a word opens its menu.
+        rendition.on("selected", (_cfiRange: string, contents: Contents) => reportSelection(contents.document));
 
         // The table of contents only names chapters in the status line. Many real books point
         // to a contents file that is missing or misnamed, and then epub.js never settles this

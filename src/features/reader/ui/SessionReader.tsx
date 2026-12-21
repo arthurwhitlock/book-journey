@@ -47,6 +47,7 @@ import {
   type ReadingPace,
   requiredReadingMs,
 } from "../lib/readingPace";
+import { wordKey } from "../lib/wordSelection";
 import { PresentQueuePanel } from "./PresentQueuePanel";
 import { RelatedShelfBookButton, ShelfBookList, useShelfBookPicker } from "./ShelfBookPicker";
 import { TurnFocusView } from "./TurnFocusView";
@@ -435,10 +436,17 @@ export function SessionReader({
     [addWord, sessionId],
   );
 
-  const wordsSavedCount = useMemo(() => {
-    if (!words || !viewerUserId) return undefined;
-    return words.filter((word) => word.userId === viewerUserId).length;
-  }, [words, viewerUserId]);
+  const ownWords = useMemo(
+    () => (words && viewerUserId ? words.filter((word) => word.userId === viewerUserId) : undefined),
+    [words, viewerUserId],
+  );
+  const wordsSavedCount = ownWords?.length;
+  const savedWords = useMemo(() => new Set(ownWords?.map((word) => wordKey(word.word))), [ownWords]);
+  const saveWordHint = isSessionEnded
+    ? "This session has ended, so words can't be saved."
+    : !isParticipant
+      ? "Join the session to save words."
+      : undefined;
 
   const formatLabel = sharedBook?.format === "pdf" ? "page" : "paragraph";
   const partLabel = focus
@@ -864,7 +872,9 @@ export function SessionReader({
       emptyDescription={emptyDescription}
       emptyAction={emptyAction}
       emptyHint={emptyHint}
-      onSaveWord={isParticipant && !isSessionEnded ? saveWord : undefined}
+      onSaveWord={saveWordHint ? undefined : saveWord}
+      saveWordHint={saveWordHint}
+      savedWords={savedWords}
       wordsSavedCount={isParticipant ? wordsSavedCount : undefined}
       readerRef={readerRef}
       sidePanel={<PresentQueuePanel queue={queue} viewerUserId={viewerUserId} />}
@@ -900,7 +910,9 @@ export function SessionReader({
         reducedMotion={reducedMotion}
         language={bookLanguage}
         wordsSavedCount={isParticipant ? wordsSavedCount : undefined}
-        onSaveWord={isParticipant && !isSessionEnded ? saveWord : undefined}
+        onSaveWord={saveWordHint ? undefined : saveWord}
+        saveWordHint={saveWordHint}
+        savedWords={savedWords}
         onStayOpenChange={changeStayOpen}
         onDone={finishTurn}
         onClose={closeTurnView}
