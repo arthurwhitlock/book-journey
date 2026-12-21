@@ -21,7 +21,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { SupportBookJourneyCard } from "@/components/support/SupportBookJourneyCard";
 import {
   Dialog,
   DialogContent,
@@ -497,16 +496,14 @@ export default function SettingsPageClient() {
             <CardContent className="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
               <p>
                 {plus?.active
-                  ? "You're a Plus member. Thank you for supporting BookJourney."
-                  : "More streak shields and a supporter mark. Reading stays free."}
+                  ? "You're a Plus member."
+                  : "4 streak shields and a ✦ mark by your name. Reading stays free."}
               </p>
               <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
                 <Link href="/plus">{plus?.active ? "Manage Plus" : "See Plus"}</Link>
               </Button>
             </CardContent>
           </Card>
-
-          <SupportBookJourneyCard compact />
 
           <Separator className="bg-card" />
 

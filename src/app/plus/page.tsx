@@ -5,7 +5,7 @@ import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
 const plusTitle = "BookJourney Plus";
 const plusDescription =
-  "Support BookJourney and get more streak shields and a supporter mark. Reading together stays free.";
+  "Get 4 streak shields and a ✦ Plus mark by your name. Reading together stays free.";
 
 export const metadata: Metadata = {
   title: plusTitle,
