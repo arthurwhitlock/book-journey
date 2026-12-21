@@ -58,14 +58,14 @@ const SNOWFLAKE = /^\d{17,20}$/;
 
 type VoiceMember = { discordUserId: string; name: string; avatarUrl?: string };
 type Lookup =
-  | { status: "ok"; room: { members: VoiceMember[] } }
+  | { status: "ok"; room: { members: VoiceMember[]; channelId?: string }; hostAway?: boolean }
   | { status: "not_in_voice" }
   | { status: "unavailable" };
 
 /** Checks the bot's answer; anything off counts as "unavailable". */
 export function parseLookup(body: unknown): Lookup {
   if (!body || typeof body !== "object") return { status: "unavailable" };
-  const b = body as { status?: unknown; room?: { members?: unknown } };
+  const b = body as { status?: unknown; room?: { members?: unknown; channelId?: unknown }; hostAway?: unknown };
   if (b.status === "not_in_voice") return { status: "not_in_voice" };
   if (b.status !== "ok" || !Array.isArray(b.room?.members)) return { status: "unavailable" };
   const members: VoiceMember[] = [];
@@ -80,7 +80,9 @@ export function parseLookup(body: unknown): Lookup {
         : undefined;
     members.push({ discordUserId: m.discordUserId, name, avatarUrl });
   }
-  return { status: "ok", room: { members } };
+  const channelId =
+    typeof b.room.channelId === "string" && SNOWFLAKE.test(b.room.channelId) ? b.room.channelId : undefined;
+  return { status: "ok", room: { members, channelId }, hostAway: b.hostAway === true };
 }
 
 /** The host's Discord id and the book, or null when the host didn't sign in with Discord. */
@@ -482,6 +484,10 @@ export const syncVoiceRoom = internalAction({
           syncToken,
           isSync: true,
         });
+        // The host moved to another voice channel: the queue message follows them there.
+        if (!lookup.hostAway && lookup.room.channelId && target.channelId && lookup.room.channelId !== target.channelId) {
+          await ctx.scheduler.runAfter(0, internal.voiceRoom.moveBoardToHost, { sessionId });
+        }
       }
     } catch (error) {
       console.warn("[voice-room] sync failed:", (error as Error).message);
@@ -490,6 +496,61 @@ export const syncVoiceRoom = internalAction({
     await ctx.scheduler.runAfter(0, internal.discordBoard.pushBoard, { sessionId, check: true });
     await ctx.scheduler.runAfter(SYNC_EVERY_MS, internal.voiceRoom.syncVoiceRoom, { sessionId, syncToken });
     return null;
+  },
+});
+
+/**
+ * Posts the queue message in the voice channel the host is in now and has the
+ * bot delete the one in the old channel, so it follows the host from room to
+ * room. Runs when the voice sync sees the host in another channel. While
+ * another update of the message runs, it waits for the next sync.
+ */
+export const moveBoardToHost = internalAction({
+  args: { sessionId: v.id("sessions") },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }): Promise<null> => {
+    const config = botConfig();
+    if (!config) return null;
+    const host = await ctx.runQuery(internal.voiceRoom.getHostDiscordInternal, { sessionId });
+    if (!host) return null;
+    const token = await ctx.runMutation(internal.discordBoard.claimPushInternal, { sessionId });
+    if (!token) return null;
+    try {
+      const current = await ctx.runQuery(internal.discordBoard.boardInternal, { sessionId });
+      if (!current?.existing || current.receiptAt || current.board.ended) return null;
+      let answer: { ok?: unknown; channelId?: unknown; messageId?: unknown } | null;
+      try {
+        answer = (await callBot(`${config.base}/api/bookjourney/voice-room/announce`, config.secret, {
+          discordUserId: host.discordUserId,
+          bookTitle: host.bookTitle,
+          sessionUrl: `${config.site}/s/${sessionId}`,
+          added: [],
+          notOnBookJourney: [],
+          board: current.board,
+          existing: current.existing,
+        })) as { ok?: unknown; channelId?: unknown; messageId?: unknown } | null;
+      } catch (error) {
+        console.warn("[voice-room] move failed:", (error as Error).message);
+        return null;
+      }
+      // Only a message that went up in the new channel replaces the old one; otherwise it stays where it was.
+      if (
+        answer?.ok === true &&
+        typeof answer.channelId === "string" &&
+        typeof answer.messageId === "string" &&
+        answer.channelId !== current.existing.channelId
+      ) {
+        await ctx.runMutation(internal.discordBoard.saveAnnouncedInternal, {
+          sessionId,
+          channelId: answer.channelId,
+          messageId: answer.messageId,
+          lastBoard: current.json,
+        });
+      }
+      return null;
+    } finally {
+      await ctx.runMutation(internal.discordBoard.releasePushInternal, { sessionId, token });
+    }
   },
 });
 
