@@ -865,6 +865,8 @@ export function SessionRoomPageClient({
               isParticipant={safeIsCurrentUserParticipant}
               isSessionEnded={isSessionEnded}
               queue={safeQueue}
+              bookTitle={details.session.bookTitle}
+              authorName={details.session.authorName}
             />
           </div>
 
