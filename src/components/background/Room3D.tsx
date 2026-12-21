@@ -4,6 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 
+import { bookGeometry, bookMaterial } from "./bookTextures";
 import type { RoomPalette } from "./themes";
 
 /**
@@ -28,7 +29,7 @@ function seeded(seed: number) {
   };
 }
 
-type Book = { position: [number, number, number]; size: [number, number, number]; tilt: number; color: number };
+type Book = { position: [number, number, number]; size: [number, number, number]; tilt: number; color: number; shade: number };
 
 /** Books for one bookcase, standing on its shelves; positions are local to the case. */
 function fillCase(width: number, height: number, rows: number, rand: () => number, skipRows: readonly number[] = []): Book[] {
@@ -54,6 +55,8 @@ function fillCase(width: number, height: number, rows: number, rand: () => numbe
         size: [w, h, d],
         tilt: lean,
         color: Math.floor(rand() * 64),
+        // Older and newer copies: a little lighter or darker than their colour.
+        shade: (rand() - 0.5) * 0.24,
       });
       x += w + (lean ? 0.05 : 0.004);
     }
@@ -87,6 +90,15 @@ function Bookcase({
     [width, height, rows, seed, skipRows],
   );
   const instanced = useRef<THREE.InstancedMesh>(null);
+  const geometry = useMemo(() => bookGeometry(), []);
+  const material = useMemo(() => bookMaterial(), []);
+  useEffect(
+    () => () => {
+      geometry.dispose();
+      material.dispose();
+    },
+    [geometry, material],
+  );
 
   useEffect(() => {
     const mesh = instanced.current;
@@ -94,11 +106,14 @@ function Bookcase({
     const matrix = new THREE.Matrix4();
     const quaternion = new THREE.Quaternion();
     const color = new THREE.Color();
+    const white = new THREE.Color("#ffffff");
     books.forEach((book, i) => {
       quaternion.setFromEuler(new THREE.Euler(0, 0, book.tilt));
       matrix.compose(new THREE.Vector3(...book.position), quaternion, new THREE.Vector3(...book.size));
       mesh.setMatrixAt(i, matrix);
       color.set(palette.spines[book.color % palette.spines.length]!);
+      if (book.shade < 0) color.multiplyScalar(1 + book.shade);
+      else color.lerp(white, book.shade);
       mesh.setColorAt(i, color);
     });
     mesh.instanceMatrix.needsUpdate = true;
@@ -126,10 +141,7 @@ function Bookcase({
           <meshStandardMaterial color={wood} roughness={0.8} />
         </mesh>
       ))}
-      <instancedMesh ref={instanced} args={[undefined, undefined, books.length]} key={books.length}>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial roughness={0.75} />
-      </instancedMesh>
+      <instancedMesh ref={instanced} args={[geometry, material, books.length]} key={books.length} />
     </group>
   );
 }

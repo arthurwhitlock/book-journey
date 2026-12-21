@@ -16,24 +16,26 @@ export function LegalPage({
       <main className="relative z-10 mx-auto w-full max-w-2xl px-4 py-10 sm:px-6 sm:py-14">
         <Link
           href="/"
-          className="mb-8 inline-flex text-sm text-slate-600 underline underline-offset-4 hover:text-slate-800 dark:text-white/70 dark:hover:text-white/70"
+          className="mb-6 inline-flex text-sm text-slate-600 underline underline-offset-4 hover:text-slate-800 dark:text-white/70 dark:hover:text-white/70"
         >
           &larr; Back to home
         </Link>
 
-        <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
-          {title}
-        </h1>
-        {updated ? (
-          <p className="mb-8 text-sm text-slate-600 dark:text-white/70">Last updated: {updated}</p>
-        ) : (
-          <div className="mb-8" />
-        )}
+        <div className="rounded-xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <h1 className="mb-2 font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            {title}
+          </h1>
+          {updated ? (
+            <p className="mb-8 text-sm text-slate-600 dark:text-white/70">Last updated: {updated}</p>
+          ) : (
+            <div className="mb-8" />
+          )}
 
-        <div className="space-y-8 text-sm leading-relaxed text-slate-700 dark:text-white/70">{children}</div>
+          <div className="space-y-8 text-sm leading-relaxed text-slate-700 dark:text-white/70">{children}</div>
 
-        <div className="mt-12 border-t border-border pt-6 text-xs text-slate-600 dark:text-white/50">
-          <LegalLinks />
+          <div className="mt-12 border-t border-border pt-6 text-xs text-slate-600 dark:text-white/50">
+            <LegalLinks />
+          </div>
         </div>
       </main>
     </div>

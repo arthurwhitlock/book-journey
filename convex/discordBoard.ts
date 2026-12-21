@@ -33,6 +33,10 @@ export const boardInternal = internalQuery({
       existing: v.union(v.null(), v.object({ channelId: v.string(), messageId: v.string() })),
       lastBoard: v.union(v.null(), v.string()),
       receiptAt: v.union(v.null(), v.number()),
+      /** The host's Discord account, kept speaking when the server turned on turn muting. */
+      hostDiscordId: v.union(v.null(), v.string()),
+      /** The Discord event the session was opened for, if any. */
+      discordEvent: v.union(v.null(), v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
     }),
   ),
   handler: async (ctx, args) => {
@@ -42,12 +46,15 @@ export const boardInternal = internalQuery({
     if (!session) return null;
     const board = await buildBoard(ctx, session);
     const row = await boardRowOf(ctx, sessionId);
+    const host = await ctx.db.get(session.createdBy);
     return {
       board,
       json: JSON.stringify(board),
       existing: row?.channelId && row.messageId ? { channelId: row.channelId, messageId: row.messageId } : null,
       lastBoard: row?.lastBoard ?? null,
       receiptAt: row?.receiptAt ?? null,
+      hostDiscordId: host ? await discordIdOfAuthUser(ctx, host.authUserId) : null,
+      discordEvent: session.discordEvent ?? null,
     };
   },
 });
@@ -221,6 +228,7 @@ export const pushBoard = internalAction({
         answer = await callBot(`${config.base}/api/bookjourney/voice-room/board`, config.secret, {
           ...target.existing,
           board: target.board,
+          ...(target.hostDiscordId ? { hostDiscordId: target.hostDiscordId } : {}),
           keepAtBottom: true,
           ...(check ? { onlyIfBuried: true } : {}),
           ...(repost ? { repost: true, welcome: news.welcome, pingReader: news.pingReader } : {}),

@@ -4,7 +4,7 @@
  * legal name here (a person's own name if there is no company), not the
  * project name.
  */
-export const SELLER_LEGAL_NAME = "Whitlocklabs";
+export const SELLER_LEGAL_NAME = "Furkan Mert Kübel";
 export const CONTACT_EMAIL = "quetrea@hotmail.com";
 export const LEGAL_LAST_UPDATED = "December 21, 2026";
 

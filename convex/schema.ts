@@ -48,6 +48,8 @@ export default defineSchema({
     endedAt: v.optional(v.number()),
     /** The reading room this session runs in. Older sessions have none. */
     roomId: v.optional(v.id("rooms")),
+    /** The Discord event this session was opened for; its interested people are mentioned when it starts. */
+    discordEvent: v.optional(v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
     /**
      * Which file the room reads. When the host shares the file itself, it is kept
      * in file storage under `storageId` for this session only: participants open it
@@ -201,6 +203,34 @@ export default defineSchema({
     .index("by_sessionId_discordUserId", ["sessionId", "discordUserId"]),
 
   /**
+   * Upcoming Discord events about reading, found by the Aura bot in the servers
+   * it is in (see discordEvents.ts). Each is shown only to its creator, to open
+   * a session for it.
+   */
+  discordEvents: defineTable({
+    guildId: v.string(),
+    guildName: v.string(),
+    eventId: v.string(),
+    name: v.string(),
+    description: v.optional(v.string()),
+    startsAt: v.number(),
+    endsAt: v.optional(v.number()),
+    creatorDiscordId: v.string(),
+    interested: v.number(),
+    /** Last scan that still found it upcoming. */
+    seenAt: v.number(),
+    /** When the creator was sent the one direct message about it (or it was decided not to). */
+    offeredAt: v.optional(v.number()),
+    /** The session opened for it. */
+    sessionId: v.optional(v.id("sessions")),
+    /** The creator hid it from their list. */
+    dismissedAt: v.optional(v.number()),
+  })
+    .index("by_eventId", ["eventId"])
+    .index("by_creatorDiscordId", ["creatorDiscordId"])
+    .index("by_guildId", ["guildId"]),
+
+  /**
    * The live queue message the Aura bot keeps in the host's Discord voice channel
    * chat, one per session. lastBoard is what the message shows, so unchanged
    * queues aren't sent again.
@@ -260,6 +290,18 @@ export default defineSchema({
     checkedAt: v.number(),
     updatedAt: v.number(),
   }).index("by_userId", ["userId"]),
+
+  /** Book Journey Plus, read aloud: how much of a book someone has read aloud on their own. */
+  readAloudProgress: defineTable({
+    userId: v.id("profiles"),
+    bookKey: v.string(),
+    title: v.string(),
+    words: v.number(),
+    pages: v.number(),
+    seconds: v.number(),
+    finishedAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_userId_bookKey", ["userId", "bookKey"]),
 
   sessionPasscodeGrants: defineTable({
     sessionId: v.id("sessions"),

@@ -24,7 +24,7 @@ export function SoloReader() {
   const bookId = params.get("book");
   if (sessionId) return <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />;
   if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} />;
-  return <BookReader />;
+  return <BookReader readAloud />;
 }
 
 /**
@@ -81,6 +81,7 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
   const title = entry?.title;
   return (
     <BookReader
+      readAloud
       readerRef={readerRef}
       onBookChange={keepOpenedFile}
       emptyTitle={
@@ -164,6 +165,7 @@ function SessionBookReader({ sessionId }: { sessionId: Id<"sessions"> }) {
         </p>
       ) : null}
       <BookReader
+        readAloud
         readerRef={readerRef}
         emptyTitle={
           opening

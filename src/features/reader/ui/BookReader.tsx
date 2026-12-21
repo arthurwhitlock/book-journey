@@ -72,6 +72,7 @@ import {
 } from "../lib/readerStorage";
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
+import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { WordPopup } from "./WordPopup";
 
@@ -146,6 +147,8 @@ type BookReaderProps = {
   sidePanelLabel?: string;
   /** A small number shown on the panel's button, such as how many are waiting. */
   sidePanelCount?: number;
+  /** Reading alone: offer read aloud (Book Journey Plus) for EPUBs. */
+  readAloud?: boolean;
 };
 
 const SIDE_PANEL_KEY = "bj-present-side-panel";
@@ -189,6 +192,7 @@ export function BookReader({
   sidePanel,
   sidePanelLabel = "Queue",
   sidePanelCount,
+  readAloud = false,
 }: BookReaderProps) {
   const inputId = useId();
   const statusId = useId();
@@ -949,6 +953,10 @@ export function BookReader({
               </span>
             ) : null}
           </Button>
+        ) : null}
+
+        {readAloud && !presenting && book.format === "epub" ? (
+          <ReadAloudControl viewRef={viewRef} status={status} bookKey={book.key} title={book.name.replace(/\.epub$/i, "")} />
         ) : null}
 
         <Button

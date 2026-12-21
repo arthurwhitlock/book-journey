@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/card";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { CreateSessionModal } from "./CreateSessionModal";
+import { DiscordEventsList } from "./DiscordEventsList";
 import { JoinedSessionsList } from "./JoinedSessionsList";
 import { MySessionsList } from "./MySessionsList";
 
@@ -44,6 +45,7 @@ export function SessionsDashboardSection({
               immediately when you sign out.
             </p>
           )}
+          <DiscordEventsList />
           <MySessionsList />
         </CardContent>
       </Card>

@@ -23,6 +23,8 @@ import { userErrorMessage } from "@/lib/errorMessage";
 import { api } from "../../../../convex/_generated/api";
 
 const PERKS = [
+  "Read aloud: read a book out loud on your own, and the words you read are marked as you go, with your pages, words and time saved.",
+  "4 extra reading rooms to customize your library: Midnight, Rosewood, Sage and Ember.",
   "Hold up to 4 streak shields instead of 2, so a busy week doesn't end your reading streak.",
   "A ✦ Plus mark next to your name in the reading queue, on the site and in Discord.",
   "Reading together always stays free, with or without Plus.",

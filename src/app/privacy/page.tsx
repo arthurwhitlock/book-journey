@@ -171,7 +171,10 @@ export default function PrivacyPage() {
               <li>Passwords</li>
               <li>IP addresses or device fingerprints</li>
               <li>Browsing history or analytics events</li>
-              <li>Discord server memberships, messages, or activity</li>
+              <li>
+                Discord server memberships, messages, or activity (apart from
+                the reading events described below)
+              </li>
               <li>Any data from Discord beyond what is listed above</li>
             </ul>
           </section>
@@ -392,6 +395,54 @@ export default function PrivacyPage() {
                   checkout, such as your email and payment details. BookJourney
                   never sees your card; we only store whether your Plus
                   membership is active and when its current period ends.
+                </p>
+              </div>
+              <div>
+                <p className="font-medium text-slate-800 dark:text-white/90">
+                  Speech recognition in your browser (only for Read aloud)
+                </p>
+                <p className="text-slate-600 dark:text-white/70">
+                  Used only when a Book Journey Plus member turns on Read aloud
+                  and allows the microphone. Your browser&apos;s own speech
+                  recognition turns your voice into text: in Chrome and Edge
+                  this is done on Google&apos;s or Microsoft&apos;s servers, in
+                  Safari on Apple&apos;s servers or on your device. BookJourney
+                  never receives or stores your audio or the text heard; we
+                  only store how many pages and words you read aloud, for how
+                  long, and whether you finished the book.
+                </p>
+              </div>
+              <div>
+                <p className="font-medium text-slate-800 dark:text-white/90">
+                  Discord events about reading (through the Aura bot)
+                </p>
+                <p className="text-slate-600 dark:text-white/70">
+                  In Discord servers that added the Aura bot and left this on,
+                  the bot looks for upcoming scheduled events whose name is
+                  about reading. For each one we keep the event&apos;s name and
+                  description, the server&apos;s name, its start and end time,
+                  how many people marked it Interested, and the Discord account
+                  identifier of whoever created it, so only that person sees it
+                  on BookJourney. The creator may also get one direct message
+                  from the bot per event, with a button to stop these. We never
+                  keep who marked an event Interested: when a session made from
+                  an event starts, the bot reads that list from Discord and
+                  mentions those people once in the voice channel&apos;s chat.
+                  Events are removed when they end, are deleted, or a week after
+                  they started.
+                </p>
+              </div>
+              <div>
+                <p className="font-medium text-slate-800 dark:text-white/90">
+                  Project Gutenberg, Gutendex and Open Library (only for Free
+                  books)
+                </p>
+                <p className="text-slate-600 dark:text-white/70">
+                  When you search the free books page, the words you search for
+                  are sent to Gutendex or Open Library, either by our server or
+                  straight from your browser, to find public-domain books. When
+                  you add one, its file is downloaded from Project Gutenberg and
+                  kept only in your browser. No account details are sent.
                 </p>
               </div>
               <div>
