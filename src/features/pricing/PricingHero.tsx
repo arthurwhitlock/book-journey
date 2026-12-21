@@ -33,7 +33,7 @@ export function PricingHero() {
           Read Together for Free,
           <br />
           <span className="bg-linear-to-r from-violet-700 via-violet-500 to-amber-500 bg-clip-text text-transparent dark:from-violet-300 dark:via-violet-200 dark:to-amber-200">
-            Keep Your Streak with Plus.
+            Make It Yours with Plus.
           </span>
         </h1>
 
@@ -42,7 +42,8 @@ export function PricingHero() {
           style={{ animationDelay: "160ms" }}
         >
           Every BookJourney feature for reading sessions is free. Book Journey Plus is a
-          subscription that adds more streak shields and a ✦ mark next to your name.
+          subscription that adds more rooms to customize your library, more streak shields and a ✦
+          mark next to your name.
         </p>
 
         <div
@@ -54,6 +55,7 @@ export function PricingHero() {
           </p>
           <WritingTicker
             phrases={[
+              "Customize your library with 4 more rooms",
               "Hold up to 4 streak shields instead of 2",
               "Miss a session and a shield keeps your streak",
               "A ✦ mark next to your name in the queue",

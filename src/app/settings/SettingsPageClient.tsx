@@ -497,7 +497,7 @@ export default function SettingsPageClient() {
               <p>
                 {plus?.active
                   ? "You're a Plus member."
-                  : "4 streak shields and a ✦ mark by your name. Reading stays free."}
+                  : "More library rooms, 4 streak shields and a ✦ mark. Reading stays free."}
               </p>
               <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
                 <Link href="/plus">{plus?.active ? "Manage Plus" : "See Plus"}</Link>

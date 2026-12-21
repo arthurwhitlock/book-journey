@@ -69,6 +69,9 @@ type BackgroundContextValue = {
    * steers the camera.
    */
   setStage: (stage: RoomStage | null) => void;
+  /** Whether the signed-in reader has Book Journey Plus, which unlocks the Plus rooms. */
+  plusUnlocked: boolean;
+  setPlusUnlocked: (unlocked: boolean) => void;
 };
 
 const BackgroundContext = createContext<BackgroundContextValue | null>(null);
@@ -94,6 +97,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const autoRetries = useRef<number[]>([]);
   const [stage, setStageState] = useState<RoomStage | null>(null);
   const [isMounted, setIsMounted] = useState(false);
+  const [plusUnlocked, setPlusUnlocked] = useState(false);
   const { resolvedTheme } = useTheme();
   const isDark = isMounted ? resolvedTheme !== "light" : true;
 
@@ -179,7 +183,9 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   }, [sceneFailed, view, retry3D]);
   const setStage = useCallback((next: RoomStage | null) => setStageState(() => next), []);
 
-  const theme = BACKGROUND_THEMES.find((t) => t.id === themeId) ?? BACKGROUND_THEMES[0]!;
+  // A Plus room stays saved, but shows only while the reader has Plus.
+  const chosen = BACKGROUND_THEMES.find((t) => t.id === themeId) ?? BACKGROUND_THEMES[0]!;
+  const theme = chosen.plus && !plusUnlocked ? BACKGROUND_THEMES[0]! : chosen;
   const palette = isDark ? theme.dark : theme.light;
   const show3D = isMounted && view === "3d" && !sceneFailed;
   const failed3D = isMounted && view === "3d" && sceneFailed;
@@ -197,8 +203,10 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       failed3D,
       retry3D,
       setStage,
+      plusUnlocked,
+      setPlusUnlocked,
     }),
-    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, setStage],
+    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, setStage, plusUnlocked],
   );
   const activeStage = show3D ? stage : null;
 

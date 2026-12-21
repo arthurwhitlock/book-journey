@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { convex } from "@/features/db/convexClient";
 import { AuthSessionGuard } from "@/features/auth/ui/AuthSessionGuard";
+import { PlusRoomSync } from "@/features/plus/ui/PlusRoomSync";
 
 type ConvexClientProviderProps = {
   children: ReactNode;
@@ -13,6 +14,7 @@ type ConvexClientProviderProps = {
 export function ConvexClientProvider({ children }: ConvexClientProviderProps) {
   return (
     <ConvexAuthProvider client={convex}>
+      <PlusRoomSync />
       <AuthSessionGuard>{children}</AuthSessionGuard>
     </ConvexAuthProvider>
   );

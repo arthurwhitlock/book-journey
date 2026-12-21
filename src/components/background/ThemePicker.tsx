@@ -2,6 +2,7 @@
 
 import { Palette } from "lucide-react";
 import { useTheme } from "next-themes";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -12,8 +13,9 @@ import {
 import { useBackgroundTheme } from "./BackgroundProvider";
 
 export function ThemePicker() {
-  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D } =
+  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D, plusUnlocked } =
     useBackgroundTheme();
+  const router = useRouter();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
@@ -138,19 +140,21 @@ export function ThemePicker() {
         </p>
 
         <div className="grid grid-cols-4 gap-2">
-          {themes.map((t) => (
+          {themes.map((t) => {
+            const locked = Boolean(t.plus) && !plusUnlocked;
+            return (
             <button
               key={t.id}
               type="button"
               title={t.name}
               aria-pressed={active.id === t.id}
-              aria-label={`${t.name} room`}
-              onClick={() => setThemeId(t.id)}
+              aria-label={locked ? `${t.name} room, a Book Journey Plus room` : `${t.name} room`}
+              onClick={() => (locked ? router.push("/plus") : setThemeId(t.id))}
               className="group relative flex flex-col items-center gap-1.5"
             >
               {/* Room swatch: wall, shelf and lamp */}
               <span
-                className="relative flex size-10 overflow-hidden rounded-md border-2 transition-colors duration-200"
+                className={`relative flex size-10 overflow-hidden rounded-md border-2 transition-colors duration-200 ${locked ? "opacity-60" : ""}`}
                 style={{
                   borderColor:
                     active.id === t.id
@@ -180,11 +184,25 @@ export function ThemePicker() {
               </span>
               {/* Name */}
               <span className="text-xs leading-tight text-muted-foreground transition-colors group-hover:text-foreground">
+                {t.plus ? <span className="text-violet-600 dark:text-violet-400">✦ </span> : null}
                 {t.name}
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
+        {plusUnlocked ? null : (
+          <p className="mt-3 text-xs text-muted-foreground">
+            ✦ rooms come with Book Journey Plus.{" "}
+            <button
+              type="button"
+              onClick={() => router.push("/plus")}
+              className="font-medium text-foreground underline underline-offset-4"
+            >
+              See Plus
+            </button>
+          </p>
+        )}
       </PopoverContent>
     </Popover>
   );

@@ -15,7 +15,7 @@ import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
 const pageTitle = "Pricing";
 const pageDescription =
-  "BookJourney is free. Book Journey Plus is a subscription that adds more streak shields and a Plus mark.";
+  "BookJourney is free. Book Journey Plus is a subscription that adds more library rooms, more streak shields and a Plus mark.";
 
 export const metadata: Metadata = {
   title: pageTitle,
@@ -65,8 +65,12 @@ const FAQ = [
     a: `Yes. You can ask for a full refund within ${REFUND_WINDOW_DAYS} days of any payment. The Refund Policy explains how.`,
   },
   {
-    q: "What happens to my extra shields if Plus ends?",
-    a: "Your streak stays. You keep up to 2 shields, the Free limit, and the extra ones go.",
+    q: "What are Plus rooms?",
+    a: "The library behind BookJourney comes in rooms with their own walls, shelves, books and lamp light. Everyone gets Library, Study, Attic and Café. Plus adds Midnight, Rosewood, Sage and Ember. Pick one from the palette button at the top of the page.",
+  },
+  {
+    q: "What happens if Plus ends?",
+    a: "Your streak stays. You keep up to 2 shields, the Free limit, and the extra ones go. A Plus room switches back to Library.",
   },
   {
     q: "Can I subscribe with a guest account?",

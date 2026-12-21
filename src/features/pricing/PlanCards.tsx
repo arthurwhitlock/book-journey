@@ -10,12 +10,13 @@ import { PLUS_MONTHLY_PRICE, PLUS_YEARLY_PRICE } from "@/lib/legal";
 const FREE = [
   "Host and join live reading sessions",
   "The reading queue, on the site and in Discord",
-  "Reading streaks with up to 2 streak shields",
+  "4 reading rooms and reading streaks with up to 2 shields",
   "Your bookshelf and the reader",
 ];
 
 const PLUS = [
   "Everything in Free",
+  "4 more rooms to customize your library: Midnight, Rosewood, Sage and Ember",
   "Up to 4 streak shields instead of 2",
   "A ✦ Plus mark next to your name in the queue",
   "The same ✦ mark in the Discord queue message",
