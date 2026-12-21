@@ -68,18 +68,24 @@ export default defineSchema({
     /**
      * The part being read now. EPUB: spine section and paragraph indexes in it
      * (0-based). PDF: section 0 and page numbers (1-based). Readers' devices
-     * normalize a part that runs past the end of a section.
+     * normalize a part that runs past the end of a section. A long paragraph can be
+     * shared by several turns: `startWord` words of the first one come before the part,
+     * and the part takes `endWord` words of the last one.
      */
     passage: v.optional(
       v.object({
         section: v.number(),
         start: v.number(),
         end: v.number(),
+        startWord: v.optional(v.number()),
+        endWord: v.optional(v.number()),
         updatedAt: v.number(),
       }),
     ),
-    /** Paragraphs (EPUB) or pages (PDF) in one reader's turn. */
+    /** Pages in one reader's turn (PDF). Older EPUB sessions kept paragraphs here. */
     passageSize: v.optional(v.number()),
+    /** About how many words one reader's turn has (EPUB). */
+    passageWords: v.optional(v.number()),
     /** Blur everything except the current part. On unless the host turns it off. */
     focusBlur: v.optional(v.boolean()),
     /**
