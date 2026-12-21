@@ -22,4 +22,16 @@ crons.interval(
   internal.guestLink.cleanupExpiredGuestLinks,
 );
 
+crons.interval(
+  "discord-book-events",
+  { minutes: 15 },
+  internal.discordEvents.scan,
+);
+
+crons.interval(
+  "cleanup-discord-book-events",
+  { hours: 24 },
+  internal.discordEvents.cleanupInternal,
+);
+
 export default crons;

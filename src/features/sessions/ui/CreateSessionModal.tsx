@@ -96,6 +96,7 @@ export function CreateSessionModal({
   onOpenChange,
   hideTrigger = false,
   initialBook,
+  fromEvent = null,
 }: {
   /** Control the dialog from outside (the 3D shelf's blank notebook opens it). */
   open?: boolean;
@@ -103,6 +104,8 @@ export function CreateSessionModal({
   hideTrigger?: boolean;
   /** Book details to fill in when the dialog opens, such as from a past book cover. */
   initialBook?: BookSeed | null;
+  /** The viewer's Discord event this session is for: its name and description fill the session's. */
+  fromEvent?: { id: Id<"discordEvents">; name: string; description: string | null } | null;
 } = {}) {
   const router = useRouter();
   const createSession = useMutation(api.sessions.createSessionServer);
@@ -188,6 +191,19 @@ export function CreateSessionModal({
     setPastBookChoice("");
     fillBook(initialBook);
   }, [open, initialBook]);
+
+  // Opened for a Discord event: the session takes the event's name and description.
+  const appliedEventRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) {
+      appliedEventRef.current = null;
+      return;
+    }
+    if (!fromEvent || appliedEventRef.current === fromEvent.id) return;
+    appliedEventRef.current = fromEvent.id;
+    setTitle(fromEvent.name);
+    if (fromEvent.description) setSynopsis(fromEvent.description);
+  }, [open, fromEvent]);
 
   const freeRooms = useMemo(() => (rooms ?? []).filter((room) => !room.liveSessionId), [rooms]);
 
@@ -344,6 +360,7 @@ export function CreateSessionModal({
         title: normalizeOptional(title),
         synopsis: normalizeOptional(synopsis),
         accessType: sessionAccessType,
+        discordEventId: fromEvent?.id,
         sessionPasscode:
           sessionAccessType === "passcode"
             ? normalizeOptional(sessionPasscode)
@@ -424,6 +441,12 @@ export function CreateSessionModal({
               </DialogDescription>
 
               <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-6 py-6">
+                {fromEvent ? (
+                  <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+                    For your Discord event <span className="font-medium text-foreground">{fromEvent.name}</span>. Pick the
+                    book, and when the session starts, everyone who marked the event Interested gets a mention.
+                  </p>
+                ) : null}
                 {/* 1. The book */}
                 <section aria-labelledby="create-session-book" className="space-y-3">
                   <StepTitle id="create-session-book" step={1}>The book</StepTitle>

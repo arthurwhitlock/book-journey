@@ -17,6 +17,7 @@ import { RECEIPT_AFTER_MS, scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
 import { countSessionForStreaks } from "./lib/streaks";
 import { internal } from "./_generated/api";
+import { ownEventFor } from "./discordEvents";
 import {
   buildSessionInviteCodeFromSessionId,
   normalizeSessionInviteCode,
@@ -340,6 +341,8 @@ export const createSessionServer = mutation({
     hostPasscode: v.optional(v.string()),
     isPrivate: v.optional(v.boolean()),
     roomId: v.optional(v.id("rooms")),
+    /** The viewer's own Discord event this session is for. */
+    discordEventId: v.optional(v.id("discordEvents")),
   },
   handler: async (ctx, args) => {
     const bookTitle = args.bookTitle.trim();
@@ -349,6 +352,11 @@ export const createSessionServer = mutation({
     }
 
     const viewer = await upsertViewerProfile(ctx);
+    // Only the event's creator can open a session for it.
+    const discordEvent = args.discordEventId ? await ownEventFor(ctx, args.discordEventId) : null;
+    if (args.discordEventId && !discordEvent) {
+      throw new Error("That Discord event isn't yours.");
+    }
 
     if (args.roomId) {
       const room = await ctx.db.get(args.roomId);
@@ -393,7 +401,11 @@ export const createSessionServer = mutation({
       createdAt: Date.now(),
       status: "active",
       roomId: args.roomId,
+      ...(discordEvent
+        ? { discordEvent: { guildId: discordEvent.guildId, eventId: discordEvent.eventId, name: discordEvent.name } }
+        : {}),
     });
+    if (discordEvent) await ctx.db.patch(discordEvent._id, { sessionId });
 
     await ctx.db.insert("participants", {
       sessionId,
