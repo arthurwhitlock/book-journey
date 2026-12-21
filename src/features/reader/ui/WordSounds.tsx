@@ -3,8 +3,36 @@
 import { AudioLines, Snail, Square, Volume2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { cn } from "@/lib/utils";
 import type { Playing, WordSoundsState } from "./useWordSounds";
+
+const ACCENT_NAMES = { US: "American accent", UK: "British accent" };
+
+/** US or UK, for every word. Choosing one says the word in it. */
+export function AccentPicker({ sounds, className }: { sounds: WordSoundsState; className?: string }) {
+  if (sounds.accents.length < 2) return null;
+  return (
+    <div role="group" aria-label="Accent" className={cn("flex rounded-md border border-border p-0.5", className)}>
+      {sounds.accents.map((accent) => (
+        <button
+          key={accent}
+          type="button"
+          aria-pressed={sounds.accent === accent}
+          title={ACCENT_NAMES[accent]}
+          onClick={() => sounds.pickAccent(accent)}
+          className={cn(
+            "min-h-6 flex-1 rounded-sm px-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+            sounds.accent === accent
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+          )}
+        >
+          {accent}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 type WordSoundsProps = {
   sounds: WordSoundsState;
@@ -12,16 +40,13 @@ type WordSoundsProps = {
   meaning?: string;
 };
 
-/**
- * The sound row of the word card: recorded pronunciations where a dictionary has
- * them, and the browser's own voices for any language, at normal speed or slowly.
- */
-export function WordSounds({ sounds: state, meaning }: WordSoundsProps) {
-  const { ipa, sounds, voices, voice, playing, problem } = state;
-  if (!state.canSay && !ipa) {
+/** The sound row of the word card: the same buttons as the word menu, and reading the meaning. */
+export function WordSounds({ sounds, meaning }: WordSoundsProps) {
+  const { ipa, playing, problem, note } = sounds;
+  if (!sounds.canSay && !ipa) {
     return (
       <p className="border-b border-border px-4 py-2.5 text-xs text-muted-foreground">
-        This browser can&apos;t play sounds for words. Google Chrome, Edge or Safari can.
+        This browser can&apos;t play sounds for words. Google Chrome or Edge can.
       </p>
     );
   }
@@ -33,21 +58,7 @@ export function WordSounds({ sounds: state, meaning }: WordSoundsProps) {
     <div className="space-y-2 border-b border-border px-4 py-2.5" role="group" aria-label="Sounds">
       {ipa ? <p className="font-serif text-sm text-muted-foreground">{ipa}</p> : null}
       <div className="flex flex-wrap items-center gap-1.5">
-        {sounds.map((sound) => (
-          <Button
-            key={sound.url}
-            type="button"
-            size="xs"
-            variant="outline"
-            aria-pressed={playing === `rec:${sound.label}`}
-            title={sound.label === "Recording" ? "Play the recording" : `Play the ${sound.label} recording`}
-            onClick={() => state.playSound(sound)}
-          >
-            {icon(`rec:${sound.label}`, Volume2)}
-            {sound.label}
-          </Button>
-        ))}
-        {state.canSay ? (
+        {sounds.canSay ? (
           <>
             <Button
               type="button"
@@ -55,10 +66,10 @@ export function WordSounds({ sounds: state, meaning }: WordSoundsProps) {
               variant="outline"
               aria-pressed={playing === "say"}
               title="Say the word"
-              onClick={state.sayIt}
+              onClick={sounds.sayIt}
             >
               {icon("say", Volume2)}
-              Say it
+              Hear it
             </Button>
             <Button
               type="button"
@@ -66,54 +77,35 @@ export function WordSounds({ sounds: state, meaning }: WordSoundsProps) {
               variant="outline"
               aria-pressed={playing === "slow"}
               title="Say the word slowly"
-              onClick={state.saySlowly}
+              onClick={sounds.saySlowly}
             >
               {icon("slow", Snail)}
               Slowly
             </Button>
+            <AccentPicker sounds={sounds} />
           </>
         ) : null}
-        {state.canRead && meaning ? (
+        {sounds.canRead && meaning ? (
           <Button
             type="button"
             size="xs"
             variant="outline"
             aria-pressed={playing === "meaning"}
             title="Read the first meaning aloud"
-            onClick={() => state.readMeaning(meaning)}
+            onClick={() => sounds.readMeaning(meaning)}
           >
             {icon("meaning", AudioLines)}
             Read the meaning
           </Button>
         ) : null}
       </div>
-      {voices.length > 1 ? (
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          Voice
-          <NativeSelect
-            size="sm"
-            className="h-7 max-w-[14rem] py-0 text-xs"
-            value={voice?.name ?? ""}
-            onChange={(event) => state.pickVoice(event.target.value)}
-          >
-            {voices.map((item) => (
-              <NativeSelectOption key={item.voiceURI || item.name} value={item.name}>
-                {item.name.replace(/^(Microsoft|Google)\s+/, "")}
-                {/[-_]/.test(item.lang) ? ` (${item.lang.split(/[-_]/)[1]})` : ""}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </label>
-      ) : null}
       {problem ? (
         <p role="alert" className="text-xs text-destructive">
           {problem}
         </p>
-      ) : state.lacksVoice ? (
-        <p className="text-xs text-muted-foreground">
-          {sounds.length > 0
-            ? "This browser has no voice for this language, so you hear the recording."
-            : "This browser has no voice for this language, so the word may sound off or stay silent."}
+      ) : note ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {note}
         </p>
       ) : null}
     </div>

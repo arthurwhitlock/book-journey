@@ -26,7 +26,7 @@ type WordPopupProps = {
   reducedMotion: boolean;
 };
 
-/** Everything about one word: its meanings, its sounds and voices, and saving it. */
+/** Everything about one word: its meanings, its sounds, and saving it. */
 export function WordPopup({
   selection,
   lookup,

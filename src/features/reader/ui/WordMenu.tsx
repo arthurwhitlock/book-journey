@@ -9,6 +9,7 @@ import type { WordLookup } from "../lib/dictionary";
 import type { ScreenRect } from "./types";
 import type { SaveWordState } from "./useSaveWord";
 import type { WordSoundsState } from "./useWordSounds";
+import { AccentPicker } from "./WordSounds";
 
 /** Space between the word and the menu, and between the menu and the reader's edge. */
 const GAP = 8;
@@ -113,7 +114,7 @@ export function WordMenu({
       aria-modal="false"
       aria-label={`Actions for ${word}`}
       className={cn(
-        "absolute left-2 top-2 z-30 flex max-h-[calc(100%-1rem)] w-[min(17rem,calc(100%-1rem))] flex-col overflow-y-auto rounded-md border border-border bg-popover p-1.5 text-popover-foreground shadow-xl",
+        "absolute left-2 top-2 z-30 flex max-h-[calc(100%-1rem)] w-[min(19rem,calc(100%-1rem))] flex-col overflow-y-auto rounded-md border border-border bg-popover p-1.5 text-popover-foreground shadow-xl",
         !reducedMotion && "animate-in fade-in-0 zoom-in-95 duration-150",
       )}
       // Keeps the word selected in the book while a button is pressed.
@@ -156,7 +157,7 @@ export function WordMenu({
           <p className="px-2.5 py-2 text-xs text-muted-foreground">{saveHint}</p>
         ) : null}
         {sounds.canSay ? (
-          <div className="grid grid-cols-2 gap-1">
+          <div className="flex items-center gap-1">
             <MenuButton
               icon={
                 sounds.playing === "say" ? (
@@ -183,10 +184,11 @@ export function WordMenu({
             >
               Slowly
             </MenuButton>
+            <AccentPicker sounds={sounds} className="shrink-0" />
           </div>
         ) : null}
         <MenuButton icon={<BookOpenText aria-hidden="true" />} onClick={onOpenCard}>
-          Meanings and voices
+          All meanings
         </MenuButton>
         <MenuButton
           icon={copied === "yes" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
@@ -204,6 +206,10 @@ export function WordMenu({
       {sounds.problem ? (
         <p role="alert" className="px-2.5 pb-1.5 pt-1 text-xs text-destructive">
           {sounds.problem}
+        </p>
+      ) : sounds.note ? (
+        <p role="status" className="px-2.5 pb-1.5 pt-1 text-xs text-muted-foreground">
+          {sounds.note}
         </p>
       ) : null}
     </div>

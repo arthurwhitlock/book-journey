@@ -15,7 +15,7 @@ export type SoundOutcome = "ended" | "stopped" | "failed";
 /** How long a sound may take to start before it counts as failed. */
 const LOCAL_VOICE_MS = 2500;
 const ONLINE_VOICE_MS = 5000;
-const RECORDING_MS = 8000;
+const RECORDING_MS = 4000;
 /** A pause between cancelling one sentence and starting the next, so the next isn't dropped. */
 const AFTER_CANCEL_MS = 80;
 const VOICE_POLL_MS = 250;
@@ -69,11 +69,31 @@ export function watchVoices(onVoices: (voices: SpeechSynthesisVoice[]) => void):
   };
 }
 
-/** The voices for one language; those on the device first, since they start at once. */
+/** The English accents offered; other languages use whichever voice or recording there is. */
+export const ACCENTS = ["US", "UK"] as const;
+export type Accent = (typeof ACCENTS)[number];
+
+const REGIONS: Record<string, Accent> = { us: "US", usa: "US", gb: "UK", gbr: "UK", uk: "UK" };
+
+function accentOfVoice(voice: SpeechSynthesisVoice): Accent | null {
+  return REGIONS[voice.lang.toLowerCase().split(/[-_]/)[1] ?? ""] ?? null;
+}
+
+/** macOS lists joke voices among the real ones, and by name some of them come first. */
+const JOKE_VOICES =
+  /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|fred|good news|hysterical|jester|junior|kathy|organ|pipe organ|ralph|superstar|trinoids|whisper|wobble|zarvox)\b/i;
+const NATURAL_VOICES = /natural|premium|enhanced|google|siri/i;
+
+function voiceScore(voice: SpeechSynthesisVoice) {
+  if (JOKE_VOICES.test(voice.name)) return -1;
+  return (NATURAL_VOICES.test(voice.name) ? 4 : 0) + (voice.default ? 2 : 0) + (voice.localService ? 1 : 0);
+}
+
+/** The voices for one language, the best-sounding first. */
 export function voicesFor(voices: readonly SpeechSynthesisVoice[], lang: string) {
   return voices
     .filter((voice) => baseLanguage(voice.lang) === lang)
-    .sort((a, b) => Number(b.localService) - Number(a.localService) || a.name.localeCompare(b.name));
+    .sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
 }
 
 function cancelSpeech() {
@@ -142,31 +162,38 @@ function speakOnce(
   });
 }
 
-export type SpeakOptions = {
+type VoiceOptions = {
   lang: string;
   rate: number;
-  /** The voice the reader picked, or the first for the language. */
-  voice: SpeechSynthesisVoice | null;
+  /** The browser's voices for the language, best first. */
   voices: readonly SpeechSynthesisVoice[];
   signal: AbortSignal;
 };
 
-/** Reads text aloud. A voice that stays silent is followed by one other. */
-export async function speak(text: string, { voice, voices, ...options }: SpeakOptions): Promise<SoundOutcome> {
+/** Tries a few voices in turn until one is heard. */
+async function speakWith(
+  text: string,
+  candidates: readonly (SpeechSynthesisVoice | null)[],
+  { lang, rate, signal }: VoiceOptions,
+): Promise<SoundOutcome> {
   if (!canSpeak() || !text) return "failed";
-  const other = voice ? (voices.find((item) => item !== voice && item.localService) ?? null) : null;
-  for (const candidate of voice ? [voice, other] : [null]) {
-    const outcome = await speakOnce(text, { ...options, voice: candidate });
-    if (outcome !== "failed") {
-      if (outcome === "ended") voicesSilent = false;
-      return outcome;
-    }
+  for (const voice of candidates.slice(0, 2)) {
+    const outcome = await speakOnce(text, { voice, lang, rate, signal });
+    if (outcome === "ended") voicesSilent = false;
+    if (outcome !== "failed") return outcome;
   }
-  voicesSilent = true;
+  if (candidates.length > 0) voicesSilent = true;
   return "failed";
 }
 
-export function playRecording(url: string, rate: number, signal: AbortSignal): Promise<SoundOutcome> {
+/** Reads a sentence aloud, in the reader's accent when there is a voice for it. */
+export function readAloud(text: string, accent: Accent | null, options: VoiceOptions) {
+  const own = options.voices.filter((voice) => accent !== null && accentOfVoice(voice) === accent);
+  const others = options.voices.filter((voice) => !own.includes(voice));
+  return speakWith(text, [...own, ...others], options);
+}
+
+function playRecording(url: string, rate: number, signal: AbortSignal): Promise<SoundOutcome> {
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve("stopped");
@@ -195,24 +222,67 @@ export function playRecording(url: string, rate: number, signal: AbortSignal): P
   });
 }
 
-/** Says a word with the browser's voices or a recording, whichever works here. */
+/** Servers whose recordings failed on this visit; they are tried last from then on. */
+const failingHosts = new Set<string>();
+
+async function playFirst(
+  sounds: readonly WordSound[],
+  rate: number,
+  signal: AbortSignal,
+): Promise<{ outcome: SoundOutcome; accent: string | null }> {
+  const works = (sound: WordSound) => !failingHosts.has(new URL(sound.url).host);
+  const ordered = [...sounds.filter(works), ...sounds.filter((sound) => !works(sound))];
+  for (const sound of ordered.slice(0, 3)) {
+    const outcome = await playRecording(sound.url, rate, signal);
+    const { host } = new URL(sound.url);
+    if (outcome === "failed") failingHosts.add(host);
+    else {
+      failingHosts.delete(host);
+      return { outcome, accent: sound.accent };
+    }
+  }
+  return { outcome: "failed", accent: null };
+}
+
+export type WordHeard = {
+  outcome: SoundOutcome;
+  /** False when the word was said, but not in the accent the reader chose. */
+  rightAccent: boolean;
+};
+
+/**
+ * Says a word in the reader's accent with whatever works here: a voice with that accent,
+ * a recording with it, and then any other recording or voice.
+ */
 export async function sayWord(
   word: string,
-  { sounds, ...options }: SpeakOptions & { sounds: readonly WordSound[] },
-): Promise<SoundOutcome> {
-  const recorded = async () => {
-    for (const sound of sounds) {
-      const outcome = await playRecording(sound.url, options.rate, options.signal);
-      if (outcome !== "failed") return outcome;
-    }
-    return "failed" as const;
+  { accent, sounds, ...options }: VoiceOptions & { accent: Accent | null; sounds: readonly WordSound[] },
+): Promise<WordHeard> {
+  const own = options.voices.filter((voice) => accent === null || accentOfVoice(voice) === accent);
+  const others = options.voices.filter((voice) => !own.includes(voice));
+  const ownSounds = sounds.filter((sound) => accent === null || sound.accent === accent);
+  const otherSounds = sounds.filter((sound) => !ownSounds.includes(sound));
+
+  const withVoice = (voices: readonly (SpeechSynthesisVoice | null)[], right: boolean) => async () => ({
+    outcome: await speakWith(word, voices, options),
+    right,
+  });
+  const withRecording = (list: readonly WordSound[], right: boolean) => async () => {
+    const played = await playFirst(list, options.rate, options.signal);
+    // A recording that doesn't name its accent isn't called wrong.
+    return { outcome: played.outcome, right: right || played.accent === null };
   };
-  const spoken = () => speak(word, options);
-  // With no voice for the language, a real recording beats a wrong accent or silence.
-  const recordingFirst = sounds.length > 0 && (options.voices.length === 0 || voicesSilent);
-  for (const way of recordingFirst ? [recorded, spoken] : [spoken, recorded]) {
-    const outcome = await way();
-    if (outcome !== "failed") return outcome;
+
+  const recordings = [withRecording(ownSounds, true), withRecording(otherSounds, false)];
+  const ways = voicesSilent
+    ? [...recordings, withVoice(own, true), withVoice(others, false)]
+    : [withVoice(own, true), ...recordings, withVoice(others, false)];
+  // Some browsers list no voices and still speak, so ask once without naming one.
+  if (options.voices.length === 0) ways.push(withVoice([null], true));
+
+  for (const way of ways) {
+    const { outcome, right } = await way();
+    if (outcome !== "failed") return { outcome, rightAccent: right };
   }
-  return "failed";
+  return { outcome: "failed", rightAccent: true };
 }

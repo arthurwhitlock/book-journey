@@ -1,43 +1,50 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { lookUpPronunciation, type WordPronunciation, type WordSound } from "../lib/dictionary";
+import { lookUpPronunciation, type WordPronunciation } from "../lib/dictionary";
 import { baseLanguage } from "../lib/language";
-import { canSpeak, playRecording, sayWord, type SoundOutcome, speak, voicesFor, watchVoices } from "../lib/wordAudio";
+import { ACCENTS, type Accent, canSpeak, readAloud, sayWord, voicesFor, watchVoices } from "../lib/wordAudio";
 
-const VOICE_KEY = "bj-word-voice:";
+const ACCENT_KEY = "bj-word-accent";
 const SLOW_RATE = 0.6;
-const NO_VOICES: SpeechSynthesisVoice[] = [];
+const NO_ACCENTS: readonly Accent[] = [];
+const NO_SOUND =
+  "No sound for this one: this browser has no voices, and no recording could be played. Google Chrome or Edge can usually say it.";
 
-function readVoice(lang: string) {
+function readAccent(): Accent {
   try {
-    return localStorage.getItem(VOICE_KEY + lang);
+    const kept = localStorage.getItem(ACCENT_KEY);
+    return ACCENTS.find((accent) => accent === kept) ?? "US";
   } catch {
-    return null;
+    return "US";
   }
 }
 
-function keepVoice(lang: string, name: string) {
+function keepAccent(accent: Accent) {
   try {
-    localStorage.setItem(VOICE_KEY + lang, name);
+    localStorage.setItem(ACCENT_KEY, accent);
   } catch {
-    // Private windows can refuse storage; the choice then lasts for this visit.
+    // Private windows can refuse storage; the choice then lasts while the word is open.
   }
 }
 
-export type Playing = `rec:${string}` | "say" | "slow" | "meaning" | null;
+export type Playing = "say" | "slow" | "meaning" | null;
 
 export type WordSoundsState = ReturnType<typeof useWordSounds>;
 
-/** Every way to hear one word, and what is playing now. Shared by the word menu and the word card. */
+/**
+ * Hearing one word. The accent is the only choice: which voice or recording says the word
+ * is worked out here, so the word menu and the word card always sound the same.
+ */
 export function useWordSounds(word: string, language: string | null) {
   const lang = baseLanguage(language) ?? "en";
   const [allVoices, setAllVoices] = useState<SpeechSynthesisVoice[] | null>(null);
   const [pronunciation, setPronunciation] = useState<WordPronunciation | null>(null);
-  const [picked, setPicked] = useState<{ lang: string; name: string } | null>(null);
+  const [accent, setAccent] = useState<Accent>(readAccent);
   const [playing, setPlaying] = useState<Playing>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const runRef = useRef<AbortController | null>(null);
 
   useEffect(() => watchVoices(setAllVoices), []);
@@ -55,65 +62,89 @@ export function useWordSounds(word: string, language: string | null) {
   // Stop talking when the menu or card closes.
   useEffect(() => () => runRef.current?.abort(), []);
 
-  const voices = allVoices ? voicesFor(allVoices, lang) : NO_VOICES;
-  const voiceName = picked?.lang === lang ? picked.name : readVoice(lang);
-  const voice = voices.find((item) => item.name === voiceName) ?? voices[0] ?? null;
+  const voices = allVoices ?? [];
   const sounds = pronunciation?.sounds ?? [];
 
-  const run = useCallback(
-    async (id: Exclude<Playing, null>, play: (signal: AbortSignal) => Promise<SoundOutcome>, failure: string) => {
-      const last = runRef.current;
-      runRef.current = null;
-      last?.abort();
-      setProblem(null);
-      // A second press on the same button stops it.
-      if (last && playing === id) {
-        setPlaying(null);
-        return;
-      }
-      const controller = new AbortController();
-      runRef.current = controller;
-      setPlaying(id);
-      const outcome = await play(controller.signal);
-      // A newer sound took over; it keeps the state.
-      if (runRef.current !== controller) return;
-      runRef.current = null;
-      setPlaying(null);
-      if (outcome === "failed") setProblem(failure);
-    },
-    [playing],
-  );
+  /** Stops what plays now. True when that was the same button, which then only stops. */
+  const stop = (id?: Playing) => {
+    const same = runRef.current !== null && playing === id;
+    runRef.current?.abort();
+    runRef.current = null;
+    setPlaying(null);
+    setProblem(null);
+    setNote(null);
+    return same;
+  };
 
-  const noVoice = "This browser has no voice for this. Google Chrome, Edge or Safari can usually say it.";
-  const say = (id: "say" | "slow", rate: number) =>
-    void run(id, (signal) => sayWord(word, { sounds, lang, rate, voice, voices, signal }), noVoice);
+  const start = async (id: Exclude<Playing, null>, play: (signal: AbortSignal) => Promise<{ failed: boolean; note?: string }>) => {
+    const controller = new AbortController();
+    runRef.current = controller;
+    setPlaying(id);
+    const result = await play(controller.signal);
+    // A newer sound took over; it keeps the state.
+    if (runRef.current !== controller) return;
+    runRef.current = null;
+    setPlaying(null);
+    if (result.failed) setProblem(NO_SOUND);
+    else setNote(result.note ?? null);
+  };
+
+  const say = (id: "say" | "slow", chosen: Accent) =>
+    void start(id, async (signal) => {
+      const own = voicesFor(voices, lang);
+      // With no voices the recordings are all there is, so wait for them if they aren't here yet.
+      const recordings = pronunciation || own.length > 0 ? sounds : (await lookUpPronunciation(word, lang)).sounds;
+      const heard = await sayWord(word, {
+        lang,
+        rate: id === "slow" ? SLOW_RATE : 1,
+        accent: lang === "en" ? chosen : null,
+        voices: own,
+        sounds: recordings,
+        signal,
+      });
+      return {
+        failed: heard.outcome === "failed",
+        note: heard.rightAccent ? undefined : `This browser has no ${chosen} voice or recording, so you heard another accent.`,
+      };
+    });
+
+  // The dictionary explains every word in English, so an English voice reads the meaning.
+  const englishVoices = voicesFor(voices, "en");
 
   return {
     ipa: pronunciation?.ipa ?? null,
-    sounds,
-    voices,
-    voice,
     /** False when there is neither a voice engine nor a recording. */
     canSay: canSpeak() || sounds.length > 0,
-    /** Reading a sentence needs a voice; a recording only has the word. */
-    canRead: canSpeak() && (allVoices === null || allVoices.length > 0),
-    /** The browser has finished loading its voices and has none for this language. */
-    lacksVoice: allVoices !== null && voices.length === 0,
+    canRead: englishVoices.length > 0,
+    accents: lang === "en" ? ACCENTS : NO_ACCENTS,
+    accent,
     playing,
     problem,
-    sayIt: () => say("say", 1),
-    saySlowly: () => say("slow", SLOW_RATE),
-    readMeaning: (meaning: string) =>
-      void run("meaning", (signal) => speak(`${word}. ${meaning}`, { lang, rate: 0.95, voice, voices, signal }), noVoice),
-    playSound: (sound: WordSound) =>
-      void run(
-        `rec:${sound.label}`,
-        (signal) => playRecording(sound.url, 1, signal),
-        "That recording didn't play. Try Say it instead.",
-      ),
-    pickVoice: (name: string) => {
-      setPicked({ lang, name });
-      keepVoice(lang, name);
+    note,
+    sayIt: () => {
+      if (!stop("say")) say("say", accent);
+    },
+    saySlowly: () => {
+      if (!stop("slow")) say("slow", accent);
+    },
+    /** Picks an accent for every word from now on, and says this one in it. */
+    pickAccent: (chosen: Accent) => {
+      stop();
+      setAccent(chosen);
+      keepAccent(chosen);
+      say("say", chosen);
+    },
+    readMeaning: (meaning: string) => {
+      if (stop("meaning")) return;
+      void start("meaning", async (signal) => ({
+        failed:
+          (await readAloud(lang === "en" ? `${word}. ${meaning}` : meaning, accent, {
+            lang: "en",
+            rate: 0.95,
+            voices: englishVoices,
+            signal,
+          })) === "failed",
+      }));
     },
   };
 }
