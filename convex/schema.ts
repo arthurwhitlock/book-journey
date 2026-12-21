@@ -134,6 +134,11 @@ export default defineSchema({
     file: v.optional(
       v.object({ name: v.string(), size: v.number(), format: v.union(v.literal("epub"), v.literal("pdf")) }),
     ),
+    /**
+     * The book's file kept on the server, so it opens on any device. Only books put
+     * on the shelf from Free books have one: a shared copy of a public-domain file.
+     */
+    fileStorageId: v.optional(v.id("_storage")),
     hidden: v.optional(v.boolean()),
     /** Keys it had before it was renamed, so its past sessions still find it. */
     aka: v.optional(v.array(v.string())),
@@ -142,6 +147,17 @@ export default defineSchema({
   })
     .index("by_ownerId_updatedAt", ["ownerId", "updatedAt"])
     .index("by_ownerId_key", ["ownerId", "key"]),
+
+  /**
+   * One stored copy of each Project Gutenberg EPUB that someone put on a shelf from
+   * Free books. Every reader who adds the same book shares it, so it is kept once.
+   */
+  freeBookFiles: defineTable({
+    gutenbergId: v.number(),
+    storageId: v.id("_storage"),
+    size: v.number(),
+    createdAt: v.number(),
+  }).index("by_gutenbergId", ["gutenbergId"]),
 
   /** A host's lasting reading room. Sessions are started in a room. */
   rooms: defineTable({

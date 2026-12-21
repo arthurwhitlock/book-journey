@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
-import { mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getAuthUserIdFromIdentity, getProfileByAuthUserId, upsertViewerProfile } from "./lib/authProfile";
 
 const MAX_BOOKS = 300;
@@ -45,6 +46,8 @@ export const listMyBooksServer = query({
       coverUrl: row.coverUrl,
       synopsis: row.synopsis,
       file: row.file,
+      /** The file is kept on the server, so any device can open it. */
+      hasServerFile: Boolean(row.fileStorageId),
       hidden: row.hidden === true,
       aka: row.aka ?? [],
       createdAt: row.createdAt,
@@ -52,6 +55,71 @@ export const listMyBooksServer = query({
     }));
   },
 });
+
+type AddBookArgs = {
+  title: string;
+  authorName?: string;
+  coverUrl?: string;
+  synopsis?: string;
+  file?: { name: string; size: number; format: "epub" | "pdf" };
+  /** A file kept on the server for this book (Free books only). */
+  fileStorageId?: Id<"_storage">;
+};
+
+/** Adds or updates a book on the signed-in viewer's shelves and returns its id. */
+export async function addBookForViewer(ctx: MutationCtx, args: AddBookArgs): Promise<Id<"books">> {
+  const profile = await upsertViewerProfile(ctx);
+  const title = clean(args.title, MAX_TITLE);
+  if (!title) throw new ConvexError("A book needs a title.");
+  const authorName = clean(args.authorName, MAX_AUTHOR);
+  const coverUrl = clean(args.coverUrl, MAX_URL);
+  if (coverUrl && !/^https?:\/\//i.test(coverUrl)) throw new ConvexError("The cover must be a web address.");
+  const synopsis = clean(args.synopsis, MAX_SYNOPSIS);
+  const file = args.file
+    ? { name: args.file.name.slice(0, 200), size: Math.max(0, args.file.size), format: args.file.format }
+    : undefined;
+  const key = bookKey(title, authorName);
+  const now = Date.now();
+
+  const existing = await ctx.db
+    .query("books")
+    .withIndex("by_ownerId_key", (q) => q.eq("ownerId", profile._id).eq("key", key))
+    .first();
+  if (existing) {
+    await ctx.db.patch(existing._id, {
+      title,
+      authorName,
+      coverUrl: coverUrl ?? existing.coverUrl,
+      synopsis: synopsis ?? existing.synopsis,
+      file: file ?? existing.file,
+      fileStorageId: args.fileStorageId ?? existing.fileStorageId,
+      hidden: false,
+      updatedAt: now,
+    });
+    return existing._id;
+  }
+
+  const count = (
+    await ctx.db
+      .query("books")
+      .withIndex("by_ownerId_updatedAt", (q) => q.eq("ownerId", profile._id))
+      .take(MAX_BOOKS)
+  ).length;
+  if (count >= MAX_BOOKS) throw new ConvexError("Your shelves are full. Take a book off first.");
+
+  return await ctx.db.insert("books", {
+    ownerId: profile._id,
+    key,
+    title,
+    authorName,
+    coverUrl,
+    synopsis,
+    file,
+    fileStorageId: args.fileStorageId,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
 
 /**
  * Puts a book on the viewer's shelves, or updates the one with the same title and
@@ -65,56 +133,19 @@ export const addBookServer = mutation({
     synopsis: v.optional(v.string()),
     file: v.optional(fileValidator),
   },
+  handler: async (ctx, args) => await addBookForViewer(ctx, args),
+});
+
+/** A link to the book's file kept on the server, for the owner only; null when it has none. */
+export const getBookFileUrlServer = query({
+  args: { bookId: v.id("books") },
   handler: async (ctx, args) => {
-    const profile = await upsertViewerProfile(ctx);
-    const title = clean(args.title, MAX_TITLE);
-    if (!title) throw new Error("A book needs a title.");
-    const authorName = clean(args.authorName, MAX_AUTHOR);
-    const coverUrl = clean(args.coverUrl, MAX_URL);
-    if (coverUrl && !/^https?:\/\//i.test(coverUrl)) throw new Error("The cover must be a web address.");
-    const synopsis = clean(args.synopsis, MAX_SYNOPSIS);
-    const file = args.file
-      ? { name: args.file.name.slice(0, 200), size: Math.max(0, args.file.size), format: args.file.format }
-      : undefined;
-    const key = bookKey(title, authorName);
-    const now = Date.now();
-
-    const existing = await ctx.db
-      .query("books")
-      .withIndex("by_ownerId_key", (q) => q.eq("ownerId", profile._id).eq("key", key))
-      .first();
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        title,
-        authorName,
-        coverUrl: coverUrl ?? existing.coverUrl,
-        synopsis: synopsis ?? existing.synopsis,
-        file: file ?? existing.file,
-        hidden: false,
-        updatedAt: now,
-      });
-      return existing._id;
-    }
-
-    const count = (
-      await ctx.db
-        .query("books")
-        .withIndex("by_ownerId_updatedAt", (q) => q.eq("ownerId", profile._id))
-        .take(MAX_BOOKS)
-    ).length;
-    if (count >= MAX_BOOKS) throw new Error("Your shelves are full. Take a book off first.");
-
-    return await ctx.db.insert("books", {
-      ownerId: profile._id,
-      key,
-      title,
-      authorName,
-      coverUrl,
-      synopsis,
-      file,
-      createdAt: now,
-      updatedAt: now,
-    });
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const profile = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
+    const book = await ctx.db.get(args.bookId);
+    if (!profile || !book || book.ownerId !== profile._id || book.hidden || !book.fileStorageId) return null;
+    return await ctx.storage.getUrl(book.fileStorageId);
   },
 });
 
@@ -203,7 +234,8 @@ export const removeBookServer = mutation({
       .withIndex("by_ownerId_key", (q) => q.eq("ownerId", profile._id).eq("key", key))
       .first();
     if (existing) {
-      await ctx.db.patch(existing._id, { hidden: true, file: undefined, updatedAt: now });
+      // A Free books file is a shared copy, so it stays stored for the others who have it.
+      await ctx.db.patch(existing._id, { hidden: true, file: undefined, fileStorageId: undefined, updatedAt: now });
       return;
     }
     await ctx.db.insert("books", { ownerId: profile._id, key, title, authorName, hidden: true, createdAt: now, updatedAt: now });
