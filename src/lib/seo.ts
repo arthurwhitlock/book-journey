@@ -4,7 +4,7 @@ export const SITE_URL = "https://bookreading.space";
 export const SITE_NAME = "BookJourney";
 export const SITE_DESCRIPTION =
   "Create real-time reading sessions for your book club. Queue-based turns, synced timers, and live updates without page refresh.";
-export const DEFAULT_OG_IMAGE = "/logo.png";
+export const DEFAULT_OG_IMAGE = "/brand/bookjourney-og.png";
 
 type OpenGraphMetadata = NonNullable<Metadata["openGraph"]>;
 type TwitterMetadata = NonNullable<Metadata["twitter"]>;
