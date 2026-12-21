@@ -517,7 +517,7 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
   const deletion = isActive ? null : deletionLabel(session.endedAt, now);
 
   const access = (
-    <span title={accessMeta.label} className="relative z-10 shrink-0">
+    <span title={accessMeta.label} className="relative z-10 mt-px shrink-0">
       <AccessIcon className="size-3.5" aria-hidden="true" />
       <span className="sr-only">{accessMeta.label}</span>
     </span>
@@ -595,8 +595,10 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
-            {isActive ? <ActiveBadge /> : <span>{timing}</span>}
-            <span>{isActive ? timing : deletion}</span>
+            {isActive ? <ActiveBadge /> : null}
+            {/* Phones keep the title readable; the start or end time needs a wider row. */}
+            <span className="hidden sm:inline">{timing}</span>
+            {deletion ? <span>{deletion}</span> : null}
           </div>
           {menu}
         </div>
@@ -622,11 +624,9 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
               <p className="truncate text-xs text-muted-foreground">{byline}</p>
             ) : null}
             <div className="mt-auto pt-2 text-xs text-muted-foreground">
-              <p className="flex items-center gap-1.5">
+              <p className="flex items-start gap-1.5">
                 {access}
-                <span className="truncate">
-                  {[readers, queued].filter(Boolean).join(" · ")}
-                </span>
+                <span>{[readers, queued].filter(Boolean).join(" · ")}</span>
               </p>
               <p>{timing}</p>
               {deletion ? <p>{deletion}</p> : null}
@@ -775,7 +775,7 @@ export function MySessionsList() {
             <Input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Title, author or invite code"
+              placeholder="Title, author or code"
               aria-label="Search your sessions by title, author or invite code"
               className="pl-9"
             />
