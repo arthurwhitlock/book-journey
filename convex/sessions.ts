@@ -18,6 +18,8 @@ import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
 import { countSessionForStreaks } from "./lib/streaks";
 import { internal } from "./_generated/api";
 import { ownEventFor } from "./discordEvents";
+import { hasPlus } from "./lib/plus";
+import { SESSION_LOOKS, sessionLookOf } from "./lib/sessionLook";
 import {
   buildSessionInviteCodeFromSessionId,
   normalizeSessionInviteCode,
@@ -601,8 +603,11 @@ export const getSessionByIdServer = query({
           (await hasActivePasscodeGrant(ctx, args.sessionId, viewer._id)),
       );
 
+    const look = await sessionLookOf(ctx, session);
     return {
       session: sanitizeSession(session),
+      // The host's Plus look for this session, while they have Plus.
+      sessionLook: look?.themeId ?? null,
       hostName: getProfileDisplayName(host),
       hostImage: getProfileDisplayImage(host),
       viewerUserId: viewer?._id,
@@ -622,6 +627,28 @@ export const getSessionByIdServer = query({
           ? "approved"
           : null),
     };
+  },
+});
+
+/**
+ * The host picks the room everyone in this session sees, and the color of its
+ * Discord message (null puts it back). It needs Book Journey Plus.
+ */
+export const setSessionLookServer = mutation({
+  args: { sessionId: v.id("sessions"), themeId: v.union(v.null(), v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { sessionId, themeId }) => {
+    const viewer = await upsertViewerProfile(ctx);
+    await assertHost(ctx, sessionId, viewer._id);
+    const session = await getSessionByIdOrThrow(ctx, sessionId);
+    if (session.status !== "active") throw new Error("This session has ended.");
+    if (themeId !== null) {
+      if (!SESSION_LOOKS[themeId]) throw new Error("Pick one of the rooms.");
+      if (!(await hasPlus(ctx, viewer._id))) throw new Error("Session looks are part of Book Journey Plus.");
+    }
+    await ctx.db.patch(sessionId, { look: themeId === null ? undefined : { themeId } });
+    await scheduleBoardRefresh(ctx, sessionId);
+    return null;
   },
 });
 

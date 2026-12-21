@@ -72,6 +72,12 @@ type BackgroundContextValue = {
   /** Whether the signed-in reader has Book Journey Plus, which unlocks the Plus rooms. */
   plusUnlocked: boolean;
   setPlusUnlocked: (unlocked: boolean) => void;
+  /**
+   * A session page sets the room its Plus host picked for everyone in it,
+   * over the reader's own choice, and clears it when they leave the page.
+   */
+  sessionThemeId: string | null;
+  setSessionThemeId: (id: string | null) => void;
 };
 
 const BackgroundContext = createContext<BackgroundContextValue | null>(null);
@@ -98,6 +104,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
   const [stage, setStageState] = useState<RoomStage | null>(null);
   const [isMounted, setIsMounted] = useState(false);
   const [plusUnlocked, setPlusUnlocked] = useState(false);
+  const [sessionThemeId, setSessionThemeId] = useState<string | null>(null);
   const { resolvedTheme } = useTheme();
   const isDark = isMounted ? resolvedTheme !== "light" : true;
 
@@ -185,7 +192,9 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
 
   // A Plus room stays saved, but shows only while the reader has Plus.
   const chosen = BACKGROUND_THEMES.find((t) => t.id === themeId) ?? BACKGROUND_THEMES[0]!;
-  const theme = chosen.plus && !plusUnlocked ? BACKGROUND_THEMES[0]! : chosen;
+  const own = chosen.plus && !plusUnlocked ? BACKGROUND_THEMES[0]! : chosen;
+  // A session's look comes from its host's Plus, so it shows for everyone in it.
+  const theme = (sessionThemeId && BACKGROUND_THEMES.find((t) => t.id === sessionThemeId)) || own;
   const palette = isDark ? theme.dark : theme.light;
   const show3D = isMounted && view === "3d" && !sceneFailed;
   const failed3D = isMounted && view === "3d" && sceneFailed;
@@ -205,8 +214,10 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
       setStage,
       plusUnlocked,
       setPlusUnlocked,
+      sessionThemeId,
+      setSessionThemeId,
     }),
-    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, setStage, plusUnlocked],
+    [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, setStage, plusUnlocked, sessionThemeId],
   );
   const activeStage = show3D ? stage : null;
 
