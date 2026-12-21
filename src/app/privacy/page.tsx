@@ -38,7 +38,7 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mb-8 text-sm text-slate-600 dark:text-white/70">
-          Last updated: March 6, 2026
+          Last updated: December 21, 2026
         </p>
 
         <div className="space-y-8 text-sm leading-relaxed text-slate-700 dark:text-white/70">
@@ -277,8 +277,10 @@ export default function PrivacyPage() {
                 guest session would be.
               </li>
               <li>
-                Accounts that remain inactive for 14 consecutive days are
+                Guest accounts that remain inactive for 14 consecutive days are
                 automatically deleted with their associated profile data.
+                Accounts signed in with Discord or Aura are kept, with their
+                books and shelves, until you delete them.
               </li>
             </ul>
           </section>
