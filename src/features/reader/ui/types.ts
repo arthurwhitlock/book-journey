@@ -58,6 +58,8 @@ export type ReaderViewProps = {
   controlRef: RefObject<ReaderViewHandle | null>;
   /** The part being read in a session. */
   focus?: FocusPassage | null;
+  /** EPUB: about how many words one reader's part has. */
+  partWords?: number;
   /** Color and strength behind the part being read. */
   highlight?: HighlightColor;
   highlightStrength?: HighlightStrength;
