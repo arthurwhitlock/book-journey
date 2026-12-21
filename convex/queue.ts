@@ -149,6 +149,30 @@ async function resetQueueForRepeat(
   }
 }
 
+/**
+ * Ends someone's turn. With repeat on, they go to the end of the queue and wait
+ * for their next turn, so nobody (the host included) drops out of the list after
+ * reading. Without repeat, their turn is done for the session.
+ */
+async function endTurnOf(
+  ctx: MutationCtx,
+  session: Doc<"sessions">,
+  item: Doc<"queueItems">,
+  extra: Partial<Pick<Doc<"queueItems">, "turnsRead" | "paragraphsRead" | "isSkipped" | "skipReason">> = {},
+) {
+  if (!session.isRepeatEnabled) {
+    await ctx.db.patch(item._id, { ...extra, status: "done" });
+    return;
+  }
+  const queue = await getQueueItemsByPosition(ctx, session._id);
+  const lastPosition = queue.length > 0 ? queue[queue.length - 1].position : item.position;
+  await ctx.db.patch(item._id, {
+    ...extra,
+    status: "waiting",
+    position: Math.max(lastPosition, item.position) + 1,
+  });
+}
+
 async function normalizeQueuePositions(
   ctx: MutationCtx,
   sessionId: Id<"sessions">,
@@ -362,9 +386,7 @@ export const skipMyTurnServer = mutation({
       throw new ConvexError("Only current reader can skip turn.");
     }
 
-    await ctx.db.patch(existing._id, {
-      status: "done",
-    });
+    await endTurnOf(ctx, session, existing);
 
     let nextReaderId = await setNextReader(ctx, args.sessionId, existing.position);
     await normalizeQueuePositions(ctx, args.sessionId);
@@ -403,8 +425,7 @@ export async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
   if (currentReader) {
     // The finished turn counts for the reader: one point per paragraph (EPUB) or page (PDF).
     const read = session.passage ? Math.max(0, session.passage.end - session.passage.start + 1) : 0;
-    await ctx.db.patch(currentReader._id, {
-      status: "done",
+    await endTurnOf(ctx, session, currentReader, {
       turnsRead: (currentReader.turnsRead ?? 0) + 1,
       paragraphsRead: (currentReader.paragraphsRead ?? 0) + read,
     });
@@ -661,8 +682,7 @@ export const setMySkipTagServer = mutation({
       : undefined;
 
     if (args.isSkipped && queueItem.status === "reading") {
-      await ctx.db.patch(queueItem._id, {
-        status: "done",
+      await endTurnOf(ctx, session, queueItem, {
         isSkipped: true,
         skipReason: nextReason,
       });
@@ -842,7 +862,7 @@ export async function skipTurnOf(ctx: MutationCtx, session: Doc<"sessions">, tar
   if (!item || item.status === "done") return null;
 
   const wasReading = item.status === "reading";
-  await ctx.db.patch(item._id, { status: "done" });
+  await endTurnOf(ctx, session, item);
   if (wasReading) {
     let nextReaderId = await setNextReader(ctx, sessionId, item.position);
     await normalizeQueuePositions(ctx, sessionId);
