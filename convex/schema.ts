@@ -50,6 +50,8 @@ export default defineSchema({
     roomId: v.optional(v.id("rooms")),
     /** The Discord event this session was opened for; its interested people are mentioned when it starts. */
     discordEvent: v.optional(v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
+    /** A Plus host's look for this session: the room everyone sees and the Discord message's color. */
+    look: v.optional(v.object({ themeId: v.string() })),
     /**
      * Which file the room reads. When the host shares the file itself, it is kept
      * in file storage under `storageId` for this session only: participants open it

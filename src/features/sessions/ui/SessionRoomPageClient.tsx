@@ -19,6 +19,7 @@ import { buildPremidSessionState } from "@/features/presence/buildPremidSessionS
 import type { PremidSessionState } from "@/features/presence/types";
 import { QueueList } from "@/features/queue/ui/QueueList";
 import { VoiceRoomPanel } from "@/features/queue/ui/VoiceRoomPanel";
+import { SessionLookPanel, SessionLookSync } from "@/features/sessions/ui/SessionLookPanel";
 import { QueueStatusBar } from "@/features/queue/ui/QueueStatusBar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSessionToasts } from "@/hooks/useSessionToasts";
@@ -753,6 +754,7 @@ export function SessionRoomPageClient({
         initial="initial"
         animate="animate"
       />
+      <SessionLookSync themeId={isSessionEnded ? null : details.sessionLook ?? null} />
       <div className="relative z-10 mx-auto flex w-full max-w-[1680px] flex-col gap-2 px-2 py-2 sm:px-3 lg:h-dvh lg:min-h-0">
         <motion.div className="shrink-0" variants={itemVariants} initial="hidden" animate="show">
           <SessionTopBar
@@ -891,6 +893,9 @@ export function SessionRoomPageClient({
                         />
                         {details.isHost && !isSessionEnded ? (
                           <VoiceRoomPanel sessionId={sessionIdAsConvex} />
+                        ) : null}
+                        {details.isHost && !isSessionEnded ? (
+                          <SessionLookPanel sessionId={sessionIdAsConvex} themeId={details.sessionLook ?? null} />
                         ) : null}
                         <SessionControlsCard
                           sessionId={sessionIdAsConvex}

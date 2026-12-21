@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getProfileDisplayName } from "./authProfile";
 import { siteUrl } from "./auraBot";
 import { discordIdOfAuthUser } from "./voiceGuests";
+import { sessionLookOf } from "./sessionLook";
 import { hasPlus } from "./plus";
 import { liveStreak, STREAK_BADGE_MIN } from "./streaks";
 
@@ -28,6 +29,9 @@ export const queueBoardValidator = v.object({
   bookTitle: v.string(),
   sessionUrl: v.string(),
   ended: v.boolean(),
+  // A Plus host's look for the session: the Discord message's color and the room's name.
+  accent: v.optional(v.string()),
+  lookName: v.optional(v.string()),
   entries: v.array(
     v.object({
       name: v.string(),
@@ -80,10 +84,12 @@ async function discordIdOf(ctx: QueryCtx | MutationCtx, profile: Doc<"profiles">
 /** What the Discord message shows now. */
 export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sessions">): Promise<QueueBoard> {
   const ended = session.status !== "active";
+  const look = await sessionLookOf(ctx, session);
   const base = {
     bookTitle: session.bookTitle,
     sessionUrl: `${siteUrl()}/s/${session._id}`,
     ended,
+    ...(look ? { accent: look.accent, lookName: look.name } : {}),
   };
   if (ended) return { ...base, entries: [], notInQueue: [], credits: await creditsOf(ctx, session) };
 

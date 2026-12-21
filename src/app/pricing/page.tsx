@@ -74,7 +74,7 @@ const FAQ = [
   },
   {
     q: "What are Plus rooms?",
-    a: "The library behind BookJourney comes in rooms with their own walls, shelves, books and lamp light. Everyone gets Library, Study, Attic and Café. Plus adds Midnight, Rosewood, Sage and Ember. Pick one from the palette button at the top of the page.",
+    a: "The library behind BookJourney comes in rooms with their own walls, shelves, books and lamp light. Everyone gets Library, Study, Attic and Café. Plus adds Midnight, Rosewood, Sage and Ember. Pick one from the palette button at the top of the page. As a Plus host you can also pick the room everyone in your session sees, and its Discord message takes that room's color.",
   },
   {
     q: "What happens if Plus ends?",

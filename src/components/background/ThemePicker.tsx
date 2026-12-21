@@ -13,7 +13,7 @@ import {
 import { useBackgroundTheme } from "./BackgroundProvider";
 
 export function ThemePicker() {
-  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D, plusUnlocked } =
+  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D, plusUnlocked, sessionThemeId } =
     useBackgroundTheme();
   const router = useRouter();
   const { resolvedTheme } = useTheme();
@@ -191,6 +191,11 @@ export function ThemePicker() {
             );
           })}
         </div>
+        {sessionThemeId ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            This session&apos;s host picked the {active.name} room for everyone. Your own pick shows outside the session.
+          </p>
+        ) : null}
         {plusUnlocked ? null : (
           <p className="mt-3 text-xs text-muted-foreground">
             ✦ rooms come with Book Journey Plus.{" "}
