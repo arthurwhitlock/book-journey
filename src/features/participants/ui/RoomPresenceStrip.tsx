@@ -35,10 +35,16 @@ export const RoomPresenceStrip = memo(function RoomPresenceStrip({
   participants,
   queue,
   viewerUserId,
+  bare = false,
+  onPersonClick,
 }: {
   participants: ParticipantListItem[];
   queue: QueueItem[];
   viewerUserId?: string | null;
+  /** Inside another frame (the closed sidebar): no border or background of its own. */
+  bare?: boolean;
+  /** Pressing a person; the closed sidebar opens the panel where they are listed. */
+  onPersonClick?: (person: { userId: string; state: Presence["state"] }) => void;
 }) {
   const people = useMemo<Presence[]>(() => {
     const reader = queue.find((item) => item.status === "reading");
@@ -88,7 +94,9 @@ export const RoomPresenceStrip = memo(function RoomPresenceStrip({
     <TooltipProvider delayDuration={150}>
       <nav
         aria-label="People in the room"
-        className="flex h-full min-h-0 flex-col items-center gap-1 overflow-y-auto overscroll-contain rounded-md border border-border bg-card/80 py-2 backdrop-blur-sm [scrollbar-width:none]"
+        className={`flex h-full min-h-0 flex-col items-center gap-1 overflow-y-auto overscroll-contain py-2 [scrollbar-width:none] ${
+          bare ? "" : "rounded-md border border-border bg-card/80 backdrop-blur-sm"
+        }`}
       >
         <span className="mb-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground" title="People in the room">
           {people.length}
@@ -103,7 +111,19 @@ export const RoomPresenceStrip = memo(function RoomPresenceStrip({
                 <div
                   tabIndex={0}
                   aria-label={label}
-                  className={`group/person flex w-12 shrink-0 flex-col items-center gap-0.5 rounded-md px-0.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  role={onPersonClick ? "button" : undefined}
+                  onClick={onPersonClick ? () => onPersonClick(person) : undefined}
+                  onKeyDown={
+                    onPersonClick
+                      ? (event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            onPersonClick(person);
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`group/person flex ${onPersonClick ? "cursor-pointer hover:bg-muted/70" : ""} w-12 shrink-0 flex-col items-center gap-0.5 rounded-md px-0.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     person.state === "listening" || person.state === "skipped" ? "opacity-60" : ""
                   }`}
                 >

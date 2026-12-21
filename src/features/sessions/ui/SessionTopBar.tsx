@@ -3,7 +3,7 @@
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock3, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ArrowLeft, Clock3 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -31,9 +31,6 @@ type SessionTopBarProps = {
   createdAt: number;
   endedAt?: number;
   cardShadow?: string;
-  /** Wide-screen people strip beside the book: the toggle hides where the strip isn't shown. */
-  isPeopleSidebarOpen?: boolean;
-  onTogglePeopleSidebar?: () => void;
 };
 
 function formatStartedAt(timestamp: number) {
@@ -70,8 +67,6 @@ export function SessionTopBar({
   isSessionEnded,
   createdAt,
   endedAt,
-  isPeopleSidebarOpen = false,
-  onTogglePeopleSidebar,
 }: SessionTopBarProps) {
   const router = useRouter();
   const endSession = useMutation(api.sessions.endSessionServer);
@@ -145,24 +140,6 @@ export function SessionTopBar({
             <ArrowLeft className="mr-1.5 size-4" />
             Dashboard
           </Button>
-          {onTogglePeopleSidebar ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={onTogglePeopleSidebar}
-              aria-label={isPeopleSidebarOpen ? "Hide the people sidebar" : "Show the people sidebar"}
-              aria-pressed={isPeopleSidebarOpen}
-              title={isPeopleSidebarOpen ? "Hide the people sidebar" : "Show the people sidebar"}
-              className="hidden text-muted-foreground hover:text-foreground lg:inline-flex"
-            >
-              {isPeopleSidebarOpen ? (
-                <PanelLeftClose className="size-4" />
-              ) : (
-                <PanelLeftOpen className="size-4" />
-              )}
-            </Button>
-          ) : null}
           <span aria-hidden className="hidden h-4 w-px bg-border sm:block" />
           <span className="inline-flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
             <Clock3 className="size-3.5" />

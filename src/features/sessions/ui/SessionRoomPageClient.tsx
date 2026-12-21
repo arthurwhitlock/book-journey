@@ -7,14 +7,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { BookCheck, SearchX, ShieldCheck, UsersRound } from "lucide-react";
+import { BookCheck, PanelRightClose, SearchX, ShieldCheck, UsersRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ParticipantsList } from "@/features/participants/ui/ParticipantsList";
-import { RoomPresenceStrip } from "@/features/participants/ui/RoomPresenceStrip";
 import { buildPremidSessionState } from "@/features/presence/buildPremidSessionState";
 import type { PremidSessionState } from "@/features/presence/types";
 import { QueueList } from "@/features/queue/ui/QueueList";
@@ -29,6 +28,7 @@ import { SessionControlsCard } from "./SessionControlsCard";
 import { SessionHeaderCard } from "./SessionHeaderCard";
 import { SessionRoomSkeleton, SessionStatePage } from "./SessionStatePage";
 import { SessionTopBar } from "./SessionTopBar";
+import { SIDEBAR_SHORTCUT_HINT, SessionSidebarRail } from "./SessionSidebarRail";
 import { WordsList } from "./WordsList";
 import { SessionReader } from "@/features/reader/ui/SessionReader";
 import { api } from "../../../../convex/_generated/api";
@@ -41,7 +41,19 @@ type SessionRoomPageClientProps = {
 
 type SessionPanel = "queue" | "words" | "people" | "session";
 
-const PEOPLE_SIDEBAR_KEY = "bj-session-people-sidebar";
+/** Remembers on this device whether the session sidebar was left open or closed. */
+const SIDEBAR_KEY = "bj-session-sidebar";
+
+function isTypingIn(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return Boolean(
+    element &&
+      (element.tagName === "INPUT" ||
+        element.tagName === "TEXTAREA" ||
+        element.tagName === "SELECT" ||
+        element.isContentEditable),
+  );
+}
 
 function PremidStateScript({ state }: { state: PremidSessionState }) {
   const serializedState = JSON.stringify(state).replace(/</g, "\\u003c");
@@ -114,27 +126,71 @@ export function SessionRoomPageClient({
   );
   const [isEntrySubmitting, setIsEntrySubmitting] = useState(false);
   const [isParticipantsExpanded, setIsParticipantsExpanded] = useState(true);
-  const [isPeopleSidebarOpen, setIsPeopleSidebarOpen] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [activePanel, setActivePanel] = useState<SessionPanel>("queue");
+  const sidebarRef = useRef<HTMLElement>(null);
+  const railButtonRef = useRef<HTMLButtonElement>(null);
+  // Where focus goes after the sidebar opens or closes, so the keyboard never lands nowhere.
+  const pendingFocus = useRef<"sidebar" | "rail" | null>(null);
 
   useEffect(() => {
     try {
-      if (localStorage.getItem(PEOPLE_SIDEBAR_KEY) === "closed") {
-        setIsPeopleSidebarOpen(false);
+      if (localStorage.getItem(SIDEBAR_KEY) === "closed") {
+        setIsSidebarOpen(false);
       }
     } catch {
       // Storage is a convenience only; the sidebar still works without it.
     }
   }, []);
 
-  function setPeopleSidebarOpen(open: boolean) {
-    setIsPeopleSidebarOpen(open);
+  function setSidebarOpen(open: boolean, panel?: SessionPanel) {
+    if (panel) setActivePanel(panel);
+    setIsSidebarOpen(open);
     try {
-      localStorage.setItem(PEOPLE_SIDEBAR_KEY, open ? "open" : "closed");
+      localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
     } catch {
       // ignore
     }
   }
+
+  function toggleSidebarFromUi(open: boolean, panel?: SessionPanel) {
+    pendingFocus.current = open ? "sidebar" : "rail";
+    setSidebarOpen(open, panel);
+  }
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    if (target === "rail") {
+      railButtonRef.current?.focus();
+    } else {
+      sidebarRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    }
+  }, [isSidebarOpen]);
+
+  // Shift+Q opens or closes the sidebar, next to the hosts' Shift+S and Shift+P. Not while typing.
+  const isSidebarOpenRef = useRef(isSidebarOpen);
+  useEffect(() => {
+    isSidebarOpenRef.current = isSidebarOpen;
+  }, [isSidebarOpen]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+      if (event.code !== "KeyQ" || isTypingIn(event.target)) return;
+      event.preventDefault();
+      const open = !isSidebarOpenRef.current;
+      pendingFocus.current = open ? "sidebar" : "rail";
+      setIsSidebarOpen(open);
+      try {
+        localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
+      } catch {
+        // ignore
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const [isJoiningAsGuest, setIsJoiningAsGuest] = useState(false);
   const [guestJoinError, setGuestJoinError] = useState<string | null>(null);
@@ -788,17 +844,16 @@ export function SessionRoomPageClient({
             createdAt={details.session.createdAt}
             endedAt={details.session.endedAt}
             cardShadow={cardShadow}
-            isPeopleSidebarOpen={isPeopleSidebarOpen}
-            onTogglePeopleSidebar={() => setPeopleSidebarOpen(!isPeopleSidebarOpen)}
           />
         </motion.div>
 
-        {/* One screen on wide displays: the book on the left, the queue on the right. */}
+        {/* One screen on wide displays: the book on the left, one sidebar on the right.
+            Closed, the sidebar shrinks to a slim column of the people in the room. */}
         <div
           className={
-            isPeopleSidebarOpen
-              ? "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_56px_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]"
-              : "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]"
+            isSidebarOpen
+              ? "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]"
+              : "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_64px] lg:grid-rows-[minmax(0,1fr)]"
           }
         >
           <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto">
@@ -813,45 +868,68 @@ export function SessionRoomPageClient({
             />
           </div>
 
-          {/* Who is here, beside the book: wide screens only, where there is room for it. */}
-          {isPeopleSidebarOpen ? (
-            <div className="hidden min-h-0 lg:block">
-              <RoomPresenceStrip
-                participants={safeParticipants}
-                queue={safeQueue}
-                viewerUserId={details.viewerUserId}
-              />
-            </div>
-          ) : null}
+          {isSidebarOpen ? null : (
+            <SessionSidebarRail
+              ref={railButtonRef}
+              participants={safeParticipants}
+              queue={safeQueue}
+              viewerUserId={details.viewerUserId}
+              activeQueueCount={activeQueueCount}
+              onOpen={(panel) => toggleSidebarFromUi(true, panel)}
+            />
+          )}
 
+          {/* Kept mounted while closed, so the hosts' Shift+S and Shift+P still work. */}
           <aside
+            ref={sidebarRef}
+            id="session-sidebar"
             aria-label="Session panel"
-            className="flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-card/92 shadow-sm backdrop-blur-sm"
+            hidden={!isSidebarOpen}
+            className={
+              isSidebarOpen
+                ? "flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-card/92 shadow-sm backdrop-blur-sm animate-in fade-in slide-in-from-right-3 duration-300"
+                : "hidden"
+            }
           >
             <Tabs
               value={activePanel}
               onValueChange={(value) => setActivePanel(value as SessionPanel)}
               className="flex min-h-0 flex-1 flex-col"
             >
-              <TabsList className="m-2 mb-0 w-auto shrink-0 rounded-md bg-muted p-1">
-                <TabsTrigger value="queue" className="flex-1">
-                  Queue
-                  {activeQueueCount > 0 ? (
-                    <span className="ml-1 rounded-sm bg-primary/15 px-1.5 text-[11px] tabular-nums">
-                      {activeQueueCount}
-                    </span>
-                  ) : null}
-                </TabsTrigger>
-                <TabsTrigger value="words" className="flex-1">
-                  Words
-                </TabsTrigger>
-                <TabsTrigger value="people" className="flex-1">
-                  People
-                </TabsTrigger>
-                <TabsTrigger value="session" className="flex-1">
-                  Session
-                </TabsTrigger>
-              </TabsList>
+              <div className="m-2 mb-0 flex shrink-0 items-center gap-1">
+                <TabsList className="w-auto min-w-0 flex-1 rounded-md bg-muted p-1">
+                  <TabsTrigger value="queue" className="flex-1">
+                    Queue
+                    {activeQueueCount > 0 ? (
+                      <span className="ml-1 rounded-sm bg-primary/15 px-1.5 text-[11px] tabular-nums">
+                        {activeQueueCount}
+                      </span>
+                    ) : null}
+                  </TabsTrigger>
+                  <TabsTrigger value="words" className="flex-1">
+                    Words
+                  </TabsTrigger>
+                  <TabsTrigger value="people" className="flex-1">
+                    People
+                  </TabsTrigger>
+                  <TabsTrigger value="session" className="flex-1">
+                    Session
+                  </TabsTrigger>
+                </TabsList>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => toggleSidebarFromUi(false)}
+                  aria-label={`Close the session sidebar (${SIDEBAR_SHORTCUT_HINT})`}
+                  aria-controls="session-sidebar"
+                  aria-expanded={isSidebarOpen}
+                  title={`Close the sidebar (${SIDEBAR_SHORTCUT_HINT})`}
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                >
+                  <PanelRightClose className="size-4" />
+                </Button>
+              </div>
               {/* Only the panel scrolls, never the page. */}
               <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <AnimatePresence mode="wait" initial={false}>
