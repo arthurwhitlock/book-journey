@@ -27,6 +27,7 @@ import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_queueBoard from "../lib/queueBoard.js";
 import type * as lib_sessionInvite from "../lib/sessionInvite.js";
 import type * as lib_voiceGuests from "../lib/voiceGuests.js";
+import type * as plus from "../plus.js";
 import type * as pushNotificationsAction from "../pushNotificationsAction.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
 import type * as queue from "../queue.js";
@@ -63,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   "lib/queueBoard": typeof lib_queueBoard;
   "lib/sessionInvite": typeof lib_sessionInvite;
   "lib/voiceGuests": typeof lib_voiceGuests;
+  plus: typeof plus;
   pushNotificationsAction: typeof pushNotificationsAction;
   pushSubscriptions: typeof pushSubscriptions;
   queue: typeof queue;

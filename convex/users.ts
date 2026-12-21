@@ -1,9 +1,10 @@
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteSharedBookFile } from "./lib/sharedBook";
+import { deletePlusOf } from "./lib/plus";
 import { deleteStreaksOf } from "./lib/streaks";
 import {
   getViewerProfile,
@@ -198,7 +199,7 @@ export async function deleteAuthUserAndRelatedData(
   }
 }
 
-export async function isGuestOnlyAuthUser(ctx: MutationCtx, authUserId: Id<"users">) {
+export async function isGuestOnlyAuthUser(ctx: QueryCtx | MutationCtx, authUserId: Id<"users">) {
   const authAccounts = await ctx.db
     .query("authAccounts")
     .withIndex("userIdAndProvider", (q) => q.eq("userId", authUserId))
@@ -229,6 +230,8 @@ async function deleteProfileAndRelatedData(ctx: MutationCtx, profile: Doc<"profi
 
   // Reading streaks belong to the account.
   await deleteStreaksOf(ctx, profileId);
+  // So does a saved Plus membership. RevenueCat keeps billing until it is cancelled there.
+  await deletePlusOf(ctx, profileId);
 
   // 2. Delete all participant records
   await Promise.all(participations.map((participation) => ctx.db.delete(participation._id)));

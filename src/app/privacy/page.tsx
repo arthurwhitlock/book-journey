@@ -369,6 +369,20 @@ export default function PrivacyPage() {
               </div>
               <div>
                 <p className="font-medium text-slate-800 dark:text-white/90">
+                  RevenueCat and Paddle (only for Book Journey Plus)
+                </p>
+                <p className="text-slate-600 dark:text-white/70">
+                  Used only if you choose to subscribe to Book Journey Plus.
+                  RevenueCat runs the checkout and keeps track of your
+                  subscription, and Paddle takes the payment as the seller of
+                  record. They receive your account ID and what you enter at
+                  checkout, such as your email and payment details. BookJourney
+                  never sees your card; we only store whether your Plus
+                  membership is active and when its current period ends.
+                </p>
+              </div>
+              <div>
+                <p className="font-medium text-slate-800 dark:text-white/90">
                   Web Push (browser native)
                 </p>
                 <p className="text-slate-600 dark:text-white/70">

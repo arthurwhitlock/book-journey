@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { getProfileDisplayName } from "./authProfile";
 import { siteUrl } from "./auraBot";
 import { discordIdOfAuthUser } from "./voiceGuests";
+import { hasPlus } from "./plus";
 import { liveStreak, STREAK_BADGE_MIN } from "./streaks";
 
 /**
@@ -38,6 +39,8 @@ export const queueBoardValidator = v.object({
       skipping: v.boolean(),
       // Sessions of this reading group in a row they read in, from STREAK_BADGE_MIN up.
       streak: v.optional(v.number()),
+      // A Book Journey Plus member, shown with a supporter mark.
+      plus: v.optional(v.boolean()),
     }),
   ),
   // People in the voice channel who aren't in the queue.
@@ -108,6 +111,7 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
       reading: item.status === "reading",
       skipping: Boolean(item.isSkipped),
       ...(streak.count >= STREAK_BADGE_MIN ? { streak: streak.count } : {}),
+      ...((await hasPlus(ctx, item.userId)) ? { plus: true } : {}),
     });
   }
 
