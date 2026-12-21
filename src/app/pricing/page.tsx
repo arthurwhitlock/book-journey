@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { LegalPage, LegalSection, legalLinkClass } from "@/components/legal/LegalPage";
+import { LegalLinks, legalLinkClass } from "@/components/legal/LegalPage";
+import { PlanCards } from "@/features/pricing/PlanCards";
+import { PricingHero } from "@/features/pricing/PricingHero";
 import {
   CONTACT_EMAIL,
-  LEGAL_LAST_UPDATED,
   PLUS_MONTHLY_PRICE,
   PLUS_YEARLY_PRICE,
   REFUND_WINDOW_DAYS,
@@ -13,7 +14,8 @@ import {
 import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
 const pageTitle = "Pricing";
-const pageDescription = "BookJourney is free. Book Journey Plus is an optional subscription that adds more streak shields and a Plus mark.";
+const pageDescription =
+  "BookJourney is free. Book Journey Plus is a subscription that adds more streak shields and a Plus mark.";
 
 export const metadata: Metadata = {
   title: pageTitle,
@@ -30,80 +32,123 @@ export const metadata: Metadata = {
   }),
 };
 
-const FREE = [
-  "Host and join reading sessions",
-  "The reading queue, on the site and in Discord",
-  "Reading streaks with up to 2 streak shields",
-  "Your bookshelf",
+const SHIELD_STEPS = [
+  {
+    title: "Read, session after session",
+    body: "Your streak counts the sessions of a reading group in a row that you read a turn in. Groups meet on their own schedule, so it counts sessions, not days.",
+  },
+  {
+    title: "Earn a shield every 5 sessions",
+    body: "Every 5 sessions in a row gives you a streak shield. Free accounts hold up to 2; Plus holds up to 4.",
+  },
+  {
+    title: "Miss one, keep the streak",
+    body: "When you miss a session of your group, a shield is used instead of your streak ending.",
+  },
 ];
 
-const PLUS = [
-  "Everything in Free",
-  "Up to 4 streak shields instead of 2",
-  "A ✦ Plus mark next to your name in the queue, on the site and in Discord",
+const FAQ = [
+  {
+    q: "Is BookJourney free?",
+    a: "Yes. Hosting and joining sessions, the reading queue, streaks, the bookshelf and the reader are all free. Plus only adds extras on top.",
+  },
+  {
+    q: "What does Plus cost?",
+    a: `${PLUS_MONTHLY_PRICE} a month or ${PLUS_YEARLY_PRICE} a year, in US dollars. Sales tax or VAT may be added at checkout depending on where you live.`,
+  },
+  {
+    q: "Can I cancel?",
+    a: "Yes, any time from the Book Journey Plus page. Your subscription stops renewing, and Plus stays on until the end of the period you paid for.",
+  },
+  {
+    q: "Can I get a refund?",
+    a: `Yes. You can ask for a full refund within ${REFUND_WINDOW_DAYS} days of any payment. The Refund Policy explains how.`,
+  },
+  {
+    q: "What happens to my extra shields if Plus ends?",
+    a: "Your streak stays. You keep up to 2 shields, the Free limit, and the extra ones go.",
+  },
+  {
+    q: "Can I subscribe with a guest account?",
+    a: "No. Guest accounts are deleted after 14 days without activity, so Plus needs an account signed in with Discord or Aura.",
+  },
+  {
+    q: "Who handles the payment?",
+    a: "Paddle.com, our online reseller and the Merchant of Record for all our orders. BookJourney never sees your card details.",
+  },
 ];
-
-function Plan({ name, price, note, items }: { name: string; price: string; note: string; items: string[] }) {
-  return (
-    <div className="rounded-md border border-border p-4">
-      <p className="text-base font-semibold text-slate-900 dark:text-white">{name}</p>
-      <p className="mt-1 text-slate-900 dark:text-white">{price}</p>
-      <p className="text-xs text-slate-600 dark:text-white/60">{note}</p>
-      <ul className="mt-3 list-inside list-disc space-y-1">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 export default function PricingPage() {
   return (
-    <LegalPage title="Pricing" updated={LEGAL_LAST_UPDATED}>
-      <p>
-        Reading together on BookJourney is free and always will be. Book Journey Plus is an
-        optional subscription that adds a few extras for regular readers.
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Plan name="Free" price="$0" note="No account fees, ever." items={FREE} />
-        <Plan
-          name="Book Journey Plus"
-          price={`${PLUS_MONTHLY_PRICE} a month or ${PLUS_YEARLY_PRICE} a year`}
-          note="Renews automatically until you cancel."
-          items={PLUS}
-        />
-      </div>
-      <LegalSection title="How payment works">
-        <p>
-          Prices are in US dollars. Sales tax or VAT may be added at checkout depending on where
-          you live. Our order process is conducted by our online reseller Paddle.com, which is the
-          Merchant of Record for all our orders.
-        </p>
-        <p>
-          You can cancel any time, and Plus stays on until the end of the period you paid for. See
-          the{" "}
-          <Link href="/refunds" className={legalLinkClass}>
-            Refund Policy
-          </Link>{" "}
-          for refunds within {REFUND_WINDOW_DAYS} days, and the{" "}
-          <Link href="/terms" className={legalLinkClass}>
-            Terms of Service
-          </Link>{" "}
-          for the full terms.
-        </p>
-        <p>
-          To subscribe, sign in and open{" "}
-          <Link href="/plus" className={legalLinkClass}>
-            Book Journey Plus
-          </Link>
-          . Questions? Email{" "}
-          <a href={`mailto:${CONTACT_EMAIL}`} className={legalLinkClass}>
-            {CONTACT_EMAIL}
-          </a>
-          . BookJourney is run by {SELLER_LEGAL_NAME}.
-        </p>
-      </LegalSection>
-    </LegalPage>
+    <div className="relative min-h-screen overflow-hidden text-foreground">
+      <main className="relative z-10 mx-auto w-full max-w-4xl space-y-10 px-4 py-10 sm:px-6 sm:py-14">
+        <Link
+          href="/"
+          className="inline-flex text-sm text-slate-600 underline underline-offset-4 hover:text-slate-800 dark:text-white/70 dark:hover:text-white"
+        >
+          &larr; Back to home
+        </Link>
+
+        <PricingHero />
+
+        <PlanCards />
+
+        <section className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            How streak shields work
+          </h2>
+          <ol className="mt-5 grid gap-4 sm:grid-cols-3">
+            {SHIELD_STEPS.map((step, index) => (
+              <li key={step.title} className="rounded-xl border border-border bg-muted/50 p-4">
+                <p className="text-xs font-semibold text-violet-700 dark:text-violet-300">0{index + 1}</p>
+                <p className="mt-1 font-medium text-slate-900 dark:text-white">{step.title}</p>
+                <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-white/70">{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            Questions
+          </h2>
+          <div className="mt-4 divide-y divide-border">
+            {FAQ.map((item) => (
+              <details key={item.q} className="group py-3">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium text-slate-900 dark:text-white">
+                  {item.q}
+                  <span className="text-muted-foreground transition-transform group-open:rotate-45" aria-hidden="true">
+                    +
+                  </span>
+                </summary>
+                <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-white/70">{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-border bg-card p-6 text-sm leading-6 text-slate-600 shadow-sm sm:p-8 dark:text-white/70">
+          <p>
+            Our order process is conducted by our online reseller Paddle.com, which is the Merchant of Record for
+            all our orders. See the{" "}
+            <Link href="/terms" className={legalLinkClass}>
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link href="/refunds" className={legalLinkClass}>
+              Refund Policy
+            </Link>
+            . Questions? Email{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} className={legalLinkClass}>
+              {CONTACT_EMAIL}
+            </a>
+            . BookJourney is run by {SELLER_LEGAL_NAME}.
+          </p>
+          <div className="mt-6 border-t border-border pt-4 text-xs">
+            <LegalLinks />
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

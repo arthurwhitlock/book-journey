@@ -8,12 +8,14 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConvexClientProvider } from "@/app/ConvexClientProvider";
 import { SkipToContent } from "@/components/SkipToContent";
+import { SmoothScroll } from "@/components/SmoothScroll";
 import {
   SITE_DESCRIPTION,
   SITE_URL,
   buildDefaultOg,
   buildDefaultTwitter,
 } from "@/lib/seo";
+import "lenis/dist/lenis.css";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -88,6 +90,7 @@ export default function RootLayout({
             </TooltipProvider>
           </BackgroundProvider>
         </ThemeProvider>
+        <SmoothScroll />
         <Analytics />
       </body>
     </html>
