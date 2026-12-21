@@ -18,6 +18,7 @@ import { buildPremidSessionState } from "@/features/presence/buildPremidSessionS
 import type { PremidSessionState } from "@/features/presence/types";
 import { QueueList } from "@/features/queue/ui/QueueList";
 import { VoiceRoomPanel } from "@/features/queue/ui/VoiceRoomPanel";
+import { useSessionPagePresence } from "@/features/queue/ui/useSessionPagePresence";
 import { SessionLookPanel, SessionLookSync } from "@/features/sessions/ui/SessionLookPanel";
 import { QueueStatusBar } from "@/features/queue/ui/QueueStatusBar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -93,6 +94,8 @@ export function SessionRoomPageClient({
   const sessionIdAsConvex = sessionId as Id<"sessions">;
 
   const queryArgs = isAuthenticated ? { sessionId: sessionIdAsConvex } : "skip";
+  // In a Discord voice session, readers off voice count as here while this page is open.
+  useSessionPagePresence(sessionIdAsConvex, isAuthenticated);
 
   const sessionDetails = useQuery(api.sessions.getSessionByIdServer, queryArgs);
   const participants = useQuery(api.sessions.listParticipantsServer, queryArgs);
