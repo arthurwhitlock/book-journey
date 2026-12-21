@@ -5,6 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { action } from "./_generated/server";
+import { siteUrl } from "./lib/auraBot";
 
 /**
  * Free books: puts a Project Gutenberg book on the reader's shelf with its EPUB kept
@@ -41,24 +42,62 @@ async function fetchFromGutenberg(start: URL): Promise<Response | null> {
   return null;
 }
 
-/** Gutenberg's EPUB 3 with pictures, then its older EPUB. */
+/** Checks one answer and returns the EPUB's bytes, or why it isn't usable. */
+async function readEpub(response: Response): Promise<ArrayBuffer | string> {
+  const declared = Number(response.headers.get("content-length") ?? "0");
+  if (declared > MAX_BYTES) throw new ConvexError("This book is too large for the reader.");
+  const data = await response.arrayBuffer();
+  if (data.byteLength > MAX_BYTES) throw new ConvexError("This book is too large for the reader.");
+  const head = new Uint8Array(data.slice(0, 2));
+  // An EPUB is a ZIP file, which starts with "PK".
+  if (head[0] !== 0x50 || head[1] !== 0x4b) return `not an EPUB (${data.byteLength} bytes)`;
+  return data;
+}
+
+function describe(error: unknown) {
+  const err = error as Error & { cause?: { code?: string; message?: string } };
+  return `${err?.message ?? String(error)}${err?.cause ? ` (${err.cause.code ?? ""} ${err.cause.message ?? ""})` : ""}`;
+}
+
+/**
+ * The book's EPUB: first through the site's own Gutenberg route, which is cached
+ * and known to reach Gutenberg, then straight from Gutenberg (EPUB 3 with
+ * pictures, then the older EPUB). Each failure is logged with its reason.
+ */
 async function downloadEpub(gutenbergId: number): Promise<ArrayBuffer> {
-  for (const name of [`${gutenbergId}.epub3.images`, `${gutenbergId}.epub.images`]) {
-    let response: Response | null = null;
-    try {
-      response = await fetchFromGutenberg(new URL(`https://www.gutenberg.org/ebooks/${name}`));
-    } catch {
-      response = null;
+  const viaSite = `${siteUrl()}/api/free-books/epub/${gutenbergId}`;
+  try {
+    const response = await fetch(viaSite, {
+      headers: { Accept: "application/epub+zip" },
+      signal: AbortSignal.timeout(45000),
+    });
+    if (response.status === 413) throw new ConvexError("This book is too large for the reader.");
+    if (response.ok) {
+      const result = await readEpub(response);
+      if (typeof result !== "string") return result;
+      console.warn(`[free-books] ${gutenbergId} via site: ${result}`);
+    } else {
+      console.warn(`[free-books] ${gutenbergId} via site: HTTP ${response.status}`);
     }
-    if (!response) continue;
-    const declared = Number(response.headers.get("content-length") ?? "0");
-    if (declared > MAX_BYTES) throw new ConvexError("This book is too large for the reader.");
-    const data = await response.arrayBuffer();
-    if (data.byteLength > MAX_BYTES) throw new ConvexError("This book is too large for the reader.");
-    const head = new Uint8Array(data.slice(0, 2));
-    // An EPUB is a ZIP file, which starts with "PK".
-    if (head[0] !== 0x50 || head[1] !== 0x4b) continue;
-    return data;
+  } catch (error) {
+    if (error instanceof ConvexError) throw error;
+    console.warn(`[free-books] ${gutenbergId} via site: ${describe(error)}`);
+  }
+
+  for (const name of [`${gutenbergId}.epub3.images`, `${gutenbergId}.epub.images`]) {
+    try {
+      const response = await fetchFromGutenberg(new URL(`https://www.gutenberg.org/ebooks/${name}`));
+      if (!response) {
+        console.warn(`[free-books] ${name}: no usable answer from Gutenberg`);
+        continue;
+      }
+      const result = await readEpub(response);
+      if (typeof result !== "string") return result;
+      console.warn(`[free-books] ${name}: ${result}`);
+    } catch (error) {
+      if (error instanceof ConvexError) throw error;
+      console.warn(`[free-books] ${name}: ${describe(error)}`);
+    }
   }
   throw new ConvexError("This book's file couldn't be fetched from Project Gutenberg just now. Try again in a moment.");
 }
