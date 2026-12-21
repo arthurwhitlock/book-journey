@@ -26,7 +26,9 @@ export default defineSchema({
   })
     .index("by_authUserId", ["authUserId"])
     .index("by_tokenIdentifier", ["tokenIdentifier"])
-    .index("by_updatedAt", ["updatedAt"]),
+    .index("by_updatedAt", ["updatedAt"])
+    .index("by_isGuest_updatedAt", ["isGuest", "updatedAt"])
+    .index("by_discordGuest_updatedAt", ["discordGuest", "updatedAt"]),
 
   sessions: defineTable({
     bookTitle: v.string(),

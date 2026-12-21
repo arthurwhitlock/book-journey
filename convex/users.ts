@@ -339,22 +339,46 @@ export const touchActivityServer = mutation({
   },
 });
 
+/**
+ * Deletes guest accounts that have been inactive for 14 days: anonymous guests
+ * and Discord queue guests who never signed in. Accounts signed in with Discord
+ * or Aura are kept until their owner deletes them in Settings.
+ */
 export const cleanupInactiveAccounts = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ deletedCount: number; reachedBatchLimit: boolean }> => {
     const cutoff = Date.now() - INACTIVE_ACCOUNT_TTL_MS;
-    const staleProfiles = await ctx.db
+    const staleGuests = await ctx.db
       .query("profiles")
-      .withIndex("by_updatedAt", (q) => q.lt("updatedAt", cutoff))
+      .withIndex("by_isGuest_updatedAt", (q) => q.eq("isGuest", true).lt("updatedAt", cutoff))
+      .take(INACTIVE_CLEANUP_BATCH_SIZE);
+    const staleDiscordGuests = await ctx.db
+      .query("profiles")
+      .withIndex("by_discordGuest_updatedAt", (q) =>
+        q.eq("discordGuest", true).lt("updatedAt", cutoff),
+      )
       .take(INACTIVE_CLEANUP_BATCH_SIZE);
 
-    for (const staleProfile of staleProfiles) {
+    let deletedCount = 0;
+    const seen = new Set<Id<"profiles">>();
+    for (const staleProfile of [...staleGuests, ...staleDiscordGuests]) {
+      if (seen.has(staleProfile._id)) continue;
+      seen.add(staleProfile._id);
+      // A guest who has since linked Discord or Aura is no longer a guest,
+      // even if the profile flag has not caught up yet.
+      if (staleProfile.isGuest && !(await isGuestOnlyAuthUser(ctx, staleProfile.authUserId))) {
+        await ctx.db.patch(staleProfile._id, { isGuest: undefined });
+        continue;
+      }
       await deleteProfileAndRelatedData(ctx, staleProfile);
+      deletedCount += 1;
     }
 
     return {
-      deletedCount: staleProfiles.length,
-      reachedBatchLimit: staleProfiles.length >= INACTIVE_CLEANUP_BATCH_SIZE,
+      deletedCount,
+      reachedBatchLimit:
+        staleGuests.length >= INACTIVE_CLEANUP_BATCH_SIZE ||
+        staleDiscordGuests.length >= INACTIVE_CLEANUP_BATCH_SIZE,
     };
   },
 });
