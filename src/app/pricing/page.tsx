@@ -13,7 +13,7 @@ import {
 import { buildDefaultOg, buildDefaultTwitter, toAbsoluteUrl } from "@/lib/seo";
 
 const pageTitle = "Pricing";
-const pageDescription = "BookJourney is free. Book Journey Plus is an optional subscription that adds more streak shields and a supporter mark.";
+const pageDescription = "BookJourney is free. Book Journey Plus is an optional subscription that adds more streak shields and a Plus mark.";
 
 export const metadata: Metadata = {
   title: pageTitle,
@@ -40,8 +40,7 @@ const FREE = [
 const PLUS = [
   "Everything in Free",
   "Up to 4 streak shields instead of 2",
-  "A ✦ supporter mark next to your name in the queue, on the site and in Discord",
-  "Helps keep BookJourney running",
+  "A ✦ Plus mark next to your name in the queue, on the site and in Discord",
 ];
 
 function Plan({ name, price, note, items }: { name: string; price: string; note: string; items: string[] }) {
@@ -64,7 +63,7 @@ export default function PricingPage() {
     <LegalPage title="Pricing" updated={LEGAL_LAST_UPDATED}>
       <p>
         Reading together on BookJourney is free and always will be. Book Journey Plus is an
-        optional subscription for readers who want a few extras and want to support the site.
+        optional subscription that adds a few extras for regular readers.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Plan name="Free" price="$0" note="No account fees, ever." items={FREE} />

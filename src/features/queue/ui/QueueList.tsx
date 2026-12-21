@@ -206,8 +206,8 @@ function SortableQueueItem({
           {item.plus ? (
             <span
               className="ml-1.5 align-middle text-xs text-violet-600 dark:text-violet-400"
-              title="Book Journey Plus supporter"
-              aria-label="Plus supporter"
+              title="Book Journey Plus member"
+              aria-label="Plus member"
             >
               ✦
             </span>

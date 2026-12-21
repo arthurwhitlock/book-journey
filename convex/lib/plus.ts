@@ -4,7 +4,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 /**
  * Book Journey Plus: the optional subscription, sold with RevenueCat Web
  * Billing and paid through Paddle. Reading together stays free; Plus adds
- * extras on top (more streak shields, a supporter badge).
+ * extras on top (more streak shields, a Plus mark).
  *
  * RevenueCat's app user id is the BookJourney profile id, so a webhook or a
  * refresh can find the profile without any other lookup.

@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/card";
 import { ThemePicker } from "@/components/background/ThemePicker";
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
-import { SupportBookJourneyCard } from "@/components/support/SupportBookJourneyCard";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ThemeToggle } from "@/features/dashboard/ui/ThemeToggle";
 import { signInLabel } from "@/features/auth/lib/signInLabel";
@@ -316,7 +315,7 @@ export default function DashboardPage() {
           />
 
           <Card
-            className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:200ms] animation-duration-[500ms] fill-mode-[both] gap-4 border border-border bg-card/90 py-5 lg:col-span-6"
+            className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:200ms] animation-duration-[500ms] fill-mode-[both] gap-4 border border-border bg-card/90 py-5 lg:col-span-12"
             style={{ boxShadow: cardShadow }}
           >
             <CardHeader className="px-5">
@@ -335,10 +334,6 @@ export default function DashboardPage() {
                 : "Live sync is on"}
             </CardFooter>
           </Card>
-
-          <div className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:240ms] animation-duration-[500ms] fill-mode-[both] lg:col-span-6">
-            <SupportBookJourneyCard compact />
-          </div>
         </div>
         </>
         )}

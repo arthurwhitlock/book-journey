@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BookOpen, Coffee, Moon, Sun } from "lucide-react";
+import { BookOpen, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 
 import { ThemePicker } from "@/components/background/ThemePicker";
@@ -25,15 +25,6 @@ export function LandingTopBar() {
           >
             Realtime reading sessions
           </Badge>
-          <a
-            href="https://buymeacoffee.com/codewithilb"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#ffdd95]/60 bg-[#fff1cc]/80 px-3 py-1 text-xs font-medium text-[#6b4d00] backdrop-blur-md transition-all hover:bg-[#ffe6a8] sm:text-xs dark:border-[#f6c55c]/25 dark:bg-[#f6c55c]/14 dark:text-[#ffe2a1] dark:hover:bg-[#f6c55c]/20"
-          >
-            <Coffee className="size-3" />
-            Buy me a coffee
-          </a>
         </div>
       </div>
 

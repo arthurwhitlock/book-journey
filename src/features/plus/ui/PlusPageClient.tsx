@@ -24,8 +24,8 @@ import { api } from "../../../../convex/_generated/api";
 
 const PERKS = [
   "Hold up to 4 streak shields instead of 2, so a busy week doesn't end your reading streak.",
-  "A ✦ supporter mark next to your name in the reading queue.",
-  "You keep BookJourney running. Reading together always stays free.",
+  "A ✦ Plus mark next to your name in the reading queue, on the site and in Discord.",
+  "Reading together always stays free, with or without Plus.",
 ];
 
 type StoreState =
@@ -79,7 +79,7 @@ export default function PlusPageClient() {
         selectedLocale: typeof navigator !== "undefined" ? navigator.language : undefined,
       });
       const { active } = await refreshMine({});
-      toast.success(active ? "Welcome to Plus. Thank you for supporting BookJourney!" : "Payment received. Plus turns on in a moment.");
+      toast.success(active ? "Welcome to Plus!" : "Payment received. Plus turns on in a moment.");
       void loadStore(profileId);
     } catch (error) {
       if (!(await isUserCancelled(error))) {

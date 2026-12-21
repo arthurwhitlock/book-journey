@@ -21,7 +21,6 @@ import {
 import { toast } from "sonner";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
-import { SUPPORT_URL } from "@/components/support/SupportBookJourneyCard";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -85,7 +84,7 @@ function useReducedMotion() {
 }
 
 const TIPS_ID = "extra:tips";
-const SUPPORT_ID = "extra:support";
+const PLUS_ID = "extra:plus";
 const ADD_ID = "create:add";
 const BOOK_PREFIX = "book:";
 
@@ -230,18 +229,18 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         },
       },
       {
-        id: SUPPORT_ID,
+        id: PLUS_ID,
         shelf: "mine",
         lowShelf: true,
         kind: "extra",
-        title: "Support BookJourney",
+        title: "Book Journey Plus",
         seed: 3,
         color: "#b8893a",
         page: {
-          heading: "Support",
-          lines: ["BookJourney is free. A small tip keeps the rooms open."],
+          heading: "Book Journey Plus",
+          lines: ["BookJourney is free. Plus adds 4 streak shields and a ✦ mark by your name."],
           buttons: [
-            { id: "support", label: "Buy me a coffee", primary: true },
+            { id: "plus", label: "See Plus", primary: true },
             { id: "back", label: "Put it back" },
           ],
         },
@@ -590,15 +589,15 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         readAlone(book);
       } else if (actionId === "new-session" && book) {
         startSession(book);
-      } else if (actionId === "support") {
-        window.open(SUPPORT_URL, "_blank", "noopener,noreferrer");
+      } else if (actionId === "plus") {
+        router.push("/plus");
       } else if (actionId === "page-next") {
         turnPage(1);
       } else if (actionId === "page-prev") {
         turnPage(-1);
       }
     },
-    [myBookById, putBack, readAlone, startSession, turnPage],
+    [myBookById, putBack, readAlone, router, startSession, turnPage],
   );
 
   const handleFocusShelf = useCallback(

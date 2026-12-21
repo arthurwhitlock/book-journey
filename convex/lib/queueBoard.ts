@@ -39,7 +39,7 @@ export const queueBoardValidator = v.object({
       skipping: v.boolean(),
       // Sessions of this reading group in a row they read in, from STREAK_BADGE_MIN up.
       streak: v.optional(v.number()),
-      // A Book Journey Plus member, shown with a supporter mark.
+      // A Book Journey Plus member, shown with a ✦ mark.
       plus: v.optional(v.boolean()),
     }),
   ),
