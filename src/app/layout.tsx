@@ -45,9 +45,12 @@ export const metadata: Metadata = {
     canonical: "/",
   },
   icons: {
-    icon: "/favicon.ico",
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/brand/bookjourney-favicon.svg", type: "image/svg+xml" },
+    ],
     shortcut: "/favicon.ico",
-    apple: "/logo.png",
+    apple: "/brand/apple-touch-icon.png",
   },
   openGraph: buildDefaultOg({
     url: SITE_URL,

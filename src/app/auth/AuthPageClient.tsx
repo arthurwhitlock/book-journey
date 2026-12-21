@@ -174,7 +174,7 @@ export default function AuthPageClient() {
         <section className="bj-paper bj-paper-margin bj-rise w-full rounded-[3px] py-8 pr-7 pl-16">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="" aria-hidden="true" width={40} height={40} className="size-10 rounded-[3px]" />
+            <img src="/brand/bookjourney-icon.svg" alt="" aria-hidden="true" width={40} height={40} className="size-10" />
             <div>
               <p className="text-[0.62rem] font-semibold tracking-[0.12em] text-[var(--paper-soft)] uppercase">
                 BookJourney
