@@ -366,6 +366,7 @@ export function EpubView({
   picking = false,
   onPick,
   onPickCancel,
+  onPageInteract,
 }: ReaderViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -379,6 +380,10 @@ export function EpubView({
   /** The chapter picked last, while its heading is still on the page. */
   const wantedChapterRef = useRef<string | null>(null);
   const onFocusTextRef = useRef(onFocusText);
+  const onPageInteractRef = useRef(onPageInteract);
+  useEffect(() => {
+    onPageInteractRef.current = onPageInteract;
+  }, [onPageInteract]);
   // The words last handed up, so one selection doesn't open its menu twice.
   const reportedRef = useRef<Range | null>(null);
   const pickRef = useRef({ picking, onPick, onPickCancel });
@@ -486,6 +491,9 @@ export function EpubView({
       let pointerType = "mouse";
       doc.addEventListener("pointerdown", (event) => {
         pointerType = event.pointerType;
+        // Clicks inside the book frame don't reach the parent page, so popovers outside
+        // the frame (such as the page settings) need to hear about them here.
+        onPageInteractRef.current?.();
         dismissWord();
       });
       doc.addEventListener("contextmenu", (event) => {

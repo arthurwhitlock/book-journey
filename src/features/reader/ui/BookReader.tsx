@@ -217,6 +217,7 @@ export function BookReader({
   const word = useOpenWord();
   const { select: selectWord, close: closeWord } = word;
   const wordOpen = word.open !== null;
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
@@ -284,6 +285,8 @@ export function BookReader({
     );
     closeWord();
   }, [bookName, bookSize, bookFormat, closeWord]);
+
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   useEffect(() => {
     setPrefs(loadPrefs());
@@ -831,7 +834,7 @@ export function BookReader({
             {/* In a narrow reader the buttons get a row of their own, so their text fits. */}
             <span aria-hidden="true" className="h-0 basis-full @3xl:hidden" />
 
-            <Popover>
+            <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
               <PopoverTrigger asChild>
                 <Button type="button" size="sm" variant="ghost" aria-label="Page look">
                   <Type aria-hidden="true" />
@@ -1001,6 +1004,7 @@ export function BookReader({
           picking={picking}
           onPick={onPick}
           onPickCancel={onPickCancel}
+          onPageInteract={closeSettings}
         />
         </div>
       </div>
