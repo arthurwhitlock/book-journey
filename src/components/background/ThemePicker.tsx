@@ -11,13 +11,30 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useBackgroundTheme } from "./BackgroundProvider";
+import type { RoomQuality } from "./roomQuality";
+
+const QUALITY_OPTIONS: readonly (readonly [RoomQuality, string])[] = [
+  ["auto", "Auto"],
+  ["light", "Light"],
+  ["balanced", "Balanced"],
+  ["full", "Full"],
+];
 
 export function ThemePicker() {
-  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D, plusUnlocked, sessionThemeId } =
+  const { theme: active, setThemeId, themes, effects, setEffects, view, setView, can3D, failed3D, retry3D, quality, setQuality, roomLevel, slow3D, plusUnlocked, sessionThemeId } =
     useBackgroundTheme();
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+  const levelName = QUALITY_OPTIONS.find(([value]) => value === roomLevel)?.[1];
+  const qualityNote = {
+    auto: slow3D
+      ? "3D is slow on this computer, even at its lightest. The flat room will feel smoother."
+      : `Picks what this computer draws smoothly. Now: ${levelName}.`,
+    light: "Fewer lights and less motion. Best without a graphics card.",
+    balanced: "All the lights, with some detail left out.",
+    full: "The sharpest picture, with lamp shadows. Best with a strong graphics card.",
+  }[quality];
 
   return (
     <Popover>
@@ -87,10 +104,45 @@ export function ThemePicker() {
             ) : (
               <p className="mb-4 text-xs text-muted-foreground">
                 {view === "3d"
-                  ? "A library you can look around with your mouse. Turn it off on slower devices."
-                  : "A flat picture of the room. Lightest on battery."}
+                  ? "A library in 3D, fitted to this computer."
+                  : slow3D
+                    ? "3D is slow on this computer, so the flat room suits it better."
+                    : "A flat picture of the room. Lightest on battery."}
               </p>
             )}
+            {view === "3d" && !failed3D ? (
+              <>
+                <p
+                  id="bj-quality-label"
+                  className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+                >
+                  3D detail
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="bj-quality-label"
+                  className="mb-1 grid grid-cols-4 gap-1 rounded-lg bg-muted p-1"
+                >
+                  {QUALITY_OPTIONS.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={quality === value}
+                      onClick={() => setQuality(value)}
+                      className={`rounded-md px-1 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                        quality === value
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mb-4 text-xs text-muted-foreground">{qualityNote}</p>
+              </>
+            ) : null}
           </>
         ) : null}
 
@@ -130,9 +182,11 @@ export function ThemePicker() {
         <p className="mb-4 text-xs text-muted-foreground">
           {effects === "calm"
             ? "A still room. Uses little GPU and stays sharp on screen share."
-            : view === "3d"
-              ? "Dust drifting in the lamp light. Keeps the 3D room drawing, so it uses more GPU."
-              : "Dust drifting in the lamp light. Uses a little more GPU."}
+            : view === "3d" && roomLevel === "light"
+              ? "The light 3D room leaves the dust out, so it can rest."
+              : view === "3d"
+                ? "Dust drifting in the lamp light. Keeps the 3D room drawing, so it uses more GPU."
+                : "Dust drifting in the lamp light. Uses a little more GPU."}
         </p>
 
         <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">

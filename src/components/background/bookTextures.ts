@@ -12,10 +12,12 @@ import * as THREE from "three";
  */
 
 const PAGE_U = 0.75;
-let shared: THREE.CanvasTexture | null = null;
+/** One for each sharpness, shared by every book and kept for as long as the page is open. */
+const atlases = new Map<number, THREE.CanvasTexture>();
 
-function spineAtlas(): THREE.CanvasTexture {
-  if (shared) return shared;
+function spineAtlas(anisotropy: number): THREE.CanvasTexture {
+  const made = atlases.get(anisotropy);
+  if (made) return made;
   const w = 256;
   const h = 512;
   const spineW = w * PAGE_U;
@@ -85,14 +87,19 @@ function spineAtlas(): THREE.CanvasTexture {
     ctx.fillRect(spineW, y, w - spineW, 1);
   }
 
-  shared = new THREE.CanvasTexture(canvas);
-  shared.colorSpace = THREE.SRGBColorSpace;
-  shared.anisotropy = 4;
-  return shared;
+  const atlas = new THREE.CanvasTexture(canvas);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.anisotropy = anisotropy;
+  atlases.set(anisotropy, atlas);
+  return atlas;
 }
 
-/** A 1×1×1 box whose spine (+z) shows the spine art, and whose top, bottom and back show page edges. */
-export function bookGeometry(): THREE.BoxGeometry {
+/**
+ * A 1×1×1 box whose spine (+z) shows the spine art, and whose top, bottom and back show page edges.
+ * `plain` leaves out the bottom and back, which the shelf hides: with no graphics card, hundreds
+ * of books' corners cost more than their pixels.
+ */
+export function bookGeometry(plain = false): THREE.BoxGeometry {
   const geometry = new THREE.BoxGeometry(1, 1, 1);
   const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
   // BoxGeometry faces, four vertices each: +x, -x, +y, -y, +z, -z.
@@ -111,12 +118,22 @@ export function bookGeometry(): THREE.BoxGeometry {
     }
   }
   uv.needsUpdate = true;
+  if (plain) {
+    const corners = Array.from(geometry.getIndex()!.array);
+    geometry.setIndex([0, 1, 2, 4].flatMap((face) => corners.slice(face * 6, face * 6 + 6)));
+    geometry.clearGroups();
+  }
   return geometry;
 }
 
-/** The books' material: each instance's colour tints the spine and covers but not the pages. */
-export function bookMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ map: spineAtlas(), roughness: 0.78 });
+/**
+ * The books' material: each instance's colour tints the spine and covers but not the pages.
+ * `plain` leaves out highlights and slanted-view sharpening, for the room's light level.
+ */
+export function bookMaterial(plain = false): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+  const material = plain
+    ? new THREE.MeshLambertMaterial({ map: spineAtlas(1) })
+    : new THREE.MeshStandardMaterial({ map: spineAtlas(4), roughness: 0.78 });
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <color_fragment>",
