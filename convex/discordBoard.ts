@@ -26,6 +26,9 @@ const FOLLOW_UP_MS = 150;
 // While another update holds the message: try again soon. The running update
 // also checks for newer changes when it finishes, so this is only a backstop.
 const BUSY_RETRY_MS = 1_000;
+// How soon to look at the chat again: while people write, and while it is quiet or the message just moved.
+const LOOK_ACTIVE_MS = 5_000;
+const LOOK_QUIET_MS = 10_000;
 
 /** The board, and the message it is posted in, if any. */
 export const boardInternal = internalQuery({
@@ -211,8 +214,8 @@ export const postReceipt = internalAction({
  * moved, the bot posts it again at the bottom of the chat (greeting newcomers,
  * pinging the new reader) and deletes the old one; otherwise it edits it, and
  * moves it down only when the chat has buried it. With `check`, nothing changed
- * here: the bot only looks whether the message is buried (the voice sync asks
- * every 20 seconds). With `toBottom`, the message goes to the bottom even when
+ * here: the bot only moves the message if it is buried (`watchChat` asks when a
+ * look says so). With `toBottom`, the message goes to the bottom even when
  * nothing changed: the host just opened their private Host controls panel,
  * which only they see and which sits under it, so the bot can't count it.
  */
@@ -224,7 +227,7 @@ export const pushBoard = internalAction({
     if (!config) return null;
     const token = await ctx.runMutation(internal.discordBoard.claimPushInternal, { sessionId });
     if (!token) {
-      // Another update is running; a real change tries again shortly, a check waits for the next sync.
+      // Another update is running; a real change tries again shortly, a check waits for the next look.
       if (!check) {
         await ctx.scheduler.runAfter(BUSY_RETRY_MS, internal.discordBoard.pushBoard, {
           sessionId,
@@ -275,6 +278,52 @@ export const pushBoard = internalAction({
     } finally {
       await ctx.runMutation(internal.discordBoard.releasePushInternal, { sessionId, token });
     }
+  },
+});
+
+/** The queue message to look at, or null once this voice check, the session or the message is gone. */
+export const watchTargetInternal = internalQuery({
+  args: { sessionId: v.id("sessions"), syncToken: v.string() },
+  returns: v.union(v.null(), v.object({ channelId: v.string(), messageId: v.string() })),
+  handler: async (ctx, { sessionId, syncToken }) => {
+    const session = await ctx.db.get(sessionId);
+    if (session?.status !== "active" || session.voiceRoom?.syncToken !== syncToken) return null;
+    const row = await boardRowOf(ctx, sessionId);
+    if (!row?.channelId || !row.messageId || row.receiptAt) return null;
+    return { channelId: row.channelId, messageId: row.messageId };
+  },
+});
+
+/**
+ * Looks whether the chat has buried the queue message, and has it moved to the
+ * bottom when it has. Each voice sync starts one of these, which looks again
+ * until the next sync is due: every 5 seconds while people write, every 10
+ * while the chat is quiet. A look reads two rows here and one or two answers
+ * from Discord; the queue is only built and sent when the message must move.
+ */
+export const watchChat = internalAction({
+  args: { sessionId: v.id("sessions"), syncToken: v.string(), until: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => {
+    const { sessionId, syncToken, until } = args;
+    const config = botConfig();
+    if (!config) return null;
+    const target = await ctx.runQuery(internal.discordBoard.watchTargetInternal, { sessionId, syncToken });
+    if (!target) return null;
+    let look: { move?: unknown; active?: unknown } | null;
+    try {
+      look = (await callBot(`${config.base}/api/bookjourney/voice-room/look`, config.secret, target)) as typeof look;
+    } catch (error) {
+      // An older bot can't answer a look: ask for the full check, once per voice sync.
+      console.warn("[discord-board] look failed:", (error as Error).message);
+      await ctx.scheduler.runAfter(0, internal.discordBoard.pushBoard, { sessionId, check: true });
+      return null;
+    }
+    const move = look?.move === true;
+    if (move) await ctx.scheduler.runAfter(0, internal.discordBoard.pushBoard, { sessionId, check: true });
+    const wait = look?.active === true && !move ? LOOK_ACTIVE_MS : LOOK_QUIET_MS;
+    if (Date.now() + wait < until) await ctx.scheduler.runAfter(wait, internal.discordBoard.watchChat, args);
+    return null;
   },
 });
 
