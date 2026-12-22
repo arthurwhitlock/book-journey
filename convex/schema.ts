@@ -291,6 +291,17 @@ export default defineSchema({
     // Streak protection: each one covers one missed session (lib/streaks.ts).
     shields: v.optional(v.number()),
     lastSeq: v.number(),
+    // What the last session they read in did to the streak, for the note shown when it ends.
+    last: v.optional(
+      v.object({
+        sessionId: v.id("sessions"),
+        shieldsUsed: v.number(),
+        shieldEarned: v.boolean(),
+        newBest: v.boolean(),
+        // The streak that ended because more sessions were missed than shields held; 0 when none did.
+        lost: v.number(),
+      }),
+    ),
     updatedAt: v.number(),
   }).index("by_userId_group", ["userId", "group"]),
 
