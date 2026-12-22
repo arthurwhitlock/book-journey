@@ -93,6 +93,8 @@ const INSPECT_SCALE = 2;
 /** Open, the cover lies almost flat, so its page lines up with the right page as one spread. */
 const OPEN_ANGLE = -Math.PI * 0.975;
 const LEAF_SPEED = 5.2;
+/** How many pages on each side of the open ones stay drawn. */
+const KEEP_PAGES = 16;
 /** Board thickness, how far the boards stand past the pages, and how far the spine bulges. */
 const BOARD = 0.0075;
 const SQUARE = 0.006;
@@ -290,7 +292,7 @@ function ShelfBook({
   const hitBoxes = useRef<PageHitBox[]>([]);
   hitBoxes.current = page?.boxes ?? [];
 
-  // The book's own pages, drawn when first seen and kept while the book is open.
+  // The book's own pages, drawn when first seen and kept while you read near them.
   const insidePages = inside?.pages ?? null;
   const insideNote = inside?.note ?? null;
   const pageCount = insideNote ? 0 : insidePages?.length ?? 0;
@@ -312,6 +314,12 @@ function ShelfBook({
           side,
         });
         made.set(key, found);
+        // A long book: pages far from the open ones are let go, and drawn again if you come back.
+        for (const [other, old] of made) {
+          if (Math.abs(parseInt(other, 10) - index) <= KEEP_PAGES) continue;
+          old.texture.dispose();
+          made.delete(other);
+        }
       }
       return found;
     };

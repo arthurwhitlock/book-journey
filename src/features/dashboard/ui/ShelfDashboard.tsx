@@ -23,7 +23,7 @@ import {
   startRoomAmbience,
   stopRoomAmbience,
 } from "../lib/roomSounds";
-import { loadBookInside, titlesMatch, type BookInsideText } from "../lib/bookInside";
+import { forgetBookInside, loadBookInside, loadBookRest, titlesMatch, type BookInsideText } from "../lib/bookInside";
 import { seedOf, useMyBooks, type BookDetails } from "../hooks/useMyBooks";
 import { fileNoteOf, liveHeadingOf, sharedRoomOf, type MyBook } from "../lib/myBooks";
 import { ADD_ITEM, BOOK_PREFIX, placeBooks, shelfItemOf } from "../lib/shelfLayout";
@@ -42,6 +42,14 @@ const ShelfStage = lazy(() => import("../three/ShelfStage"));
 /** How close the camera starts to a bookcase you look at (0 far, 1 close). */
 const FOCUS_ZOOM = 0.55;
 const ZOOM_STEP = 0.2;
+
+/** Lets the page draw and answer clicks between two pieces of work. */
+function breathe() {
+  return new Promise<void>((resolve) => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(() => resolve(), { timeout: 200 });
+    else window.setTimeout(resolve, 16);
+  });
+}
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -241,7 +249,10 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
       });
     return () => {
       cancelled = true;
-      if (url) URL.revokeObjectURL(url);
+      if (url) {
+        URL.revokeObjectURL(url);
+        forgetBookInside(url);
+      }
     };
   }, [convex, localId, markLocalFile]);
 
@@ -276,6 +287,36 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     // passageKey stands for passage
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [insideKey]);
+
+  // Once the book is open, the rest of it is read and set as pages in the background,
+  // and joins the first ones in one go.
+  const [rest, setRest] = useState<{ key: string; pages: ShelfInside["pages"] } | null>(null);
+  const restFrom = insideText?.key === insideKey ? insideText.text?.next ?? null : null;
+  const loadingRest = opened && restFrom !== null && rest?.key !== insideKey;
+  useEffect(() => {
+    if (!loadingRest || !fileUrl || !fileFormat || restFrom === null) return;
+    let cancelled = false;
+    const pages: ShelfInside["pages"] = [];
+    const run = async () => {
+      for await (const part of loadBookRest(fileUrl, fileFormat, restFrom, passage)) {
+        if (cancelled) return;
+        pages.push(...layoutInsidePages(part).pages);
+        await breathe();
+        if (cancelled) return;
+      }
+    };
+    // A chapter that can't be read ends the book there; the pages before it stay.
+    run()
+      .catch(() => {})
+      .then(() => {
+        if (!cancelled) setRest({ key: insideKey, pages });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // insideKey stands for the file and the passage
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadingRest, insideKey]);
 
   const synopsis = selectedBook?.synopsis;
   const sourceKind = insideSource?.kind ?? null;
@@ -312,9 +353,14 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     return { pages: laid.pages, first: laid.firstCurrentPage };
   }, [selectedId, selectedBook, sourceKind, synopsis, insideText, insideKey, fileUrl]);
 
+  const insidePages = useMemo(() => {
+    if (!insideLayout) return null;
+    return rest && rest.key === insideKey && !insideLayout.note ? [...insideLayout.pages, ...rest.pages] : insideLayout.pages;
+  }, [insideLayout, rest, insideKey]);
+
   // Two pages to a spread: spread 0 is the cover's inside and page 1.
   const [spread, setSpread] = useState(0);
-  const pageCount = insideLayout?.note ? 0 : insideLayout?.pages.length ?? 0;
+  const pageCount = insideLayout?.note ? 0 : insidePages?.length ?? 0;
   const spreadCount = Math.floor(pageCount / 2) + 1;
   const spreadCountRef = useRef(1);
   spreadCountRef.current = spreadCount;
@@ -324,8 +370,8 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   }, [insideLayout]);
 
   const inside = useMemo<ShelfInside | null>(
-    () => (insideLayout ? { pages: insideLayout.pages, index: spread, note: insideLayout.note } : null),
-    [insideLayout, spread],
+    () => (insideLayout && insidePages ? { pages: insidePages, index: spread, note: insideLayout.note } : null),
+    [insideLayout, insidePages, spread],
   );
 
   const turnPage = useCallback((step: 1 | -1) => {
@@ -661,7 +707,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
               <p className="truncate text-xs text-[var(--paper-soft)]">
                 {opened
                   ? pageCount > 1
-                    ? `${spread === 0 ? "Page 1" : spread * 2 + 1 <= pageCount ? `Pages ${spread * 2}–${spread * 2 + 1}` : `Page ${spread * 2}`} of ${pageCount} · arrow keys turn`
+                    ? `${spread === 0 ? "Page 1" : spread * 2 + 1 <= pageCount ? `Pages ${spread * 2}–${spread * 2 + 1}` : `Page ${spread * 2}`}${loadingRest ? " · the rest is loading" : ` of ${pageCount} · arrow keys turn`}`
                     : "Press a button on the page"
                   : "Drag to tilt it, click to open"}
               </p>

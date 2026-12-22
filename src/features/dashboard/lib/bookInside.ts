@@ -14,6 +14,8 @@ export type BookInsideText = {
   where: string;
   /** The title written in the file itself, when it has one. */
   fileTitle?: string;
+  /** Where the file goes on from: a chapter's place in it, or a PDF page number. Null when this is all of it. */
+  next: number | null;
 };
 
 const TITLE_FILLER = new Set(["the", "a", "an", "and", "of", "novel", "book", "ebook", "volume", "vol"]);
@@ -39,12 +41,16 @@ export function titlesMatch(fileTitle: string, bookTitle: string): boolean {
   return file.some((word) => book.has(word));
 }
 
-const MAX_PARAGRAPHS = 260;
 const MIN_CHARS = 1800;
+/** PDF pages read together, so the text runs on instead of each one starting a new page. */
+const PDF_STEP = 20;
 
 const cache = new Map<string, Promise<BookInsideText>>();
 
-/** Loads once per file link; later openings of the same book are instant. */
+/**
+ * The first pages, so the book opens at once; `loadBookRest` goes on from there.
+ * Loads once per file link; later openings of the same book are instant.
+ */
 export function loadBookInside(
   url: string,
   format: "epub" | "pdf",
@@ -60,6 +66,50 @@ export function loadBookInside(
     cache.set(key, pending);
   }
   return pending;
+}
+
+/** Lets go of a book's text once its file link is no longer used. */
+export function forgetBookInside(url: string) {
+  files.delete(url);
+  for (const key of cache.keys()) if (key.startsWith(`${url}#`)) cache.delete(key);
+}
+
+/**
+ * The rest of the book after its first pages, a chapter (or a run of PDF pages) at a
+ * time, so the page stays smooth while a long book is read. Stop by leaving the loop.
+ */
+export async function* loadBookRest(
+  url: string,
+  format: "epub" | "pdf",
+  from: number,
+  passage: FocusPassage | null | undefined,
+): AsyncGenerator<InsideParagraph[]> {
+  if (format === "pdf") {
+    const doc = await openPdf(url);
+    try {
+      for (let first = from; first <= doc.numPages; first += PDF_STEP) {
+        const part: InsideParagraph[] = [];
+        for (let number = first; number < first + PDF_STEP && number <= doc.numPages; number += 1) {
+          part.push(...(await pdfPageParagraphs(doc, number, passage)));
+        }
+        if (part.length) yield part;
+      }
+    } finally {
+      void doc.destroy();
+    }
+    return;
+  }
+  const book = await openEpub(url);
+  try {
+    for (let index = from; ; index += 1) {
+      const found = await sectionParagraphs(book, index);
+      if (!found) return;
+      const part = found.filter((p) => p.text);
+      if (part.length) yield part;
+    }
+  } finally {
+    closeEpub(book);
+  }
 }
 
 function clean(text: string) {
@@ -102,7 +152,7 @@ async function sectionParagraphs(book: EpubBook, index: number): Promise<InsideP
   }));
 }
 
-async function loadEpub(url: string, passage: FocusPassage | null | undefined): Promise<BookInsideText> {
+async function openEpub(url: string): Promise<EpubBook> {
   const [{ default: ePub }, data] = await Promise.all([import("epubjs"), fetchBytes(url)]);
   const book = ePub(data, { openAs: "binary" });
   try {
@@ -113,7 +163,21 @@ async function loadEpub(url: string, passage: FocusPassage | null | undefined): 
         window.setTimeout(() => reject(new Error("Opening the EPUB took too long")), 20000);
       }),
     ]);
+    return book;
+  } catch (error) {
+    book.destroy();
+    throw error;
+  }
+}
 
+/** The text is ready before epub.js has linked the pictures; closing it earlier throws there and leaves their blobs behind. */
+function closeEpub(book: EpubBook) {
+  void book.opened.then(() => book.destroy());
+}
+
+async function loadEpub(url: string, passage: FocusPassage | null | undefined): Promise<BookInsideText> {
+  const book = await openEpub(url);
+  try {
     // Start at the chapter being read; without one, at the first chapter with real text.
     let index = passage?.section ?? -1;
     let paragraphs: InsideParagraph[] = [];
@@ -126,27 +190,33 @@ async function loadEpub(url: string, passage: FocusPassage | null | undefined): 
       for (let i = 0; i < 20; i += 1) {
         const found = await sectionParagraphs(book, i);
         if (found === null) break;
-        if (found.reduce((sum, p) => sum + p.text.length, 0) > 600) {
+        const chars = found.reduce((sum, p) => sum + p.text.length, 0);
+        // A book of short parts (poems, letters) has none that long: it starts at the first with any text.
+        if (chars > 600 || (chars > 0 && index < 0)) {
           index = i;
           paragraphs = found;
-          break;
+          if (chars > 600) break;
         }
       }
     }
     // A short chapter runs on into the next one, like a real book.
     let next = index + 1;
+    let ended = index < 0;
     while (index >= 0 && paragraphs.reduce((s, p) => s + p.text.length, 0) < MIN_CHARS && next < index + 4) {
       const more = await sectionParagraphs(book, next);
-      if (!more) break;
+      if (!more) {
+        ended = true;
+        break;
+      }
       paragraphs = paragraphs.concat(more);
       next += 1;
     }
     const where = passage ? "Where the group is reading" : "From the beginning";
     const metadata = (book as unknown as { packaging?: { metadata?: { title?: string } } }).packaging?.metadata;
     const fileTitle = clean(metadata?.title ?? "") || undefined;
-    return { paragraphs: paragraphs.filter((p) => p.text).slice(0, MAX_PARAGRAPHS), where, fileTitle };
+    return { paragraphs: paragraphs.filter((p) => p.text), where, fileTitle, next: ended ? null : next };
   } finally {
-    book.destroy();
+    closeEpub(book);
   }
 }
 
@@ -162,35 +232,50 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfJsPromise;
 }
 
-async function loadPdf(url: string, passage: FocusPassage | null | undefined): Promise<BookInsideText> {
+type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
+
+async function openPdf(url: string): Promise<PdfDoc> {
   const [pdfjs, data] = await Promise.all([loadPdfJs(), fetchBytes(url)]);
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  return await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+}
+
+async function pdfPageParagraphs(
+  doc: PdfDoc,
+  number: number,
+  passage: FocusPassage | null | undefined,
+): Promise<InsideParagraph[]> {
+  const page = await doc.getPage(number);
+  const content = await page.getTextContent();
+  let text = "";
+  for (const item of content.items) {
+    if (!("str" in item)) continue;
+    text += item.str;
+    text += item.hasEOL ? "\n" : " ";
+  }
+  const current = !!passage && number >= passage.start && number <= passage.end;
+  // Blank lines split paragraphs; single line breaks inside one are joined.
+  return text
+    .split(/\n\s*\n/)
+    .map(clean)
+    .filter(Boolean)
+    .map((line) => ({ text: line, current }));
+}
+
+async function loadPdf(url: string, passage: FocusPassage | null | undefined): Promise<BookInsideText> {
+  const doc = await openPdf(url);
   try {
     const first = Math.min(Math.max(1, passage?.start ?? 1), doc.numPages);
     const paragraphs: InsideParagraph[] = [];
     let chars = 0;
-    for (let number = first; number <= doc.numPages && number < first + 6; number += 1) {
-      const page = await doc.getPage(number);
-      const content = await page.getTextContent();
-      let text = "";
-      for (const item of content.items) {
-        if (!("str" in item)) continue;
-        text += item.str;
-        text += item.hasEOL ? "\n" : " ";
-      }
-      const current = !!passage && number >= passage.start && number <= passage.end;
-      // Blank lines split paragraphs; single line breaks inside one are joined.
-      for (const block of text.split(/\n\s*\n/)) {
-        const line = clean(block);
-        if (line) {
-          paragraphs.push({ text: line, current });
-          chars += line.length;
-        }
-      }
-      if (chars > MIN_CHARS * 2) break;
+    let next = first;
+    while (next <= doc.numPages && next < first + 6 && chars <= MIN_CHARS * 2) {
+      const found = await pdfPageParagraphs(doc, next, passage);
+      paragraphs.push(...found);
+      chars += found.reduce((sum, p) => sum + p.text.length, 0);
+      next += 1;
     }
     const where = passage ? "Where the group is reading" : "From the first page";
-    return { paragraphs: paragraphs.slice(0, MAX_PARAGRAPHS), where };
+    return { paragraphs, where, next: next <= doc.numPages ? next : null };
   } finally {
     void doc.destroy();
   }
