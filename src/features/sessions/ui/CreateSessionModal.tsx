@@ -451,7 +451,7 @@ export function CreateSessionModal({
                 {fromEvent ? (
                   <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
                     For your Discord event <span className="font-medium text-foreground">{fromEvent.name}</span>. Pick the
-                    book, and when the session starts, everyone who marked the event Interested gets a mention.
+                    book, and when the event starts, everyone who marked it Interested gets a mention.
                   </p>
                 ) : null}
                 {/* 1. The book */}

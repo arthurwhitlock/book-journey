@@ -50,6 +50,10 @@ export default defineSchema({
     roomId: v.optional(v.id("rooms")),
     /** The Discord event this session was opened for; its interested people are mentioned when it starts. */
     discordEvent: v.optional(v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
+    /** Whether they were: waiting for the event to start, done, or over (it was cancelled, or the bot couldn't). */
+    discordEventStart: v.optional(
+      v.object({ state: v.union(v.literal("waiting"), v.literal("done"), v.literal("over")), at: v.number() }),
+    ),
     /** A Plus host's look for this session: the room everyone sees and the Discord message's color. */
     look: v.optional(v.object({ themeId: v.string() })),
     /**

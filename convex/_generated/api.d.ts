@@ -24,6 +24,7 @@ import type * as guestLink from "../guestLink.js";
 import type * as http from "../http.js";
 import type * as lib_auraBot from "../lib/auraBot.js";
 import type * as lib_authProfile from "../lib/authProfile.js";
+import type * as lib_eventStart from "../lib/eventStart.js";
 import type * as lib_passage from "../lib/passage.js";
 import type * as lib_passcodeAccess from "../lib/passcodeAccess.js";
 import type * as lib_permissions from "../lib/permissions.js";
@@ -66,6 +67,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/auraBot": typeof lib_auraBot;
   "lib/authProfile": typeof lib_authProfile;
+  "lib/eventStart": typeof lib_eventStart;
   "lib/passage": typeof lib_passage;
   "lib/passcodeAccess": typeof lib_passcodeAccess;
   "lib/permissions": typeof lib_permissions;

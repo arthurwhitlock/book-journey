@@ -432,8 +432,6 @@ export const fillFromVoiceRoom = internalAction({
         notOnBookJourney: result.notOnBookJourney,
         board: current.board,
         existing: current.existing ?? undefined,
-        // A session opened for a Discord event: its interested people are mentioned when it starts.
-        ...(current.discordEvent && !current.existing ? { discordEvent: current.discordEvent } : {}),
       })) as { ok?: unknown; channelId?: unknown; messageId?: unknown; error?: unknown } | null;
       await ctx.runMutation(internal.discordBoard.saveAnnouncedInternal, {
         sessionId,
@@ -446,6 +444,10 @@ export const fillFromVoiceRoom = internalAction({
             ? typeof answer.messageId === "string" ? undefined : "no_message_id"
             : typeof answer?.error === "string" ? answer.error.slice(0, 40) : "unknown",
       });
+      // A session opened for a Discord event: its interested people are mentioned once the event starts.
+      if (answer?.ok === true && current.discordEvent && !current.existing) {
+        await ctx.runMutation(internal.discordEvents.armStartInternal, { sessionId });
+      }
     } catch (error) {
       // The queue is filled either way; only the message in Discord is missing.
       console.warn("[voice-room] announce failed:", (error as Error).message);

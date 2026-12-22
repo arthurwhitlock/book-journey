@@ -425,9 +425,10 @@ export default function PrivacyPage() {
                   identifier of whoever created it, so only that person sees it
                   on BookJourney. The creator may also get one direct message
                   from the bot per event, with a button to stop these. We never
-                  keep who marked an event Interested: when a session made from
-                  an event starts, the bot reads that list from Discord and
-                  mentions those people once in the voice channel&apos;s chat.
+                  keep who marked an event Interested: when an event that has a
+                  session starts, the bot reads that list from Discord and
+                  mentions those people once in the voice channel&apos;s chat,
+                  unless the server turned that off.
                   Events are removed when they end, are deleted, or a week after
                   they started.
                 </p>
