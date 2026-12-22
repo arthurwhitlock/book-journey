@@ -69,6 +69,8 @@ export type ShelfStageProps = {
   inside: ShelfInside | null;
   focusShelf: ShelfId | null;
   reducedMotion: boolean;
+  /** Smaller pictures and simpler surfaces on "light". */
+  detail?: ShelfDetail;
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleOpen: () => void;
@@ -95,6 +97,26 @@ const LEAF_SPEED = 5.2;
 const BOARD = 0.0075;
 const SQUARE = 0.006;
 const SPINE_BULGE = 0.42;
+
+/** How much the room draws on this computer; "light" is for ones without a graphics card. */
+export type ShelfDetail = "light" | "balanced" | "full";
+
+/** A book's boards, spine and pages. The light level leaves out highlights, which barely show on cloth. */
+function Cloth({
+  plain,
+  roughness,
+  ...look
+}: {
+  plain: boolean;
+  roughness: number;
+  color?: THREE.ColorRepresentation;
+  map?: THREE.Texture;
+  side?: THREE.Side;
+  emissive?: THREE.ColorRepresentation;
+  emissiveIntensity?: number;
+}) {
+  return plain ? <meshLambertMaterial {...look} /> : <meshStandardMaterial roughness={roughness} {...look} />;
+}
 
 type Slot = {
   position: THREE.Vector3;
@@ -187,6 +209,7 @@ function ShelfBook({
   inside,
   turn,
   reducedMotion,
+  plain,
   onHover,
   onSelect,
   onToggleOpen,
@@ -202,6 +225,8 @@ function ShelfBook({
   inside: ShelfInside | null;
   turn: RefObject<Turn>;
   reducedMotion: boolean;
+  /** The light level: smaller pictures and simpler surfaces. */
+  plain: boolean;
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleOpen: () => void;
@@ -232,10 +257,11 @@ function ShelfBook({
             coverUrl: item.coverUrl,
             blank: item.kind === "create",
             size: coverSize,
+            small: plain,
             onUpdate: invalidate,
           })
         : null,
-    [coverSize, item.title, item.subtitle, item.coverUrl, item.live, item.kind, color, accent, invalidate],
+    [coverSize, item.title, item.subtitle, item.coverUrl, item.live, item.kind, color, accent, plain, invalidate],
   );
   useEffect(() => {
     if (!cover) return;
@@ -655,22 +681,34 @@ function ShelfBook({
       }}
       onPointerDown={handlePointerDown}
     >
-      {/* page block: plain sides under the boards, paper lines on the top, bottom and fore-edge */}
-      <mesh ref={rightBlock} geometry={shapes.pages} position={[0, 0, spineZ - shapes.pagesD / 2 - 0.001]}>
-        <meshStandardMaterial attach="material-0" color="#efe4cc" roughness={0.95} />
-        <meshStandardMaterial attach="material-1" color="#efe4cc" roughness={0.95} />
-        <meshStandardMaterial attach="material-2" map={edge} roughness={0.92} />
-        <meshStandardMaterial attach="material-3" map={edge} roughness={0.92} />
-        <meshStandardMaterial attach="material-4" color="#e2d4b6" roughness={0.95} />
-        <meshStandardMaterial attach="material-5" map={edge} roughness={0.92} />
+      {/* page block: paper lines on the edges; in your hands the sides under the boards are plain, as you can see them */}
+      <mesh
+        key={selected ? "hand" : "shelf"}
+        ref={rightBlock}
+        geometry={shapes.pages}
+        position={[0, 0, spineZ - shapes.pagesD / 2 - 0.001]}
+      >
+        {selected ? (
+          <>
+            <meshStandardMaterial attach="material-0" color="#efe4cc" roughness={0.95} />
+            <meshStandardMaterial attach="material-1" color="#efe4cc" roughness={0.95} />
+            <meshStandardMaterial attach="material-2" map={edge} roughness={0.92} />
+            <meshStandardMaterial attach="material-3" map={edge} roughness={0.92} />
+            <meshStandardMaterial attach="material-4" color="#e2d4b6" roughness={0.95} />
+            <meshStandardMaterial attach="material-5" map={edge} roughness={0.92} />
+          </>
+        ) : (
+          <Cloth plain={plain} map={edge} roughness={0.92} />
+        )}
       </mesh>
       {/* back board */}
       <mesh geometry={shapes.board} position={[-T / 2 + BOARD / 2, 0, boardZ]}>
-        <meshStandardMaterial color={boardDark} roughness={0.68} />
+        <Cloth plain={plain} color={boardDark} roughness={0.68} />
       </mesh>
       {/* rounded spine */}
       <mesh geometry={shapes.spine} position={[0, 0, spineZ]} scale={[1, 1, SPINE_BULGE]}>
-        <meshStandardMaterial
+        <Cloth
+          plain={plain}
           map={spine}
           roughness={0.62}
           side={THREE.DoubleSide}
@@ -706,13 +744,17 @@ function ShelfBook({
       {/* front board, hinged at the spine */}
       <group ref={hinge} position={[T / 2 - BOARD / 2, 0, spineZ]}>
         <mesh geometry={shapes.board} position={[0, 0, -inner / 2]}>
-          <meshStandardMaterial color={boardDark} roughness={0.68} />
+          <Cloth plain={plain} color={boardDark} roughness={0.68} />
         </mesh>
         {cover ? (
           <mesh position={[BOARD / 2 + 0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]}>
             <planeGeometry args={[inner - 0.003, H - 0.003]} />
             {/* a satin finish: enough sheen to look printed, not so much that glare hides the picture */}
-            <meshPhysicalMaterial map={cover.texture} roughness={0.72} clearcoat={0.12} clearcoatRoughness={0.5} />
+            {selected && !plain ? (
+              <meshPhysicalMaterial map={cover.texture} roughness={0.72} clearcoat={0.12} clearcoatRoughness={0.5} />
+            ) : (
+              <Cloth plain={plain} map={cover.texture} roughness={0.72} />
+            )}
           </mesh>
         ) : null}
         {/* the inside of the cover, seen when it is open: what this book is, with its buttons */}
@@ -725,7 +767,7 @@ function ShelfBook({
           {page ? (
             <meshStandardMaterial key="page" map={page.texture} roughness={0.95} />
           ) : (
-            <meshStandardMaterial key="plain" color="#e6d8bb" roughness={0.95} />
+            <Cloth key="plain" plain={plain} color="#e6d8bb" roughness={0.95} />
           )}
         </mesh>
         {/* the pages already turned, piled on the inside of the cover, and the top one */}
@@ -965,6 +1007,7 @@ export default function ShelfStage({
   inside,
   focusShelf,
   reducedMotion,
+  detail = "balanced",
   onHover,
   onSelect,
   onToggleOpen,
@@ -1032,6 +1075,7 @@ export default function ShelfStage({
             inside={selectedId === item.id ? inside : null}
             turn={turn}
             reducedMotion={reducedMotion}
+            plain={detail === "light"}
             onHover={onHover}
             onSelect={onSelect}
             onToggleOpen={onToggleOpen}

@@ -327,6 +327,7 @@ export function makeCoverTexture({
   coverUrl,
   blank,
   size,
+  small,
   onUpdate,
 }: {
   title: string;
@@ -338,9 +339,12 @@ export function makeCoverTexture({
   /** The blank notebook that adds a book: a plus sign in place of the name. */
   blank?: boolean;
   size: keyof typeof COVER_SIZE;
+  /** Half the size, for computers without a graphics card. */
+  small?: boolean;
   onUpdate: () => void;
 }) {
-  const { w, h } = COVER_SIZE[size];
+  const w = COVER_SIZE[size].w / (small ? 2 : 1);
+  const h = COVER_SIZE[size].h / (small ? 2 : 1);
   /** Sizes below are for a cover 512 wide. */
   const u = w / 512;
   const canvas = document.createElement("canvas");
@@ -400,7 +404,7 @@ export function makeCoverTexture({
   }
 
   const texture = makeTexture(canvas);
-  texture.anisotropy = 8;
+  texture.anisotropy = small ? 2 : 8;
   drawPlain();
   drawBadge();
   return {
