@@ -48,8 +48,10 @@ export default defineSchema({
     endedAt: v.optional(v.number()),
     /** The reading room this session runs in. Older sessions have none. */
     roomId: v.optional(v.id("rooms")),
-    /** The Discord event this session was opened for; its interested people are mentioned when it starts. */
+    /** The Discord event this session was opened for; its interested people are mentioned in the first queue message. */
     discordEvent: v.optional(v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
+    /** They were: a queue message posted again later doesn't mention them again. */
+    discordEventCalled: v.optional(v.boolean()),
     /** A Plus host's look for this session: the room everyone sees and the Discord message's color. */
     look: v.optional(v.object({ themeId: v.string() })),
     /**

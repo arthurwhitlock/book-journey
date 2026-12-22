@@ -432,7 +432,7 @@ export const fillFromVoiceRoom = internalAction({
         notOnBookJourney: result.notOnBookJourney,
         board: current.board,
         existing: current.existing ?? undefined,
-        // A session opened for a Discord event: its interested people are mentioned when it starts.
+        // A session opened for a Discord event: its interested people are mentioned in the first queue message.
         ...(current.discordEvent && !current.existing ? { discordEvent: current.discordEvent } : {}),
       })) as { ok?: unknown; channelId?: unknown; messageId?: unknown; error?: unknown } | null;
       await ctx.runMutation(internal.discordBoard.saveAnnouncedInternal, {
