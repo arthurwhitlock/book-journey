@@ -4,7 +4,7 @@ import { Analytics } from "@vercel/analytics/next";
 
 import { BackgroundProvider } from "@/components/background/BackgroundProvider";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster } from "@/components/ui/sonner";
+import { NotificationIsland } from "@/components/notifications/NotificationIsland";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConvexClientProvider } from "@/app/ConvexClientProvider";
 import { SkipToContent } from "@/components/SkipToContent";
@@ -86,7 +86,7 @@ export default function RootLayout({
           <BackgroundProvider>
             <TooltipProvider>
               <ConvexClientProvider>{children}</ConvexClientProvider>
-              <Toaster position="top-right" />
+              <NotificationIsland />
             </TooltipProvider>
           </BackgroundProvider>
         </ThemeProvider>

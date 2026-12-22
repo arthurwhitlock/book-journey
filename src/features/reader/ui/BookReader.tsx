@@ -35,9 +35,8 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
-import { OverlayContainerContext, useFullscreenElement } from "@/hooks/useFullscreenElement";
+import { OverlayContainerContext } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
 import {
   bookKeyFor,
@@ -211,7 +210,6 @@ export function BookReader({
   const [presenting, setPresenting] = useState(false);
   // While presenting, menus and toasts are drawn inside the reader, which covers the page.
   const [presentRoot, setPresentRoot] = useState<HTMLElement | null>(null);
-  const fullscreenElement = useFullscreenElement();
   useEffect(() => {
     setPresentRoot(presenting ? rootRef.current : null);
   }, [presenting]);
@@ -1160,10 +1158,6 @@ export function BookReader({
           means. Screen share view fills the screen with large page numbers, which reads well when
           shared on Discord.
         </p>
-      ) : null}
-      {presenting && fullscreenElement === presentRoot && presentRoot ? (
-        // In full screen only this section is drawn, so toasts need their own place in it.
-        <Toaster position="top-right" />
       ) : null}
     </section>
     </OverlayContainerContext.Provider>
