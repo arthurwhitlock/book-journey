@@ -24,41 +24,45 @@ import { clearExtraReaders, skipForNextCycles, skipTurnOf } from "./queue";
  * them in as that user, so everything is already theirs; the first sign-in
  * clears `discordGuest`.
  *
+ * The host can press these buttons like anyone else. They are never put in the
+ * queue on their own (a host may only be hosting), and being in it changes
+ * nothing about their Host controls (discordHost.ts).
+ *
  * Body: { sessionId, discordUserId, name, avatarUrl? }
- * Answer: { status: "joined" | "already" | "host" | "ended" | "not_found", place?, reading? }
+ * Answer: { status: "joined" | "already" | "ended" | "not_found", place?, reading? }
  *
  * "Leave the queue" (POST /bot/queue/leave, body { sessionId, discordUserId })
  * works like leaving the voice channel: the queue entry stays, so what they
  * read stays on record, but they are hidden and skipped. If it was their turn,
  * the turn passes on. Unlike leaving the channel, staying in the channel
  * doesn't put them back; pressing Join the queue again does, at their old place.
- * Answer: { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" }
+ * Answer: { status: "left" | "not_in_queue" | "ended" | "not_found" }
  *
  * "Skip me" (POST /bot/queue/skip, body { sessionId, discordUserId }) lets the
  * reader whose turn it is pass it on: their turn is skipped, the part stays
  * where it was, and the next reader goes. Anyone else is told it isn't their
  * turn. No record is made for a Discord account that never joined.
- * Answer: { status: "skipped" | "not_reading" | "not_in_queue" | "host" | "ended" | "not_found" }
+ * Answer: { status: "skipped" | "not_reading" | "not_in_queue" | "ended" | "not_found" }
  *
  * "Skip next cycles" (POST /bot/queue/skip-cycles, same body) marks a reader
  * as skipped for their upcoming turns, passing this turn on when it is theirs.
  * They stay in the queue until they press Join the queue again.
- * Answer: { status: "skipped_cycles" | "already_skipping" | "not_in_queue" | "host" | "ended" | "not_found" }
+ * Answer: { status: "skipped_cycles" | "already_skipping" | "not_in_queue" | "ended" | "not_found" }
  */
 
 const SNOWFLAKE = /^\d{17,20}$/;
 
-export type DiscordLeaveResult = { status: "left" | "not_in_queue" | "host" | "ended" | "not_found" };
+export type DiscordLeaveResult = { status: "left" | "not_in_queue" | "ended" | "not_found" };
 export type DiscordSkipResult = {
-  status: "skipped" | "not_reading" | "not_in_queue" | "host" | "ended" | "not_found";
+  status: "skipped" | "not_reading" | "not_in_queue" | "ended" | "not_found";
 };
 export type DiscordSkipCyclesResult = {
-  status: "skipped_cycles" | "already_skipping" | "not_in_queue" | "host" | "ended" | "not_found";
+  status: "skipped_cycles" | "already_skipping" | "not_in_queue" | "ended" | "not_found";
 };
 
 export type DiscordJoinResult =
   | { status: "joined" | "already"; place: number; reading: boolean }
-  | { status: "host" | "ended" | "not_found" };
+  | { status: "ended" | "not_found" };
 
 /** Constant-time string compare, so the secret can't be guessed a character at a time. */
 export function sameSecret(given: string, expected: string): boolean {
@@ -174,7 +178,7 @@ export const joinFromDiscordInternal = internalMutation({
       place: v.number(),
       reading: v.boolean(),
     }),
-    v.object({ status: v.union(v.literal("host"), v.literal("ended"), v.literal("not_found")) }),
+    v.object({ status: v.union(v.literal("ended"), v.literal("not_found")) }),
   ),
   handler: async (ctx, args): Promise<DiscordJoinResult> => {
     const sessionId = ctx.db.normalizeId("sessions", args.sessionId);
@@ -184,7 +188,6 @@ export const joinFromDiscordInternal = internalMutation({
     if (session.status !== "active") return { status: "ended" };
 
     const profile = await profileForDiscord(ctx, args.discordUserId, args.name, args.avatarUrl);
-    if (profile._id === session.createdBy) return { status: "host" };
 
     const participant = await ctx.db
       .query("participants")
@@ -272,7 +275,6 @@ export const leaveFromDiscordInternal = internalMutation({
     status: v.union(
       v.literal("left"),
       v.literal("not_in_queue"),
-      v.literal("host"),
       v.literal("ended"),
       v.literal("not_found"),
     ),
@@ -293,7 +295,6 @@ export const leaveFromDiscordInternal = internalMutation({
       .unique();
     const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
     if (!profile) return { status: "not_in_queue" };
-    if (profile._id === session.createdBy) return { status: "host" };
 
     const item = await ctx.db
       .query("queueItems")
@@ -366,7 +367,6 @@ export const skipFromDiscordInternal = internalMutation({
       v.literal("skipped"),
       v.literal("not_reading"),
       v.literal("not_in_queue"),
-      v.literal("host"),
       v.literal("ended"),
       v.literal("not_found"),
     ),
@@ -387,7 +387,6 @@ export const skipFromDiscordInternal = internalMutation({
       .unique();
     const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
     if (!profile) return { status: "not_in_queue" };
-    if (profile._id === session.createdBy) return { status: "host" };
 
     const item = await ctx.db
       .query("queueItems")
@@ -420,7 +419,6 @@ export const skipCyclesFromDiscordInternal = internalMutation({
       v.literal("skipped_cycles"),
       v.literal("already_skipping"),
       v.literal("not_in_queue"),
-      v.literal("host"),
       v.literal("ended"),
       v.literal("not_found"),
     ),
@@ -441,7 +439,6 @@ export const skipCyclesFromDiscordInternal = internalMutation({
       .unique();
     const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
     if (!profile) return { status: "not_in_queue" };
-    if (profile._id === session.createdBy) return { status: "host" };
 
     const item = await ctx.db
       .query("queueItems")
