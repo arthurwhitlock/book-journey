@@ -3,6 +3,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { bookGeometry, bookMaterial } from "./bookTextures";
 import { ASLEEP_MS, dprForStep, looksJerky, ROOM_STEPS, typicalCost, type RoomLevel } from "./roomQuality";
@@ -54,6 +55,50 @@ function Surface({
 }
 
 type Book = { position: [number, number, number]; size: [number, number, number]; tilt: number; color: number; shade: number };
+
+type Box = { size: [number, number, number]; at: [number, number, number] };
+
+/** Many boxes of one material as a single shape: one draw instead of one for each board. */
+function mergeBoxes(boxes: readonly Box[]): THREE.BufferGeometry {
+  const parts = boxes.map(({ size, at }) => new THREE.BoxGeometry(...size).translate(...at));
+  const merged = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  return merged;
+}
+
+/** A bookcase's back panel, sides, top and shelves. */
+function caseBoards(width: number, height: number, rows: number): Box[] {
+  const rowH = height / rows;
+  return [
+    { size: [width, height, 0.02], at: [0, height / 2, -0.01] },
+    ...[-1, 1].map((side): Box => ({ size: [0.05, height + 0.04, 0.34], at: [(side * width) / 2, height / 2, 0.15] })),
+    ...Array.from({ length: rows + 1 }, (_, row): Box => ({ size: [width, 0.03, 0.34], at: [0, row * rowH + 0.015, 0.15] })),
+  ];
+}
+
+/** The window's frame and glazing bars: x, y, width, height. */
+const WINDOW_BARS: readonly Box[] = [
+  [0, 1.32, 1.86, 0.08],
+  [0, -1.32, 1.86, 0.08],
+  [-0.89, 0, 0.08, 2.72],
+  [0.89, 0, 0.08, 2.72],
+  [0, 0, 1.7, 0.04],
+  [0, 0.66, 1.7, 0.03],
+  [0, -0.66, 1.7, 0.03],
+  [0, 0, 0.04, 2.6],
+].map(([x, y, w, h]): Box => ({ size: [w!, h!, 0.06], at: [x!, y!, 0.03] }));
+
+/** Dark lines between the floorboards, just above the floor. */
+const FLOOR_LINES: readonly Box[] = Array.from({ length: 14 }, (_, i): Box => ({
+  size: [0.01, 0.001, ROOM_D],
+  at: [-ROOM_W / 2 + (i + 0.5) * (ROOM_W / 14), 0.0005, 0],
+}));
+
+function useMergedBoxes(boxes: readonly Box[]): THREE.BufferGeometry {
+  const geometry = useMemo(() => mergeBoxes(boxes), [boxes]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return geometry;
+}
 
 /** Books for one bookcase, standing on its shelves; positions are local to the case. */
 function fillCase(width: number, height: number, rows: number, rand: () => number, skipRows: readonly number[] = []): Book[] {
@@ -115,7 +160,7 @@ function Bookcase({
   );
   const instanced = useRef<THREE.InstancedMesh>(null);
   const plain = useContext(LevelContext) === "light";
-  const geometry = useMemo(() => bookGeometry(), []);
+  const geometry = useMemo(() => bookGeometry(plain), [plain]);
   const material = useMemo(() => bookMaterial(plain), [plain]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => material.dispose(), [material]);
@@ -138,30 +183,15 @@ function Bookcase({
     });
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    // A new material makes a new mesh, which needs its books placed again.
-  }, [books, palette.spines, material]);
+    // A new shape or material makes a new mesh, which needs its books placed again.
+  }, [books, palette.spines, geometry, material]);
 
-  const wood = palette.shelf;
-  const rowH = height / rows;
+  const boards = useMergedBoxes(useMemo(() => caseBoards(width, height, rows), [width, height, rows]));
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {/* back panel, sides and top */}
-      <mesh position={[0, height / 2, -0.01]}>
-        <boxGeometry args={[width, height, 0.02]} />
-        <Surface color={wood} roughness={0.9} />
+      <mesh geometry={boards}>
+        <Surface color={palette.shelf} roughness={0.8} />
       </mesh>
-      {[-1, 1].map((side) => (
-        <mesh key={side} position={[(side * width) / 2, height / 2, 0.15]}>
-          <boxGeometry args={[0.05, height + 0.04, 0.34]} />
-          <Surface color={wood} roughness={0.8} />
-        </mesh>
-      ))}
-      {Array.from({ length: rows + 1 }, (_, row) => (
-        <mesh key={row} position={[0, row * rowH + 0.015, 0.15]}>
-          <boxGeometry args={[width, 0.03, 0.34]} />
-          <Surface color={wood} roughness={0.8} />
-        </mesh>
-      ))}
       <instancedMesh ref={instanced} args={[geometry, material, books.length]} key={`${books.length}:${material.uuid}`} />
     </group>
   );
@@ -267,29 +297,16 @@ function Window({ isDark }: { isDark: boolean }) {
   }, [isDark]);
   useEffect(() => () => sky.dispose(), [sky]);
 
-  const frame = "#3a2a1c";
+  const bars = useMergedBoxes(WINDOW_BARS);
   return (
     <group position={[0, 2.45, -ROOM_D / 2 + 0.02]}>
       <mesh>
         <planeGeometry args={[1.7, 2.6]} />
         <meshBasicMaterial map={sky} toneMapped={false} />
       </mesh>
-      {/* frame and glazing bars */}
-      {[
-        [0, 1.32, 1.86, 0.08],
-        [0, -1.32, 1.86, 0.08],
-        [-0.89, 0, 0.08, 2.72],
-        [0.89, 0, 0.08, 2.72],
-        [0, 0, 1.7, 0.04],
-        [0, 0.66, 1.7, 0.03],
-        [0, -0.66, 1.7, 0.03],
-        [0, 0, 0.04, 2.6],
-      ].map(([x, y, w, h], i) => (
-        <mesh key={i} position={[x!, y!, 0.03]}>
-          <boxGeometry args={[w!, h!, 0.06]} />
-          <Surface color={frame} roughness={0.8} />
-        </mesh>
-      ))}
+      <mesh geometry={bars}>
+        <Surface color="#3a2a1c" roughness={0.8} />
+      </mesh>
       <WindowLight isDark={isDark} />
     </group>
   );
@@ -620,16 +637,22 @@ function Scene({
 
   const wall = useMemo(() => new THREE.Color(palette.wall).lerp(new THREE.Color(palette.shelf), 0.35).getStyle(), [palette]);
   const floor = useMemo(() => new THREE.Color(palette.shelf).multiplyScalar(isDark ? 0.8 : 0.85).getStyle(), [palette.shelf, isDark]);
+  const floorLines = useMergedBoxes(FLOOR_LINES);
   const chair = palette.spines[0]!;
   const rug = palette.spines[2]!;
 
   return (
     <>
-      <hemisphereLight args={[isDark ? "#6a5238" : "#fff4e0", isDark ? "#221810" : "#8a6f52", isDark ? 0.85 : 1.1]} />
+      <hemisphereLight
+        // At night the light level has no spots to lift the room out of the dark, so this does.
+        color={isDark ? (light ? "#c9a77a" : "#6a5238") : "#fff4e0"}
+        groundColor={isDark ? (light ? "#5a4430" : "#221810") : "#8a6f52"}
+        intensity={isDark ? (light ? 1.7 : 0.85) : 1.1}
+      />
       <ambientLight intensity={isDark ? 0.18 : 0.25} />
       {light ? (
         // One even warm light on the shelves stands in for the three spots below.
-        <directionalLight position={[0.5, 3.5, 5]} color={palette.lamp} intensity={isDark ? 1.5 : 0.9} />
+        <directionalLight position={[0.5, 3.5, 5]} color={isDark ? "#ffd9a0" : "#fff0d2"} intensity={isDark ? 1.4 : 0.7} />
       ) : (
         <>
           <LightShaft color={isDark ? "#ffd9a0" : "#fff0d2"} isDark={isDark} />
@@ -644,12 +667,9 @@ function Scene({
         <planeGeometry args={[ROOM_W, ROOM_D]} />
         <Surface color={floor} roughness={0.7} />
       </mesh>
-      {Array.from({ length: 14 }, (_, i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, 0]} position={[-ROOM_W / 2 + (i + 0.5) * (ROOM_W / 14), 0.001, 0]}>
-          <planeGeometry args={[0.01, ROOM_D]} />
-          <meshBasicMaterial color="#000" transparent opacity={0.18} />
-        </mesh>
-      ))}
+      <mesh geometry={floorLines}>
+        <meshBasicMaterial color="#000" transparent opacity={0.18} />
+      </mesh>
       <mesh position={[0, ROOM_H / 2, -ROOM_D / 2]}>
         <planeGeometry args={[ROOM_W, ROOM_H]} />
         <Surface color={wall} roughness={1} />
