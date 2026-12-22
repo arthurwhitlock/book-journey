@@ -13,7 +13,7 @@
 /** Stands for a <br> in the text handed to `splitWords`. */
 export const LINE_BREAK = "\uE000";
 
-export const DEFAULT_PART_WORDS = 150;
+export const DEFAULT_PART_WORDS = 100;
 
 export type PartWord = {
   text: string;
