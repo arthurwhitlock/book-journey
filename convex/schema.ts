@@ -94,6 +94,11 @@ export default defineSchema({
      */
     showEveryonePartFullScreen: v.optional(v.boolean()),
     /**
+     * Whether the part being read may open full screen in this session at all.
+     * On unless the host turns it off; each person can also turn it off for themselves.
+     */
+    allowPartFullScreen: v.optional(v.boolean()),
+    /**
      * The least time a reader spends on their part before "Done reading" works,
      * as a reading pace: min 240, medium 180, max 150 words a minute, or off.
      */

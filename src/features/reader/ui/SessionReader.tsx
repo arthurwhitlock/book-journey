@@ -53,6 +53,7 @@ import { PresentQueuePanel } from "./PresentQueuePanel";
 import { RelatedShelfBookButton, ShelfBookList, useShelfBookPicker } from "./ShelfBookPicker";
 import { TurnFocusView } from "./TurnFocusView";
 import type { SelectedWord } from "./types";
+import { usePartFullScreen } from "./usePartFullScreen";
 
 type QueueEntry = {
   userId: Id<"profiles">;
@@ -144,6 +145,8 @@ export function SessionReader({
   const canMovePart = !isSessionEnded && (isHostOrMod || viewerIsReading);
   const blurOutside = Boolean(reading?.focusBlur) && Boolean(focus);
   const showEveryonePartFullScreen = Boolean(reading?.showEveryonePartFullScreen);
+  // The host can turn the full-screen part off for the whole session.
+  const allowPartFullScreen = reading?.allowPartFullScreen ?? true;
 
   const currentReader = queue.find((item) => item.status === "reading") ?? null;
   const nextReader = useMemo(() => {
@@ -212,7 +215,10 @@ export function SessionReader({
 
   // The part opens full screen for the reader at the start of each turn, and for
   // everyone when the host turns that on. Closing it keeps it closed for that turn
-  // and part, and the bar's button opens it again.
+  // and part, and the bar's button opens it again. It never opens when the host turned
+  // it off for the session, or for someone who turned it off for themselves.
+  const [ownPartFullScreen, setOwnPartFullScreen] = usePartFullScreen();
+  const partFullScreenOn = allowPartFullScreen && ownPartFullScreen;
   const [closedTurnViewKey, setClosedTurnViewKey] = useState<string | null>(null);
   const hasFocusText = Boolean(focusText && focusText.length > 0);
   const ownTurnViewKey =
@@ -247,9 +253,10 @@ export function SessionReader({
   );
 
   const showTurnView =
+    partFullScreenOn &&
     !isSessionEnded &&
     ((turnViewKey !== null && closedTurnViewKey !== turnViewKey) || (stayOpen && bookMatches));
-  const canShowTurnView = !isSessionEnded && hasFocusText;
+  const canShowTurnView = partFullScreenOn && !isSessionEnded && hasFocusText;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
@@ -283,6 +290,11 @@ export function SessionReader({
     changeStayOpen(false);
     if (turnViewKey) setClosedTurnViewKey(turnViewKey);
   }, [changeStayOpen, turnViewKey]);
+  const changePartFullScreen = (on: boolean) => {
+    // Turned on again, it waits for the button or the next turn instead of opening at once.
+    closeTurnView();
+    setOwnPartFullScreen(on);
+  };
   /** Back to the full-screen part. Where it wouldn't open by itself, it is kept open. */
   const openTurnView = () => {
     if (turnViewKey) setClosedTurnViewKey(null);
@@ -529,7 +541,8 @@ export function SessionReader({
             }
           : null;
 
-  const showSettings = !isSessionEnded && (isHostOrMod || (canMovePart && bookMatches));
+  // Every reader has a setting of their own once there is a part to show.
+  const showSettings = !isSessionEnded && (isHostOrMod || (canMovePart && bookMatches) || hasFocusText);
   const keepOpen = (event: Event) => event.preventDefault();
 
   const sessionBar = (
@@ -727,8 +740,22 @@ export function SessionReader({
                       Blur outside the part
                     </DropdownMenuCheckboxItem>
                     <DropdownMenuCheckboxItem
-                      checked={showEveryonePartFullScreen}
+                      checked={allowPartFullScreen}
                       disabled={busy !== null}
+                      onSelect={keepOpen}
+                      onCheckedChange={(checked) =>
+                        void run(
+                          "allow-fullscreen",
+                          () => setSettings({ sessionId, allowPartFullScreen: checked }),
+                          "The setting couldn't change.",
+                        )
+                      }
+                    >
+                      Allow the part full screen
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuCheckboxItem
+                      checked={allowPartFullScreen && showEveryonePartFullScreen}
+                      disabled={busy !== null || !allowPartFullScreen}
                       onSelect={keepOpen}
                       onCheckedChange={(checked) =>
                         void run(
@@ -769,6 +796,27 @@ export function SessionReader({
                         </DropdownMenuRadioItem>
                       ))}
                     </DropdownMenuRadioGroup>
+                  </>
+                ) : null}
+
+                {hasFocusText ? (
+                  <>
+                    {canPick || isHostOrMod ? <DropdownMenuSeparator /> : null}
+                    <DropdownMenuLabel>Only for you</DropdownMenuLabel>
+                    <DropdownMenuCheckboxItem
+                      checked={partFullScreenOn}
+                      disabled={!allowPartFullScreen}
+                      onSelect={keepOpen}
+                      onCheckedChange={changePartFullScreen}
+                      className="flex-col items-start gap-0"
+                    >
+                      Show the part full screen
+                      {allowPartFullScreen ? null : (
+                        <span className="text-xs text-muted-foreground">
+                          {isHostOrMod ? "Off for this session" : "The host turned it off for this session"}
+                        </span>
+                      )}
+                    </DropdownMenuCheckboxItem>
                   </>
                 ) : null}
               </DropdownMenuContent>

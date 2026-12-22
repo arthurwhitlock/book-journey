@@ -95,6 +95,7 @@ export const getReadingStateServer = query({
       passageWords: getPassageWords(session),
       focusBlur: session.focusBlur ?? true,
       showEveryonePartFullScreen: session.showEveryonePartFullScreen ?? false,
+      allowPartFullScreen: session.allowPartFullScreen ?? true,
       readingPace: session.readingPace ?? "medium",
       viewerIsReading: viewerItem?.status === "reading",
     };
@@ -295,6 +296,7 @@ export const setReadingSettingsServer = mutation({
     passageWords: v.optional(v.number()),
     focusBlur: v.optional(v.boolean()),
     showEveryonePartFullScreen: v.optional(v.boolean()),
+    allowPartFullScreen: v.optional(v.boolean()),
     readingPace: v.optional(
       v.union(v.literal("off"), v.literal("min"), v.literal("medium"), v.literal("max")),
     ),
@@ -322,6 +324,7 @@ export const setReadingSettingsServer = mutation({
     if (args.showEveryonePartFullScreen !== undefined) {
       patch.showEveryonePartFullScreen = args.showEveryonePartFullScreen;
     }
+    if (args.allowPartFullScreen !== undefined) patch.allowPartFullScreen = args.allowPartFullScreen;
     if (args.readingPace !== undefined) patch.readingPace = args.readingPace;
     await ctx.db.patch(session._id, patch);
   },
