@@ -81,7 +81,11 @@ export type ShelfStageProps = {
 const CASE_X: Record<ShelfId, number> = { mine: -3.4, join: 3.4 };
 const CASE_Z = -4.45;
 const ROW_H = 3.9 / 6;
-const BOOK_DEPTH = 0.26;
+/** How far out books stand: spines line up here, and a cover's foot stands a little behind. */
+const SPINE_FRONT = CASE_Z + 0.3;
+const COVER_FRONT = CASE_Z + 0.27;
+/** A book showing its cover leans back against the case, in radians. */
+const COVER_LEAN = 0.1;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
 /** Open, the cover lies almost flat, so its page lines up with the right page as one spread. */
@@ -92,17 +96,42 @@ const BOARD = 0.0075;
 const SQUARE = 0.006;
 const SPINE_BULGE = 0.42;
 
-type Slot = { position: THREE.Vector3; thickness: number; height: number };
+type Slot = {
+  position: THREE.Vector3;
+  /** How it is turned while it stands on the shelf. */
+  rest: THREE.Quaternion;
+  facing: boolean;
+  thickness: number;
+  height: number;
+  width: number;
+};
+
+/** Books are built with the spine toward the room; this turns the front cover there instead. */
+const FACE_FRONT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+const LEAN_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -COVER_LEAN);
 
 /** Where each book stands: left to right along the left case's shelves, then the right case's. */
 function layoutSlots(books: ShelfBookItem[]) {
   const slots = new Map<string, Slot>();
   for (const [id, place] of placeBooks(books)) {
     const floor = place.row * ROW_H + 0.03;
+    const { thickness, height, width, facing } = place;
+    const x = CASE_X[place.shelf] + place.x;
+    const sin = Math.sin(COVER_LEAN);
+    const cos = Math.cos(COVER_LEAN);
     slots.set(id, {
-      position: new THREE.Vector3(CASE_X[place.shelf] + place.x, floor + place.height / 2, CASE_Z + 0.02 + 0.15),
-      thickness: place.thickness,
-      height: place.height,
+      position: facing
+        ? new THREE.Vector3(
+            x,
+            floor + (height / 2) * cos + (thickness / 2) * sin,
+            COVER_FRONT - (height / 2) * sin - (thickness / 2) * cos,
+          )
+        : new THREE.Vector3(x, floor + height / 2, SPINE_FRONT - width / 2),
+      rest: facing ? LEAN_BACK.clone().multiply(FACE_FRONT) : new THREE.Quaternion(),
+      facing,
+      thickness,
+      height,
+      width,
     });
   }
   return slots;
@@ -181,8 +210,7 @@ function ShelfBook({
   const group = useRef<THREE.Group>(null);
   const hinge = useRef<THREE.Group>(null);
   const { invalidate } = useThree();
-  const { thickness: T, height: H } = slot;
-  const D = BOOK_DEPTH;
+  const { thickness: T, height: H, width: D, facing } = slot;
 
   const spine = useMemo(
     () => makeSpineTexture({ title: item.title, color, live: item.live, accent }),
@@ -190,10 +218,11 @@ function ShelfBook({
   );
   useEffect(() => () => spine.dispose(), [spine]);
 
-  // Covers and pages are only drawn for the book in your hands.
+  // On the shelf only books that face the room need their cover; in your hands it is drawn larger.
+  const coverSize = selected ? "hand" : facing ? "shelf" : null;
   const cover = useMemo(
     () =>
-      selected
+      coverSize
         ? makeCoverTexture({
             title: item.title,
             subtitle: item.subtitle,
@@ -201,12 +230,21 @@ function ShelfBook({
             accent,
             badge: item.live ? "LIVE" : undefined,
             coverUrl: item.coverUrl,
+            blank: item.kind === "create",
+            size: coverSize,
             onUpdate: invalidate,
           })
         : null,
-    [selected, item.title, item.subtitle, item.coverUrl, item.live, color, accent, invalidate],
+    [coverSize, item.title, item.subtitle, item.coverUrl, item.live, item.kind, color, accent, invalidate],
   );
-  useEffect(() => () => cover?.dispose(), [cover]);
+  useEffect(() => {
+    if (!cover) return;
+    const stop = cover.load();
+    return () => {
+      stop();
+      cover.texture.dispose();
+    };
+  }, [cover]);
 
   const page = useMemo(
     () =>
@@ -390,7 +428,6 @@ function ShelfBook({
 
   const goalPos = useMemo(() => new THREE.Vector3(), []);
   const goalQuat = useMemo(() => new THREE.Quaternion(), []);
-  const faceCamera = useMemo(() => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2), []);
   const turnQuat = useMemo(() => new THREE.Quaternion(), []);
   const turnEuler = useMemo(() => new THREE.Euler(0, 0, 0, "YXZ"), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
@@ -400,6 +437,7 @@ function ShelfBook({
   useEffect(() => {
     // Start on the shelf.
     group.current?.position.copy(slot.position);
+    group.current?.quaternion.copy(slot.rest);
     invalidate();
     // Only on first placement; later moves ease in useFrame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -440,7 +478,7 @@ function ShelfBook({
       }
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
-      goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
+      goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(FACE_FRONT);
       // Open, the spread is two covers wide; closed, leave room to turn it in your hands.
       const across = opened ? 2.04 * D : 1.25 * Math.max(D, T);
       goalScale = Math.min(
@@ -455,8 +493,9 @@ function ShelfBook({
       }
     } else {
       goalPos.copy(slot.position);
-      if (hovered) goalPos.z += 0.12;
-      goalQuat.identity();
+      if (hovered) goalPos.z += facing ? 0.08 : 0.12;
+      // Pointed at, a leaning book stands up straight to look at you.
+      goalQuat.copy(hovered && facing ? FACE_FRONT : slot.rest);
     }
     g.position.lerp(goalPos, k);
     g.quaternion.slerp(goalQuat, k);
@@ -672,7 +711,8 @@ function ShelfBook({
         {cover ? (
           <mesh position={[BOARD / 2 + 0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]}>
             <planeGeometry args={[inner - 0.003, H - 0.003]} />
-            <meshPhysicalMaterial map={cover} roughness={0.5} clearcoat={0.35} clearcoatRoughness={0.45} />
+            {/* a satin finish: enough sheen to look printed, not so much that glare hides the picture */}
+            <meshPhysicalMaterial map={cover.texture} roughness={0.72} clearcoat={0.12} clearcoatRoughness={0.5} />
           </mesh>
         ) : null}
         {/* the inside of the cover, seen when it is open: what this book is, with its buttons */}
@@ -778,7 +818,7 @@ function ShelfNote({ lines }: { lines: string[] }) {
   );
 }
 
-/** How close the camera stands to the focused bookcase: 0 is a step back, 1 is nose to the spines. */
+/** How close the camera stands to the focused bookcase: 0 is a step back, 1 is nose to the books. */
 export type ShelfZoom = { goal: number; value: number };
 export const SHELF_ZOOM_DEFAULT = 0.5;
 
@@ -882,8 +922,8 @@ function CameraRig({
         pan.current.y += (edgePan(pointer.current.y) - pan.current.y) * pk;
       }
       const sway = selected ? 0.03 : 0.12;
-      farPos.set(side * 1.55 + pointer.current.x * sway, 1.78 - pointer.current.y * sway * 0.4, 0.4);
-      farLook.set(side * 3.1, 1.72, CASE_Z);
+      farPos.set(side * 2.4 + pointer.current.x * sway, 1.78 - pointer.current.y * sway * 0.4, 0.4);
+      farLook.set(side * 3.3, 1.72, CASE_Z);
       const px = CASE_X[focusShelf] + pan.current.x * 1.35 * ease;
       const py = 1.72 - pan.current.y * 0.85 * ease;
       nearPos.set(px, py, CASE_Z + 1.05);

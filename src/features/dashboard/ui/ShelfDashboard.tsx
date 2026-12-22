@@ -77,7 +77,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
-  // The dashboard opens at the left bookcase, close enough to read the spines.
+  // The dashboard opens at the left bookcase, close enough to know each book by its cover.
   const [focusShelf, setFocusShelf] = useState<ShelfId | null>("mine");
   const [zoom] = useState<ShelfZoom>(() => ({ goal: FOCUS_ZOOM, value: 0 }));
   const [addOpen, setAddOpen] = useState(false);

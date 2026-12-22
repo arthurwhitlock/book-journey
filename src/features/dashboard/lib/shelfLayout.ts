@@ -12,49 +12,84 @@ export const CASE_ROWS: Record<ShelfId, number[]> = { mine: [3, 2], join: [3, 2,
 export const LOW_ROW = 1;
 const ROW_START = -CASE_W / 2 + 0.08;
 const ROW_END = CASE_W / 2 - 0.08;
-const GAP = 0.01;
+/** Space between two books showing their spines, and between two showing their covers. */
+const SPINE_GAP = 0.01;
+const COVER_GAP = 0.06;
+/** A book's width for its height; most covers are close to two by three. */
+export const BOOK_SHAPE = 2 / 3;
+/** However many books there are, this many (the first shelf) always show their covers. */
+const MIN_FACING = 8;
 
 export type SizedBook = { id: string; kind: "book" | "create" | "extra"; seed: number; lowShelf?: boolean };
 
-export function bookSize(item: Pick<SizedBook, "kind" | "seed">) {
+/** A book's size. One that shows its cover is a little taller, to fill its shelf. */
+export function bookSize(item: Pick<SizedBook, "kind" | "seed">, facing = false) {
   const thickness = item.kind === "create" ? 0.1 : 0.07 + (item.seed % 5) * 0.008;
-  const height = item.kind === "create" ? 0.46 : 0.5 - (item.seed % 4) * 0.022;
-  return { thickness, height };
+  const height = facing
+    ? 0.555 - (item.seed % 3) * 0.008
+    : item.kind === "create"
+      ? 0.46
+      : 0.5 - (item.seed % 4) * 0.022;
+  return { thickness, height, width: height * BOOK_SHAPE };
 }
 
-export type ShelfPlace = { shelf: ShelfId; row: number; x: number; thickness: number; height: number };
+export type ShelfPlace = {
+  shelf: ShelfId;
+  row: number;
+  x: number;
+  thickness: number;
+  height: number;
+  width: number;
+  /** The cover faces the room; otherwise the spine does. */
+  facing: boolean;
+};
 
-/**
- * Books go left to right along the shelves of the left case, then the right case.
- * Low-shelf extras sit on the left case's bottom shelf. Books past the last shelf
- * are left out.
- */
-export function placeBooks(items: SizedBook[]): Map<string, ShelfPlace> {
+const ROWS: { shelf: ShelfId; row: number }[] = [
+  ...CASE_ROWS.mine.map((row) => ({ shelf: "mine" as const, row })),
+  ...CASE_ROWS.join.map((row) => ({ shelf: "join" as const, row })),
+];
+
+/** Fills the shelves in order; the first `facing` items show their covers. */
+function fillRows(items: SizedBook[], rows: { shelf: ShelfId; row: number }[], facing: number) {
   const places = new Map<string, ShelfPlace>();
-  const rows: { shelf: ShelfId; row: number }[] = [
-    ...CASE_ROWS.mine.map((row) => ({ shelf: "mine" as const, row })),
-    ...CASE_ROWS.join.map((row) => ({ shelf: "join" as const, row })),
-  ];
   let rowIndex = 0;
   let x = ROW_START;
-  for (const item of items.filter((b) => !b.lowShelf)) {
-    const { thickness, height } = bookSize(item);
-    if (x + thickness > ROW_END) {
+  for (const [index, item] of items.entries()) {
+    const faces = index < facing;
+    const size = bookSize(item, faces);
+    const across = faces ? size.width : size.thickness;
+    if (x + across > ROW_END) {
       rowIndex += 1;
       x = ROW_START;
     }
     const row = rows[rowIndex];
     if (!row) break;
-    places.set(item.id, { ...row, x: x + thickness / 2, thickness, height });
-    x += thickness + GAP;
+    places.set(item.id, { ...row, x: x + across / 2, ...size, facing: faces });
+    x += across + (faces ? COVER_GAP : SPINE_GAP);
   }
-  x = ROW_START;
-  for (const item of items.filter((b) => b.lowShelf)) {
-    const { thickness, height } = bookSize(item);
-    if (x + thickness > ROW_END) break;
-    places.set(item.id, { shelf: "mine", row: LOW_ROW, x: x + thickness / 2, thickness, height });
-    x += thickness + GAP;
+  return places;
+}
+
+/**
+ * Books go left to right along the shelves of the left case, then the right case, with
+ * their covers to the room. When they would not all fit that way, the last ones stand
+ * with their spines out, as many as it takes. Low-shelf extras sit on the left case's
+ * bottom shelf. Books past the last shelf are left out.
+ */
+export function placeBooks(items: SizedBook[]): Map<string, ShelfPlace> {
+  const main = items.filter((b) => !b.lowShelf);
+  const low = items.filter((b) => b.lowShelf);
+  let facing = main.length;
+  let places = fillRows(main, ROWS, facing);
+  if (places.size < main.length) {
+    // Never more covers than fit on the shelves by themselves.
+    facing = places.size;
+    do {
+      facing -= 1;
+      places = fillRows(main, ROWS, facing);
+    } while (places.size < main.length && facing > MIN_FACING);
   }
+  for (const [id, place] of fillRows(low, [{ shelf: "mine", row: LOW_ROW }], low.length)) places.set(id, place);
   return places;
 }
 
