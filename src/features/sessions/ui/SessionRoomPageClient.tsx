@@ -31,6 +31,7 @@ import { SessionRoomSkeleton, SessionStatePage } from "./SessionStatePage";
 import { SessionTopBar } from "./SessionTopBar";
 import { SIDEBAR_SHORTCUT_HINT, SessionSidebarRail } from "./SessionSidebarRail";
 import { WordsList } from "./WordsList";
+import { SessionStreakNote } from "@/features/streaks/ui/SessionStreakNote";
 import { SessionReader } from "@/features/reader/ui/SessionReader";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -849,6 +850,8 @@ export function SessionRoomPageClient({
             cardShadow={cardShadow}
           />
         </motion.div>
+
+        {isSessionEnded ? <SessionStreakNote sessionId={sessionIdAsConvex} /> : null}
 
         {/* One screen on wide displays: the book on the left, one sidebar on the right.
             Closed, the sidebar shrinks to a slim column of the people in the room. */}
