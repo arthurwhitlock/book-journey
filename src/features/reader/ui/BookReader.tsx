@@ -215,6 +215,7 @@ export function BookReader({
   }, [presenting]);
   const [pageInput, setPageInput] = useState("");
   const [selectedWord, setSelectedWord] = useState<SelectedWord | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
@@ -284,6 +285,7 @@ export function BookReader({
   }, [bookName, bookSize, bookFormat]);
 
   const closeWord = useCallback(() => setSelectedWord(null), []);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   useEffect(() => {
     setPrefs(loadPrefs());
@@ -901,7 +903,7 @@ export function BookReader({
           <>
             {chapterControls}
 
-            <Popover>
+            <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
               <PopoverTrigger asChild>
                 <Button type="button" size="sm" variant="ghost" aria-label="Page look">
                   <Type aria-hidden="true" />
@@ -1061,6 +1063,7 @@ export function BookReader({
           picking={picking}
           onPick={onPick}
           onPickCancel={onPickCancel}
+          onPageInteract={closeSettings}
         />
         </div>
       </div>

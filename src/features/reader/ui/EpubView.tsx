@@ -37,6 +37,8 @@ const STYLE_ID = "bj-focus-style";
 const PICKING_CLASS = "bj-picking";
 /** Chapters that already listen for a pick. */
 const pickListening = new WeakSet<Document>();
+/** Chapters that already report clicks on the page. */
+const interactListening = new WeakSet<Document>();
 
 const OPEN_TIMEOUT_MS = 30000;
 /** The server takes parts up to 80 paragraphs long; stay well inside that. */
@@ -313,6 +315,7 @@ export function EpubView({
   picking = false,
   onPick,
   onPickCancel,
+  onPageInteract,
 }: ReaderViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
@@ -324,6 +327,10 @@ export function EpubView({
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
   const onFocusTextRef = useRef(onFocusText);
+  const onPageInteractRef = useRef(onPageInteract);
+  useEffect(() => {
+    onPageInteractRef.current = onPageInteract;
+  }, [onPageInteract]);
   const pickRef = useRef({ picking, onPick, onPickCancel });
   useEffect(() => {
     pickRef.current = { picking, onPick, onPickCancel };
@@ -538,6 +545,16 @@ export function EpubView({
         rendition.hooks.content.register((contents: Contents) => {
           applyPageCss(contents, themeRef.current, scaleRef.current);
           applyFocus(contents);
+          if (!interactListening.has(contents.document)) {
+            interactListening.add(contents.document);
+            // Clicks inside the book frame don't reach the parent page, so popovers outside
+            // the frame (such as the page settings) need to hear about them here.
+            contents.document.addEventListener(
+              "pointerdown",
+              () => onPageInteractRef.current?.(),
+              true,
+            );
+          }
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
             pendingJumpRef.current = null;

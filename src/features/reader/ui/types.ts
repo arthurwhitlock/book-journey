@@ -78,6 +78,8 @@ export type ReaderViewProps = {
   picking?: boolean;
   onPick?: (anchor: PassageAnchor) => void;
   onPickCancel?: () => void;
+  /** A click or tap on the page itself, such as closing a popover opened from the top bar. */
+  onPageInteract?: () => void;
   /**
    * The text of the part being read, one string per paragraph (EPUB) or page (PDF), and
    * the book's language when the file names it.
