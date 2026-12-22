@@ -18,16 +18,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   File as FileIcon,
-  ListTree,
+  FolderOpen,
   ListOrdered,
-  Maximize2,
-  Minimize2,
   Minus,
   Plus,
   RotateCcw,
+  ScreenShare,
+  ScreenShareOff,
   Type,
   Upload,
   Volume2,
@@ -36,13 +34,6 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
@@ -70,8 +61,10 @@ import {
   savePrefs,
   type StoredBook,
 } from "../lib/readerStorage";
+import { findChapterIndex } from "../lib/chapters";
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
+import { ChapterPicker } from "./ChapterPicker";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { useOpenWord, WordTools } from "./WordTools";
@@ -437,6 +430,8 @@ export function BookReader({
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         return;
       }
+      // Up, Down, Home and End move through the chapter list while it is open.
+      if (event.key !== "Escape" && target?.closest?.("[data-chapter-picker]")) return;
       const view = viewRef.current;
       if (!view) return;
       switch (event.key) {
@@ -714,95 +709,21 @@ export function BookReader({
     </div>
   );
 
-  // Which chapter is on screen: the exact entry if the page is at one, otherwise the
-  // first entry in the same file.
-  const chapterFile = (href?: string) => href?.split("#")[0] ?? "";
-  const currentChapterIndex = (() => {
-    if (!currentChapter) return -1;
-    const exact = chapters.findIndex((chapter) => chapter.href === currentChapter);
-    if (exact >= 0) return exact;
-    return chapters.findIndex((chapter) => chapterFile(chapter.href) === chapterFile(currentChapter));
-  })();
+  const currentChapterIndex = findChapterIndex(chapters, currentChapter);
   const goToChapterAt = (index: number) => {
     const chapter = chapters[index];
     if (!chapter) return;
     playReaderSound("turn");
     viewRef.current?.goToChapter?.(chapter.href);
   };
-  const chapterButtonSize = presenting ? "default" : "sm";
   const chapterControls =
     chapters.length > 0 ? (
-      <div role="group" aria-label="Chapters" className="flex min-w-0 items-center gap-0.5">
-        <Button
-          type="button"
-          size={presenting ? "icon" : "icon-sm"}
-          variant="ghost"
-          aria-label="Previous chapter"
-          title="Previous chapter"
-          disabled={currentChapterIndex <= 0}
-          onClick={() => goToChapterAt(currentChapterIndex - 1)}
-          className={presenting ? "text-inherit hover:bg-white/10" : undefined}
-        >
-          <ChevronsLeft aria-hidden="true" />
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              size={chapterButtonSize}
-              variant="ghost"
-              aria-label="Chapters"
-              className={cn(
-                "min-w-0 max-w-[9rem] justify-start sm:max-w-[14rem]",
-                presenting && "text-inherit hover:bg-white/10",
-              )}
-            >
-              <ListTree aria-hidden="true" />
-              <span className="truncate">
-                {currentChapterIndex >= 0 ? chapters[currentChapterIndex]!.label : "Chapters"}
-              </span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-[65vh] w-80 overflow-y-auto">
-            <DropdownMenuLabel className="flex items-baseline justify-between gap-2">
-              <span>Chapters</span>
-              {currentChapterIndex >= 0 ? (
-                <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                  {currentChapterIndex + 1} of {chapters.length}
-                </span>
-              ) : null}
-            </DropdownMenuLabel>
-            {chapters.map((chapter, index) => {
-              const active = index === currentChapterIndex;
-              return (
-                <DropdownMenuItem
-                  key={`${chapter.href}-${index}`}
-                  onSelect={() => goToChapterAt(index)}
-                  className={cn("gap-2", active && "bg-accent font-semibold")}
-                  style={{ paddingLeft: `${0.5 + chapter.depth * 0.85}rem` }}
-                >
-                  <span className="min-w-0 flex-1 truncate" title={chapter.label}>
-                    {chapter.label}
-                  </span>
-                  {active ? <Check className="size-4" aria-hidden="true" /> : null}
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Button
-          type="button"
-          size={presenting ? "icon" : "icon-sm"}
-          variant="ghost"
-          aria-label="Next chapter"
-          title="Next chapter"
-          disabled={currentChapterIndex >= chapters.length - 1}
-          onClick={() => goToChapterAt(currentChapterIndex + 1)}
-          className={presenting ? "text-inherit hover:bg-white/10" : undefined}
-        >
-          <ChevronsRight aria-hidden="true" />
-        </Button>
-      </div>
+      <ChapterPicker
+        chapters={chapters}
+        currentIndex={currentChapterIndex}
+        presenting={presenting}
+        onPick={goToChapterAt}
+      />
     ) : null;
 
   const layoutButtons = (
@@ -877,8 +798,8 @@ export function BookReader({
       {/* Top bar */}
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1.5 border-b px-2 py-1.5",
-          presenting ? "flex-wrap gap-2 border-white/15 px-4 py-3" : "border-border",
+          "flex shrink-0 flex-wrap items-center border-b",
+          presenting ? "gap-2 border-white/15 px-4 py-3" : "@container gap-x-1.5 gap-y-0.5 border-border px-2 py-1.5",
         )}
         style={presenting ? { background: colors.frame } : undefined}
       >
@@ -909,6 +830,8 @@ export function BookReader({
         ) : (
           <>
             {chapterControls}
+            {/* In a narrow reader the buttons get a row of their own, so their text fits. */}
+            <span aria-hidden="true" className="h-0 basis-full @3xl:hidden" />
 
             <Popover>
               <PopoverTrigger asChild>
@@ -970,28 +893,37 @@ export function BookReader({
 
         <Button
           type="button"
-          size={presenting ? "default" : "icon-sm"}
-          variant={presenting ? "secondary" : "ghost"}
+          size={presenting ? "default" : "sm"}
+          variant={presenting ? "secondary" : "outline"}
+          className={presenting ? undefined : "ml-auto @3xl:ml-0"}
           onClick={togglePresent}
           aria-pressed={presenting}
           aria-label={presenting ? "Exit screen share view" : "Screen share view"}
           title={presenting ? "Exit screen share view" : "Screen share view"}
         >
-          {presenting ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-          {presenting ? "Exit screen share view" : null}
+          {presenting ? <ScreenShareOff aria-hidden="true" /> : <ScreenShare aria-hidden="true" />}
+          {presenting ? (
+            "Exit screen share view"
+          ) : (
+            <>
+              <span className="@md:hidden">Share view</span>
+              <span className="hidden @md:inline">Screen share view</span>
+            </>
+          )}
         </Button>
 
         {!presenting ? (
           <>
             <Button
               type="button"
-              size="icon-sm"
-              variant="outline"
-              aria-label="Open another book"
-              title="Open another book"
+              size="sm"
+              variant="ghost"
+              aria-label="Change book"
+              title="Change book: open another PDF or EPUB"
               onClick={() => fileInputRef.current?.click()}
             >
-              <Upload aria-hidden="true" />
+              <FolderOpen aria-hidden="true" />
+              <span className="hidden @4xl:inline">Change book</span>
             </Button>
             <Button
               type="button"

@@ -1,0 +1,39 @@
+// Run with `npm test` (Node 22.18 or newer, no packages needed).
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { chapterScore, findChapterIndex, stepChapter } from "./chapters.ts";
+
+const BOOK = [
+  { label: "Part One", href: "a.html" },
+  { label: "Chapter 1", href: "a.html" },
+  { label: "Chapter 2", href: "b.html#two" },
+  { label: "Chapter 3", href: "b.html#three" },
+];
+
+test("the chapter on screen is found by its spot, then by its file", () => {
+  assert.equal(findChapterIndex(BOOK, "b.html#three"), 3);
+  assert.equal(findChapterIndex(BOOK, "b.html#elsewhere"), 2);
+  assert.equal(findChapterIndex(BOOK, "a.html"), 1);
+  assert.equal(findChapterIndex(BOOK, "z.html"), -1);
+  assert.equal(findChapterIndex(BOOK, undefined), -1);
+});
+
+test("next and previous always open another spot", () => {
+  assert.equal(stepChapter(BOOK, -1, 1), 0);
+  assert.equal(stepChapter(BOOK, 1, 1), 2);
+  assert.equal(stepChapter(BOOK, 2, -1), 1);
+  assert.equal(stepChapter(BOOK, 1, -1), -1);
+  assert.equal(stepChapter(BOOK, 3, 1), -1);
+  assert.equal(stepChapter(BOOK, -1, -1), -1);
+});
+
+test("search finds a chapter by number or by words, without case and accents", () => {
+  assert.equal(chapterScore("Down the Rabbit-Hole", 4, "4"), 1);
+  assert.equal(chapterScore("Down the Rabbit-Hole", 4, "14"), 0);
+  assert.ok(chapterScore("Down the Rabbit-Hole", 4, "rabbit") > 0);
+  assert.ok(chapterScore("IŞIK", 2, "ışık") > 0);
+  assert.ok(chapterScore("İstanbul", 2, "istan") > 0);
+  assert.ok(chapterScore("Chapter 4", 9, "4") < chapterScore("Tea", 4, "4"));
+  assert.equal(chapterScore("Tea", 1, " "), 1);
+});
