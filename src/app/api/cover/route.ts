@@ -1,11 +1,17 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
+import { pictureSize, type PictureSize } from "./pictureSize";
+import { coverNamedIn, gutenbergSource, isSharper, sharperCovers } from "./sharperCovers";
+
 /**
  * Passes a book cover through this site, so the 3D shelf can draw covers from
  * sites that don't allow other sites to read their pictures (many book sites,
  * and many AVIF covers). Only pictures come back: JPEG, PNG, GIF, WebP and AVIF,
  * known by their first bytes rather than by what the other site says.
+ *
+ * With `best=1` it looks for a larger picture of the same cover first (many saved
+ * covers are thumbnails) and falls back to the saved one.
  */
 
 export const runtime = "nodejs";
@@ -13,6 +19,13 @@ export const runtime = "nodejs";
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 8000;
 const MAX_REDIRECTS = 3;
+/** With best=1: how long to look for a larger picture, and when the saved one is large enough already. */
+const BEST_TIMEOUT_MS = 7000;
+const SHARP_WIDTH = 800;
+/** A larger picture past this is slow to load on a shelf full of books. */
+const MAX_BEST_BYTES = 4 * 1024 * 1024;
+/** How much of a book page is read to find its cover's name. */
+const PAGE_HEAD_BYTES = 48 * 1024;
 
 function privateAddress(address: string) {
   const v = isIP(address);
@@ -107,35 +120,82 @@ function fail(status: number) {
   return new Response(null, { status, headers: { "Cache-Control": "public, max-age=300" } });
 }
 
+type Fetched = { bytes: Uint8Array<ArrayBuffer>; type: string; size: PictureSize | null };
+
+/** Fetches a public address, checking every redirect too; null when it isn't allowed. */
+async function fetchPublic(raw: string, signal: AbortSignal, accept: string): Promise<Response | null> {
+  let url = await safeUrl(raw);
+  for (let hop = 0; url && hop <= MAX_REDIRECTS; hop++) {
+    const response: Response = await fetch(url, { redirect: "manual", signal, headers: { Accept: accept } });
+    const next = response.headers.get("location");
+    if (response.status < 300 || response.status >= 400 || !next) return response;
+    url = await safeUrl(new URL(next, url).toString());
+  }
+  return null;
+}
+
+/** The picture at an address, or the status to answer with. */
+async function fetchPicture(raw: string, signal: AbortSignal): Promise<Fetched | number> {
+  const response = await fetchPublic(raw, signal, "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8");
+  if (!response) return 400;
+  if (!response.ok) return 502;
+  const bytes = await readCapped(response);
+  if (!bytes) return 413;
+  const type = pictureType(bytes);
+  if (!type) return 415;
+  return { bytes, type, size: pictureSize(bytes, type) };
+}
+
+/** The first part of a web page, enough for its <head>. */
+async function readPageHead(raw: string, signal: AbortSignal) {
+  const response = await fetchPublic(raw, signal, "text/html");
+  if (!response?.ok || !response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let html = "";
+  while (html.length < PAGE_HEAD_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) return html;
+    html += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel();
+  return html;
+}
+
+/** A larger picture of the same cover, or null when the site has none. */
+async function findSharper(raw: string, saved: Fetched): Promise<Fetched | null> {
+  if (!saved.size || saved.size.width >= SHARP_WIDTH) return null;
+  const signal = AbortSignal.timeout(BEST_TIMEOUT_MS);
+  const google = /^https?:\/\/books\.google\./i.test(raw);
+  try {
+    const candidates = sharperCovers(raw);
+    const gutenberg = gutenbergSource(raw);
+    if (gutenberg) {
+      const named = coverNamedIn(await readPageHead(gutenberg.page, signal).catch(() => ""), gutenberg.page);
+      if (named) candidates.push(named);
+      candidates.push(gutenberg.drawn);
+    }
+    for (const candidate of candidates) {
+      const found = await fetchPicture(candidate, signal);
+      if (typeof found === "number" || found.bytes.byteLength > MAX_BEST_BYTES) continue;
+      if (isSharper(saved, found, google)) return found;
+    }
+  } catch {
+    // Too slow or unreachable: the saved picture does.
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
-  const raw = new URL(request.url).searchParams.get("url");
+  const params = new URL(request.url).searchParams;
+  const raw = params.get("url");
   if (!raw || raw.length > 2048) return fail(400);
 
-  let url = await safeUrl(raw);
-  if (!url) return fail(400);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    let response: Response | null = null;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      response = await fetch(url, {
-        redirect: "manual",
-        signal: controller.signal,
-        headers: { Accept: "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8" },
-      });
-      const next = response.headers.get("location");
-      if (response.status < 300 || response.status >= 400 || !next) break;
-      url = await safeUrl(new URL(next, url).toString());
-      if (!url) return fail(400);
-      response = null;
-    }
-    if (!response || !response.ok) return fail(502);
-
-    const bytes = await readCapped(response);
-    if (!bytes) return fail(413);
-    const type = pictureType(bytes);
-    if (!type) return fail(415);
+    const saved = await fetchPicture(raw, AbortSignal.timeout(TIMEOUT_MS));
+    if (typeof saved === "number") return fail(saved);
+    const sharper = params.get("best") === "1" ? await findSharper(raw, saved) : null;
+    const { bytes, type, size } = sharper ?? saved;
 
     return new Response(bytes, {
       headers: {
@@ -145,11 +205,10 @@ export async function GET(request: Request) {
         "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'",
+        ...(size ? { "X-Cover-Size": `${size.width}x${size.height}` } : {}),
       },
     });
   } catch {
     return fail(504);
-  } finally {
-    clearTimeout(timer);
   }
 }

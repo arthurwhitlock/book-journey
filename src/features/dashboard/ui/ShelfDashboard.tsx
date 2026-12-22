@@ -8,6 +8,7 @@ import { invalidate } from "@react-three/fiber";
 import { BookOpen, BookX, ChevronLeft, ChevronRight, Library, Pencil, Plus, Trash2, Undo2, Volume2, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
 
 import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
+import type { RoomPalette } from "@/components/background/themes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { loadOrDownloadLibraryFile } from "@/features/reader/lib/serverBookFile";
@@ -26,12 +27,14 @@ import { loadBookInside, titlesMatch, type BookInsideText } from "../lib/bookIns
 import { seedOf, useMyBooks, type BookDetails } from "../hooks/useMyBooks";
 import { fileNoteOf, liveHeadingOf, sharedRoomOf, type MyBook } from "../lib/myBooks";
 import { ADD_ITEM, BOOK_PREFIX, placeBooks, shelfItemOf } from "../lib/shelfLayout";
-import type { ShelfBookItem, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
+import type { ShelfBookItem, ShelfDetail, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
 import { layoutInsidePages } from "../three/shelfTextures";
 import { AddBookDialog } from "./AddBookDialog";
 import { SessionNotebook } from "./SessionNotebook";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+
+type RoomLook = { palette: RoomPalette; isDark: boolean };
 
 /** three.js and the shelves load only when the 3D dashboard is used. */
 const ShelfStage = lazy(() => import("../three/ShelfStage"));
@@ -77,7 +80,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
-  // The dashboard opens at the left bookcase, close enough to read the spines.
+  // The dashboard opens at the left bookcase, close enough to know each book by its cover.
   const [focusShelf, setFocusShelf] = useState<ShelfId | null>("mine");
   const [zoom] = useState<ShelfZoom>(() => ({ goal: FOCUS_ZOOM, value: 0 }));
   const [addOpen, setAddOpen] = useState(false);
@@ -550,11 +553,13 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   );
 
   useEffect(() => {
-    setStage(({ palette, isDark }) => (
+    // The room says how much this computer draws, once it has levels; until then it draws all.
+    setStage((room: RoomLook & { level?: ShelfDetail }) => (
       <Suspense fallback={null}>
         <ShelfStage
-          palette={palette}
-          isDark={isDark}
+          palette={room.palette}
+          isDark={room.isDark}
+          detail={room.level}
           books={books}
           emptyText={emptyText}
           hoveredId={hoveredId}
