@@ -2,7 +2,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 
 export const MAX_PASSAGE_SIZE = 20;
-export const DEFAULT_PASSAGE_WORDS = 150;
+export const DEFAULT_PASSAGE_WORDS = 100;
 export const MIN_PASSAGE_WORDS = 50;
 export const MAX_PASSAGE_WORDS = 600;
 
