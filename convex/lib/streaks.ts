@@ -92,6 +92,77 @@ export async function liveStreak(
   };
 }
 
+/** Where a saved streak stands between sessions, for its reader to see. */
+export type StreakStanding = {
+  /** Sessions in a row; 0 once more were missed than shields held. */
+  count: number;
+  /** The streak that ended, or 0 while it goes on. */
+  lost: number;
+  best: number;
+  /** Shields left after covering the sessions missed so far. */
+  shields: number;
+  maxShields: number;
+  /** Sessions missed since they last read, covered by shields while the streak goes on. */
+  missed: number;
+  /** Sessions in a row until the next shield, or null when they hold as many as they can. */
+  toNextShield: number | null;
+};
+
+function standingOf(row: Doc<"readingStreaks">, groupSeq: number, cap: number): StreakStanding {
+  const alive = survives(row, groupSeq);
+  const missed = missedSince(row, groupSeq) ?? 0;
+  const count = alive ? row.count : 0;
+  const shields = alive ? Math.min(cap, (row.shields ?? 0) - missed) : 0;
+  return {
+    count,
+    lost: alive ? 0 : row.count,
+    best: row.best,
+    shields,
+    maxShields: cap,
+    missed,
+    toNextShield: shields >= cap ? null : SHIELD_EVERY - (count % SHIELD_EVERY),
+  };
+}
+
+/** The viewer's streaks in every group they read in, the latest one first. */
+export async function streaksOf(ctx: QueryCtx, userId: Id<"profiles">) {
+  const [rows, cap] = await Promise.all([
+    ctx.db
+      .query("readingStreaks")
+      .withIndex("by_userId_group", (q) => q.eq("userId", userId))
+      .take(100),
+    shieldCapFor(ctx, userId),
+  ]);
+  rows.sort((a, b) => b.updatedAt - a.updatedAt);
+  return Promise.all(
+    rows.map(async (row) => ({
+      group: row.group,
+      ...standingOf(row, (await groupRow(ctx, row.group))?.seq ?? row.lastSeq, cap),
+    })),
+  );
+}
+
+/**
+ * What an ended session did to someone's streak in its group. Null when they have
+ * no streak there, or when the group has met again since, so it is old news.
+ */
+export async function streakAfterSession(ctx: QueryCtx, session: Doc<"sessions">, userId: Id<"profiles">) {
+  if (session.status !== "ended") return null;
+  const group = streakGroupOf(session);
+  const [groupState, row] = await Promise.all([groupRow(ctx, group), streakRow(ctx, userId, group)]);
+  if (!row || !groupState || groupState.lastSessionId !== session._id) return null;
+  const last = row.last?.sessionId === session._id ? row.last : null;
+  return {
+    ...standingOf(row, groupState.seq, await shieldCapFor(ctx, userId)),
+    /** They read a turn in this session. */
+    read: row.lastSeq === groupState.seq,
+    shieldsUsed: last?.shieldsUsed ?? 0,
+    shieldEarned: last?.shieldEarned ?? false,
+    newBest: last?.newBest ?? false,
+    endedStreak: last?.lost ?? 0,
+  };
+}
+
 /**
  * Counts an ended session: the group's session number goes up by one, and
  * everyone who read a turn in it adds one to their streak (or starts at one
@@ -123,10 +194,17 @@ export async function countSessionForStreaks(
     const kept = alive ? (row!.shields ?? 0) - missed : 0;
     const cap = await shieldCapFor(ctx, userId);
     const shields = Math.min(cap, kept + (count % SHIELD_EVERY === 0 ? 1 : 0));
+    const last = {
+      sessionId: session._id,
+      shieldsUsed: alive ? missed : 0,
+      shieldEarned: shields > Math.min(cap, kept),
+      newBest: row !== null && count > row.best,
+      lost: row && !alive ? row.count : 0,
+    };
     if (row) {
-      await ctx.db.patch(row._id, { count, best: Math.max(row.best, count), shields, lastSeq: seq, updatedAt: now });
+      await ctx.db.patch(row._id, { count, best: Math.max(row.best, count), shields, lastSeq: seq, last, updatedAt: now });
     } else {
-      await ctx.db.insert("readingStreaks", { userId, group, count, best: count, shields, lastSeq: seq, updatedAt: now });
+      await ctx.db.insert("readingStreaks", { userId, group, count, best: count, shields, lastSeq: seq, last, updatedAt: now });
     }
   }
 }

@@ -4,7 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getAuthUserIdFromIdentity, getProfileByAuthUserId, upsertViewerProfile } from "./lib/authProfile";
 
-const MAX_BOOKS = 300;
+export const MAX_BOOKS = 300;
 const MAX_TITLE = 200;
 const MAX_AUTHOR = 120;
 const MAX_URL = 2000;

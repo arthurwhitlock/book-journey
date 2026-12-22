@@ -4,7 +4,9 @@ import { BookOpen, Check, Copy, DoorOpen, FileUp, Lock, NotebookPen, Pencil, Plu
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import type { BookSession, MyBook } from "../lib/myBooks";
+import { StreakRows, useMyStreaks } from "@/features/streaks/ui/MyStreaks";
+import { describeSession, sessionActionLabel, type BookSession, type MyBook } from "../lib/myBooks";
+import type { BookDetails } from "../hooks/useMyBooks";
 
 type NotebookProps = {
   open: boolean;
@@ -34,8 +36,6 @@ type NotebookProps = {
   onAddBook: () => void;
 };
 
-export type BookDetails = { title: string; authorName: string; coverUrl: string; synopsis: string };
-
 function PaperButton({
   children,
   primary,
@@ -64,19 +64,6 @@ function Heading({ children }: { children: ReactNode }) {
   );
 }
 
-function describe(session: BookSession) {
-  if (!session.live) return "Ended";
-  const parts: string[] = [];
-  if (session.role === "host") parts.push("You host it");
-  else if (session.hostName) parts.push(`Hosted by ${session.hostName}`);
-  if (session.readingNow) parts.push(`${session.readingNow} is reading`);
-  else if (session.readers !== undefined) parts.push(`${session.readers} ${session.readers === 1 ? "reader" : "readers"}`);
-  if (session.waiting) parts.push(`${session.waiting} in line`);
-  // Said in words, so a code asked for on joining is no surprise.
-  if (session.needsPasscode && session.role === "open") parts.push("Needs the host's code");
-  return parts.join(" · ");
-}
-
 function SessionRow({
   session,
   showBook,
@@ -88,7 +75,6 @@ function SessionRow({
   onEnter: (id: string) => void;
   onInvite: (id: string) => void;
 }) {
-  const label = session.role === "open" ? "Join" : session.live ? "Enter" : "Open";
   return (
     <li className="flex items-center gap-2 border-b border-[rgba(43,31,20,0.12)] py-2 last:border-b-0">
       <span
@@ -104,7 +90,7 @@ function SessionRow({
         </span>
         <span className="flex items-center gap-1 truncate text-xs text-[var(--paper-soft)]">
           {session.needsPasscode ? <Lock className="size-3 shrink-0" aria-label="Needs a passcode" /> : null}
-          {describe(session)}
+          {describeSession(session)}
         </span>
       </span>
       {session.live && session.role !== "open" ? (
@@ -113,13 +99,14 @@ function SessionRow({
         </PaperButton>
       ) : null}
       <PaperButton primary={session.live} onClick={() => onEnter(session.id)}>
-        {label}
+        {sessionActionLabel(session)}
       </PaperButton>
     </li>
   );
 }
 
-function EditBookForm({
+/** The small form for a book's details, on paper: used in the notebook and in List view. */
+export function EditBookForm({
   book,
   hasFile,
   onPickFile,
@@ -200,6 +187,18 @@ function EditBookForm({
         <PaperButton onClick={onCancel}>Cancel</PaperButton>
       </div>
     </form>
+  );
+}
+
+/** Your reading streaks, on paper. Nothing until you have read a turn in a session. */
+function NotebookStreaks() {
+  const streaks = useMyStreaks();
+  if (!streaks?.length) return null;
+  return (
+    <>
+      <Heading>Your streaks</Heading>
+      <StreakRows streaks={streaks} paper />
+    </>
   );
 }
 
@@ -453,6 +452,7 @@ export function SessionNotebook({
                 No live sessions right now.
               </p>
             )}
+            <NotebookStreaks />
           </>
         )}
       </div>

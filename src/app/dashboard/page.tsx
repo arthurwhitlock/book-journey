@@ -20,8 +20,10 @@ import { useBackgroundTheme } from "@/components/background/BackgroundProvider";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ThemeToggle } from "@/features/dashboard/ui/ThemeToggle";
 import { signInLabel } from "@/features/auth/lib/signInLabel";
+import { MyBooksList } from "@/features/dashboard/ui/MyBooksList";
 import { ShelfDashboard } from "@/features/dashboard/ui/ShelfDashboard";
 import { SessionsDashboardSection } from "@/features/sessions/ui/SessionsDashboardSection";
+import { MyStreaksCard } from "@/features/streaks/ui/MyStreaks";
 import { Separator } from "@/components/ui/separator";
 import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
@@ -308,11 +310,14 @@ export default function DashboardPage() {
         <>
         <Separator className="my-6 bg-border" />
 
-        {/* Sessions take the full width; the side column holds tips and support. */}
+        {/* Books first, as in Shelf view. Sessions take the full width; the side column holds tips and support. */}
         <div className="grid gap-5 lg:grid-cols-12">
+          <MyBooksList isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)} />
           <SessionsDashboardSection
             isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)}
           />
+
+          <MyStreaksCard />
 
           <Card
             className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:200ms] animation-duration-[500ms] fill-mode-[both] gap-4 border border-border bg-card/90 py-5 lg:col-span-12"

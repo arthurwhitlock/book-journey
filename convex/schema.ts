@@ -48,8 +48,10 @@ export default defineSchema({
     endedAt: v.optional(v.number()),
     /** The reading room this session runs in. Older sessions have none. */
     roomId: v.optional(v.id("rooms")),
-    /** The Discord event this session was opened for; its interested people are mentioned when it starts. */
+    /** The Discord event this session was opened for; its interested people are mentioned in the first queue message. */
     discordEvent: v.optional(v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
+    /** They were: a queue message posted again later doesn't mention them again. */
+    discordEventCalled: v.optional(v.boolean()),
     /** A Plus host's look for this session: the room everyone sees and the Discord message's color. */
     look: v.optional(v.object({ themeId: v.string() })),
     /**
@@ -68,18 +70,24 @@ export default defineSchema({
     /**
      * The part being read now. EPUB: spine section and paragraph indexes in it
      * (0-based). PDF: section 0 and page numbers (1-based). Readers' devices
-     * normalize a part that runs past the end of a section.
+     * normalize a part that runs past the end of a section. A long paragraph can be
+     * shared by several turns: `startWord` words of the first one come before the part,
+     * and the part takes `endWord` words of the last one.
      */
     passage: v.optional(
       v.object({
         section: v.number(),
         start: v.number(),
         end: v.number(),
+        startWord: v.optional(v.number()),
+        endWord: v.optional(v.number()),
         updatedAt: v.number(),
       }),
     ),
-    /** Paragraphs (EPUB) or pages (PDF) in one reader's turn. */
+    /** Pages in one reader's turn (PDF). Older EPUB sessions kept paragraphs here. */
     passageSize: v.optional(v.number()),
+    /** About how many words one reader's turn has (EPUB). */
+    passageWords: v.optional(v.number()),
     /** Blur everything except the current part. On unless the host turns it off. */
     focusBlur: v.optional(v.boolean()),
     /**
@@ -87,6 +95,11 @@ export default defineSchema({
      * for the reader whose turn it is. Off unless the host turns it on.
      */
     showEveryonePartFullScreen: v.optional(v.boolean()),
+    /**
+     * Whether the part being read may open full screen in this session at all.
+     * On unless the host turns it off; each person can also turn it off for themselves.
+     */
+    allowPartFullScreen: v.optional(v.boolean()),
     /**
      * The least time a reader spends on their part before "Done reading" works,
      * as a reading pace: min 240, medium 180, max 150 words a minute, or off.
@@ -157,7 +170,9 @@ export default defineSchema({
     storageId: v.id("_storage"),
     size: v.number(),
     createdAt: v.number(),
-  }).index("by_gutenbergId", ["gutenbergId"]),
+  })
+    .index("by_gutenbergId", ["gutenbergId"])
+    .index("by_storageId", ["storageId"]),
 
   /** A host's lasting reading room. Sessions are started in a room. */
   rooms: defineTable({
@@ -196,6 +211,10 @@ export default defineSchema({
     leftAt: v.optional(v.number()),
     // Where they joined from. The Discord queue message shows "(from website)" for the site.
     joinedVia: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
+    // Last time this reader's session page said it was open. Only set by pages that send it;
+    // in a Discord voice session, a reader who isn't in voice and whose page has gone quiet
+    // is passed over like a reader who left voice, and keeps their place.
+    pageSeenAt: v.optional(v.number()),
     // What they read in this session: finished turns, and paragraphs (EPUB) or pages (PDF)
     // in them. The session receipt in Discord shows these as points.
     turnsRead: v.optional(v.number()),
@@ -281,6 +300,17 @@ export default defineSchema({
     // Streak protection: each one covers one missed session (lib/streaks.ts).
     shields: v.optional(v.number()),
     lastSeq: v.number(),
+    // What the last session they read in did to the streak, for the note shown when it ends.
+    last: v.optional(
+      v.object({
+        sessionId: v.id("sessions"),
+        shieldsUsed: v.number(),
+        shieldEarned: v.boolean(),
+        newBest: v.boolean(),
+        // The streak that ended because more sessions were missed than shields held; 0 when none did.
+        lost: v.number(),
+      }),
+    ),
     updatedAt: v.number(),
   }).index("by_userId_group", ["userId", "group"]),
 

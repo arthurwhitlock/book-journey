@@ -20,7 +20,12 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
-import { bookSeedKey, collectPastBooks, type BookSeed } from "@/features/sessions/lib/bookSeed";
+import {
+  bookSeedKey,
+  collectPastBooks,
+  collectPickableBooks,
+  type BookSeed,
+} from "@/features/sessions/lib/bookSeed";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -122,9 +127,11 @@ export function CreateSessionModal({
   const rooms = useQuery(api.rooms.listMyRoomsServer, open ? {} : "skip");
   const hostedSessions = useQuery(api.sessions.listMySessionsServer, open ? {} : "skip");
   const joinedSessions = useQuery(api.sessions.listJoinedSessionsServer, open ? {} : "skip");
+  const shelfBooks = useQuery(api.books.listMyBooksServer, open ? {} : "skip");
+  // Books added to My Books come first, then the books of past sessions not on the shelf.
   const pastBooks = useMemo(
-    () => collectPastBooks(hostedSessions, joinedSessions),
-    [hostedSessions, joinedSessions],
+    () => collectPickableBooks(shelfBooks, collectPastBooks(hostedSessions, joinedSessions)),
+    [hostedSessions, joinedSessions, shelfBooks],
   );
   const [roomChoice, setRoomChoice] = useState<Id<"rooms"> | "new" | null>(null);
   const [newRoomName, setNewRoomName] = useState("");
@@ -490,7 +497,7 @@ export function CreateSessionModal({
                   {pastBooks.length > 0 ? (
                     <div className="space-y-1.5 [&_[data-slot=native-select-wrapper]]:w-full">
                       <label htmlFor={pastBookSelectId} className="block text-xs font-medium text-muted-foreground">
-                        Or pick a book from a past session
+                        Or pick one of your books
                       </label>
                       <NativeSelect
                         id={pastBookSelectId}
@@ -499,12 +506,30 @@ export function CreateSessionModal({
                         disabled={isImporting || isSubmitting}
                       >
                         <option value="">Choose a book…</option>
-                        {pastBooks.map((book) => (
-                          <option key={book.key} value={book.key}>
-                            {book.bookTitle}
-                            {book.authorName ? ` by ${book.authorName}` : ""}
-                          </option>
-                        ))}
+                        {pastBooks.some((book) => book.onShelf) ? (
+                          <optgroup label="My Books">
+                            {pastBooks
+                              .filter((book) => book.onShelf)
+                              .map((book) => (
+                                <option key={book.key} value={book.key}>
+                                  {book.bookTitle}
+                                  {book.authorName ? ` by ${book.authorName}` : ""}
+                                </option>
+                              ))}
+                          </optgroup>
+                        ) : null}
+                        {pastBooks.some((book) => !book.onShelf) ? (
+                          <optgroup label="From past sessions">
+                            {pastBooks
+                              .filter((book) => !book.onShelf)
+                              .map((book) => (
+                                <option key={book.key} value={book.key}>
+                                  {book.bookTitle}
+                                  {book.authorName ? ` by ${book.authorName}` : ""}
+                                </option>
+                              ))}
+                          </optgroup>
+                        ) : null}
                       </NativeSelect>
                     </div>
                   ) : null}

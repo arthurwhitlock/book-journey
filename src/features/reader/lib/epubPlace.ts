@@ -1,8 +1,11 @@
 import type { EpubCFI, Rendition } from "epubjs";
 
+/** A page's number within its chapter, and how many the chapter has. */
+type DisplayedPage = { page: number; total: number };
+
 export type RelocatedLocation = {
-  start: { cfi: string; href: string; index?: number; percentage?: number };
-  end?: { cfi: string };
+  start: { cfi: string; href: string; index?: number; percentage?: number; displayed?: DisplayedPage };
+  end?: { cfi: string; index?: number; displayed?: DisplayedPage };
   atStart?: boolean;
   atEnd?: boolean;
 };

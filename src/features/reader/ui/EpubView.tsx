@@ -3,14 +3,18 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
+import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
+import { chapterOnPage } from "../lib/chapters";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import {
   blockText,
   findTextBlocks,
   type FocusPassage,
   isClutterSection,
+  partFrom,
+  partialWords,
+  rangeOfWords,
   samePassage,
-  sentenceEnd,
 } from "../lib/passage";
 import {
   type HighlightColor,
@@ -23,8 +27,16 @@ import {
   savePosition,
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
+import { DEFAULT_PART_WORDS } from "../lib/readingParts";
 import { playReaderSound } from "../lib/readerSounds";
-import { sentenceAround, wordFrom } from "../lib/wordSelection";
+import {
+  sameRange,
+  screenRect,
+  selectRange,
+  sentenceAround,
+  wordFrom,
+  wordRangeAt,
+} from "../lib/wordSelection";
 import type { ReaderViewProps } from "./types";
 
 type TocItem = { label: string; href: string; subitems?: TocItem[] };
@@ -35,14 +47,12 @@ const FOCUS_ATTR = "data-bj-focus";
 const STYLE_ID = "bj-focus-style";
 /** On a chapter's <html> while the host picks where reading starts. */
 const PICKING_CLASS = "bj-picking";
-/** Chapters that already listen for a pick. */
-const pickListening = new WeakSet<Document>();
-/** Chapters that already report clicks on the page. */
-const interactListening = new WeakSet<Document>();
+/** Chapters that already listen for a pick and for the word menu. */
+const listening = new WeakSet<Document>();
+/** How often Safari's selection is looked at; it sends no events from the book's frame. */
+const SELECTION_POLL_MS = 300;
 
 const OPEN_TIMEOUT_MS = 30000;
-/** The server takes parts up to 80 paragraphs long; stay well inside that. */
-const MAX_PART_BLOCKS = 60;
 /** How many empty pages in a row a turn skips over. */
 const MAX_BLANK_SKIPS = 3;
 
@@ -60,6 +70,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | "timeout">
   return Promise.race([promise, timedOut]).finally(() => window.clearTimeout(timer));
 }
 
+type ChapterSource = { output: string; properties?: string[] };
 type SpineSection = { linear: boolean; href?: string; load: (request: unknown) => Promise<unknown> };
 
 /**
@@ -88,6 +99,28 @@ async function hideClutter(book: Book) {
   await withTimeout(Promise.all(checks), 5000);
 }
 
+/**
+ * True when the page on screen shows a picture. epub.js describes a page by its words, so on a
+ * page that holds only a picture its two ends point at the words around it instead.
+ */
+function pageHasPicture(contents: Contents, { start, end }: RelocatedLocation): boolean {
+  const { document: doc, window: win } = contents;
+  const pictures = Array.from(doc.querySelectorAll("img, svg, image, video"));
+  if (pictures.length === 0) return false;
+  const { direction, writingMode } = win.getComputedStyle(doc.body ?? doc.documentElement);
+  // Pages that run another way are counted from another side; keep every one of them.
+  if (!start.displayed || direction === "rtl" || writingMode.startsWith("vertical")) return true;
+  const { page, total } = start.displayed;
+  const lastPage = end?.index === start.index ? (end?.displayed?.page ?? page) : total;
+  // The frame is as wide as all the chapter's pages side by side.
+  const pageWidth = win.innerWidth / total;
+  return pictures.some((picture) => {
+    const box = picture.getBoundingClientRect();
+    const onPage = box.right > (page - 1) * pageWidth + 1 && box.left < lastPage * pageWidth - 1;
+    return onPage && box.width > 1 && box.height > 1;
+  });
+}
+
 /** True when the page on screen holds no words and no picture, such as the blank page after a chapter. */
 function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean {
   try {
@@ -97,18 +130,19 @@ function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean
       (item) => item?.sectionIndex === location.start.index,
     );
     const doc = contents?.document;
-    if (!doc) return false;
+    if (!contents || !doc) return false;
     const from = rendition.getRange(location.start.cfi);
     const to = rendition.getRange(location.end.cfi);
     if (!from || !to) return false;
     const range = doc.createRange();
     range.setStart(from.startContainer, from.startOffset);
     range.setEnd(to.endContainer, to.endOffset);
-    if (range.toString().trim().length > 0) return false;
-    for (const picture of Array.from(doc.querySelectorAll("img, svg, image, video"))) {
-      if (range.intersectsNode(picture)) return false;
-    }
-    return true;
+    // A printed page number alone is nothing to read.
+    const words = range.cloneContents();
+    words.querySelectorAll(PAGE_MARKS).forEach((mark) => mark.remove());
+    const onlyMark = range.commonAncestorContainer.parentElement?.closest(PAGE_MARKS);
+    if (!onlyMark && (words.textContent ?? "").trim().length > 0) return false;
+    return !pageHasPicture(contents, location);
   } catch {
     return false;
   }
@@ -116,6 +150,10 @@ function pageIsBlank(rendition: Rendition, location: RelocatedLocation): boolean
 
 /** Name of the CSS highlight that marks words already read aloud. */
 const READ_ALOUD_HIGHLIGHT = "bj-read-aloud";
+
+/** The words of a shared paragraph that are in the part, and those that aren't. */
+const PART_HIGHLIGHT = "bj-part";
+const PART_OUTSIDE_HIGHLIGHT = "bj-part-outside";
 
 type HighlightWindow = Window & {
   CSS?: { highlights?: Map<string, unknown> };
@@ -178,6 +216,8 @@ function pageCss(theme: ReaderTheme, scale: number) {
   const colors = READER_THEME_COLORS[theme];
   const selection = theme === "contrast" ? "#ffff00" : "#b4c6ff";
   return `
+:root { ${TEXT_SCALE_VAR}: ${scale}; }
+${BOOK_LAYOUT_CSS}
 html, body { background: ${colors.background} !important; color: ${colors.foreground} !important; }
 #pg-header, #pg-footer, #pg-machine-header, #pg-start-separator, #pg-end-separator, .pg-boilerplate { display: none !important; }
 body {
@@ -252,6 +292,8 @@ html.${PICKING_CLASS} [${BLOCK_ATTR}]:hover {
   box-shadow: 0 0 0 0.3em ${mark} !important;
   border-radius: 0.15em;
 }
+::highlight(${PART_HIGHLIGHT}) { background-color: ${mark}; }
+::highlight(${PART_OUTSIDE_HIGHLIGHT}) { color: transparent; text-shadow: 0 0 0.55em ${haze}; }
 `;
 }
 
@@ -272,8 +314,16 @@ function blocksOf(doc: Document): Element[] {
   return blocks;
 }
 
-/** Where a paragraph's text starts. epub.js looks for the paragraph itself in a wrong way and logs an error. */
-function startOf(contents: Contents, block: Element) {
+/**
+ * Where a paragraph's text starts, or a later word of it. epub.js looks for the paragraph
+ * itself in a wrong way and logs an error.
+ */
+function startOf(contents: Contents, block: Element, word = 0) {
+  const from = word > 0 ? rangeOfWords(block, word) : null;
+  if (from) {
+    from.collapse(true);
+    return contents.cfiFromRange(from);
+  }
   const text = contents.document.createTreeWalker(block, NodeFilter.SHOW_TEXT).nextNode();
   if (!text) return contents.cfiFromNode(block);
   const range = contents.document.createRange();
@@ -302,6 +352,7 @@ export function EpubView({
   onError,
   controlRef,
   focus,
+  partWords = DEFAULT_PART_WORDS,
   blurOutside = false,
   highlight = "yellow",
   highlightStrength = "medium",
@@ -326,11 +377,15 @@ export function EpubView({
   const onFocusNormalizedRef = useRef(onFocusNormalized);
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
+  /** The chapter picked last, while its heading is still on the page. */
+  const wantedChapterRef = useRef<string | null>(null);
   const onFocusTextRef = useRef(onFocusText);
   const onPageInteractRef = useRef(onPageInteract);
   useEffect(() => {
     onPageInteractRef.current = onPageInteract;
   }, [onPageInteract]);
+  // The words last handed up, so one selection doesn't open its menu twice.
+  const reportedRef = useRef<Range | null>(null);
   const pickRef = useRef({ picking, onPick, onPickCancel });
   useEffect(() => {
     pickRef.current = { picking, onPick, onPickCancel };
@@ -368,6 +423,34 @@ export function EpubView({
     onFocusTextRef.current = onFocusText;
   }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters, onFocusText]);
 
+  /** Hands up the word in a range, with its sentence and where it is on screen. */
+  function reportWord(range: Range) {
+    if (sameRange(reportedRef.current, range)) return;
+    const word = wordFrom(range.toString());
+    if (!word) return;
+    reportedRef.current = range.cloneRange();
+    const node = range.startContainer;
+    const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+    const block = element?.closest(`[${BLOCK_ATTR}]`) ?? element;
+    onWordSelectedRef.current?.({
+      word,
+      context: sentenceAround(block?.textContent ?? "", word),
+      language: languageRef.current,
+      rect: screenRect(range),
+    });
+  }
+
+  function dismissWord() {
+    reportedRef.current = null;
+    onWordSelectedRef.current?.(null);
+  }
+
+  function reportSelection(doc: Document | null | undefined) {
+    if (pickRef.current.picking) return;
+    const selection = doc?.getSelection();
+    if (selection && selection.rangeCount > 0 && !selection.isCollapsed) reportWord(selection.getRangeAt(0));
+  }
+
   function applyFocus(contents: Contents) {
     const doc = contents.document;
     if (!doc) return;
@@ -382,8 +465,8 @@ export function EpubView({
     if (style.textContent !== css) style.textContent = css;
 
     doc.documentElement.classList.toggle(PICKING_CLASS, pickRef.current.picking);
-    if (!pickListening.has(doc)) {
-      pickListening.add(doc);
+    if (!listening.has(doc)) {
+      listening.add(doc);
       // Capture first, so a pick isn't also a word lookup or a link.
       doc.addEventListener(
         "click",
@@ -400,20 +483,69 @@ export function EpubView({
         true,
       );
       doc.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && pickRef.current.picking) pickRef.current.onPickCancel?.();
+        if (event.key !== "Escape") return;
+        if (pickRef.current.picking) pickRef.current.onPickCancel?.();
+        else dismissWord();
+      });
+      // A press anywhere in the book closes the last word's menu.
+      let pointerType = "mouse";
+      doc.addEventListener("pointerdown", (event) => {
+        pointerType = event.pointerType;
+        // Clicks inside the book frame don't reach the parent page, so popovers outside
+        // the frame (such as the page settings) need to hear about them here.
+        onPageInteractRef.current?.();
+        dismissWord();
+      });
+      doc.addEventListener("contextmenu", (event) => {
+        // A long press on a touch screen selects the word by itself, and that opens the menu.
+        // Shift gives the browser's own menu.
+        if (pickRef.current.picking || pointerType === "touch" || event.shiftKey) return;
+        if (!onWordSelectedRef.current) return;
+        const target = event.target as Element | null;
+        if (target?.closest?.(`[${DIM_ATTR}]`)) return;
+        const range = wordRangeAt(doc, event.clientX, event.clientY);
+        if (!range) return;
+        event.preventDefault();
+        selectRange(doc, range);
+        reportWord(range);
       });
     }
 
     const section = contents.sectionIndex;
+    const win = contents.window as HighlightWindow;
+    // Browsers without CSS highlights mark a shared paragraph whole.
+    const highlights = win.Highlight ? win.CSS?.highlights : undefined;
+    const inside: Range[] = [];
+    const outside: Range[] = [];
     blocksOf(doc).forEach((element, index) => {
       const inFocus =
         Boolean(active) && active!.section === section && index >= active!.start && index <= active!.end;
       const dim = Boolean(active) && blur && !inFocus;
-      if (inFocus) element.setAttribute(FOCUS_ATTR, "");
+      const shared = inFocus && highlights ? partialWords(active!, index) : null;
+      if (shared) {
+        const { from, to } = shared;
+        const range = rangeOfWords(element, from, to);
+        if (range) inside.push(range);
+        if (blur) {
+          const before = from > 0 ? rangeOfWords(element, 0, from) : null;
+          const after = to !== undefined ? rangeOfWords(element, to) : null;
+          if (before) outside.push(before);
+          if (after) outside.push(after);
+        }
+      }
+      if (inFocus && !shared) element.setAttribute(FOCUS_ATTR, "");
       else element.removeAttribute(FOCUS_ATTR);
       if (dim) element.setAttribute(DIM_ATTR, "");
       else element.removeAttribute(DIM_ATTR);
     });
+    if (!highlights || !win.Highlight) return;
+    for (const [name, ranges] of [
+      [PART_HIGHLIGHT, inside],
+      [PART_OUTSIDE_HIGHLIGHT, pickRef.current.picking ? [] : outside],
+    ] as const) {
+      if (ranges.length > 0) highlights.set(name, new win.Highlight(...ranges));
+      else highlights.delete(name);
+    }
   }
 
   function applyFocusEverywhere() {
@@ -478,6 +610,48 @@ export function EpubView({
   useEffect(() => {
     motionRef.current = { pageAnimation, reducedMotion };
   }, [pageAnimation, reducedMotion]);
+
+  // Safari gives this page no events from inside the book's frame, because the frame may not
+  // run scripts (WebKit bug 218086). Selecting a word did nothing there, so look at the
+  // selection now and then instead.
+  useEffect(() => {
+    if (!isReady || !navigator.vendor.startsWith("Apple")) return;
+    let last: { range: Range; seen: number } | null = null;
+    let pressedAt = 0;
+    const onPress = () => {
+      pressedAt = Date.now();
+    };
+    window.addEventListener("pointerdown", onPress, true);
+    const timer = window.setInterval(() => {
+      const rendition = renditionRef.current;
+      if (!rendition || document.hidden) return;
+      const list = rendition.getContents() as unknown as Contents[];
+      let range: Range | null = null;
+      for (const contents of Array.isArray(list) ? list : [list]) {
+        const selection = contents?.document?.getSelection();
+        if (selection && selection.rangeCount > 0 && !selection.isCollapsed) range = selection.getRangeAt(0);
+      }
+      if (!range) {
+        // A tap on the menu can clear the selection too; only a tap in the book closes the menu.
+        if (last && Date.now() - pressedAt > 1000) dismissWord();
+        last = null;
+        return;
+      }
+      // Wait until the selection stops moving.
+      if (last && sameRange(last.range, range)) {
+        last.seen += 1;
+        if (last.seen === 1) reportSelection(range.startContainer.ownerDocument);
+      } else {
+        last = { range: range.cloneRange(), seen: 0 };
+      }
+    }, SELECTION_POLL_MS);
+    return () => {
+      window.removeEventListener("pointerdown", onPress, true);
+      window.clearInterval(timer);
+    };
+    // reportSelection and dismissWord only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReady]);
 
   // Switch between one page and two; keep the reader on the same spot.
   useEffect(() => {
@@ -545,22 +719,12 @@ export function EpubView({
         rendition.hooks.content.register((contents: Contents) => {
           applyPageCss(contents, themeRef.current, scaleRef.current);
           applyFocus(contents);
-          if (!interactListening.has(contents.document)) {
-            interactListening.add(contents.document);
-            // Clicks inside the book frame don't reach the parent page, so popovers outside
-            // the frame (such as the page settings) need to hear about them here.
-            contents.document.addEventListener(
-              "pointerdown",
-              () => onPageInteractRef.current?.(),
-              true,
-            );
-          }
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
             pendingJumpRef.current = null;
             const target = blocksOf(contents.document)[pending.start];
             if (target) {
-              const cfi = startOf(contents, target);
+              const cfi = startOf(contents, target, pending.startWord);
               window.setTimeout(() => void placeRef.current?.goTo(cfi), 0);
             }
           }
@@ -586,10 +750,13 @@ export function EpubView({
           // The page changed, so the words marked as read aloud belong to the old page.
           pageWordsRef.current?.win.CSS?.highlights?.delete(READ_ALOUD_HIGHLIGHT);
           pageWordsRef.current = null;
+          dismissWord();
           savePosition(bookKey, place.reported(location));
-          const chapter = toc.find((item) =>
-            location.start.href.endsWith(item.href.split("#")[0] ?? ""),
-          );
+          const chapter =
+            book && rendition
+              ? chapterOnPage(book, rendition, location, toc, wantedChapterRef.current)
+              : undefined;
+          if (chapter?.href !== wantedChapterRef.current) wantedChapterRef.current = null;
           const percentage = book?.locations?.length()
             ? book.locations.percentageFromCfi(location.start.cfi)
             : undefined;
@@ -608,22 +775,8 @@ export function EpubView({
           if (event.key === "ArrowLeft" || event.key === "PageUp") turn(-1);
         });
 
-        // Selecting a word asks for its meaning.
-        rendition.on("selected", (_cfiRange: string, contents: Contents) => {
-          if (pickRef.current.picking) return;
-          const selection = contents.window?.getSelection();
-          const word = wordFrom(selection?.toString() ?? "");
-          if (!word) return;
-          const anchor = selection?.anchorNode ?? null;
-          const element =
-            anchor && anchor.nodeType === 1 ? (anchor as Element) : (anchor?.parentElement ?? null);
-          const block = element?.closest(`[${BLOCK_ATTR}]`) ?? element;
-          onWordSelectedRef.current?.({
-            word,
-            context: sentenceAround(block?.textContent ?? "", word),
-            language: languageRef.current,
-          });
-        });
+        // Selecting a word opens its menu.
+        rendition.on("selected", (_cfiRange: string, contents: Contents) => reportSelection(contents.document));
 
         // The table of contents only names chapters in the status line. Many real books point
         // to a contents file that is missing or misnamed, and then epub.js never settles this
@@ -663,8 +816,15 @@ export function EpubView({
 
         // Only now: epub.js adds a step of its own while it opens the book, which would
         // undo this one if it came first.
-        book.spine.hooks.serialize.register((_source: string, section: { output: string }) => {
-          section.output = withPageCss(section.output, themeRef.current, scaleRef.current);
+        // Books with fixed pages are drawn as they are; there is no text size to follow.
+        const metadataLayout = (book.packaging?.metadata as { layout?: string } | undefined)?.layout;
+        const fixedPages = metadataLayout === "pre-paginated";
+        const readStylesheet = stylesheetReader();
+        book.spine.hooks.serialize.register(async (_source: string, section: ChapterSource) => {
+          const ownFixedPage = section.properties?.includes("rendition:layout-pre-paginated");
+          const chapter =
+            fixedPages || ownFixedPage ? section.output : await fitChapter(section.output, readStylesheet);
+          section.output = withPageCss(chapter, themeRef.current, scaleRef.current);
         });
 
         // epub.js reads page numbers from that same contents file while it reports the reading
@@ -780,23 +940,21 @@ export function EpubView({
     }
   }
 
-  /** Move a part that runs past the end of a chapter into the chapters after it. */
+  /**
+   * The part that starts where `passage` does, with its end worked out from the wanted
+   * length. A start past the end of a chapter moves into the chapters after it.
+   */
   async function normalizePassage(passage: FocusPassage): Promise<FocusPassage> {
     const book = bookRef.current;
     const total = (book?.spine as unknown as { length?: number } | undefined)?.length ?? 0;
     if (!book || total === 0) return passage;
-    let { section, start, end } = passage;
-    while (section < total) {
-      const blocks = await chapterBlocks(section);
-      const count = blocks.length;
-      if (start < count) {
-        // Finish the sentence (and the stanza or song it runs through) before the part ends.
-        const last = sentenceEnd(blocks, start, Math.min(end, count - 1));
-        return { section, start, end: Math.min(last, start + MAX_PART_BLOCKS - 1) };
-      }
-      start -= count;
-      end -= count;
-      section += 1;
+    let from = passage;
+    while (from.section < total) {
+      const blocks = await chapterBlocks(from.section);
+      const part = partFrom(blocks, from, partWords);
+      if (part) return part;
+      const start = Math.max(0, from.start - blocks.length);
+      from = { section: from.section + 1, start, end: start };
     }
     // Past the end of the book: stay on its last paragraph.
     for (let index = total - 1; index >= 0; index -= 1) {
@@ -809,32 +967,44 @@ export function EpubView({
   const focusSection = focus?.section;
   const focusStart = focus?.start;
   const focusEnd = focus?.end;
+  const focusStartWord = focus?.startWord;
+  const focusEndWord = focus?.endWord;
   const requestedKey =
     focusSection === undefined || focusStart === undefined || focusEnd === undefined
       ? null
-      : `${focusSection}:${focusStart}:${focusEnd}`;
+      : `${focusSection}:${focusStart}:${focusEnd}:${focusStartWord ?? 0}:${focusEndWord ?? 0}:${partWords}`;
 
   useEffect(() => {
     if (!isReady) return;
-    if (focusSection === undefined || focusStart === undefined || focusEnd === undefined) {
+    if (
+      requestedKey === null ||
+      focusSection === undefined ||
+      focusStart === undefined ||
+      focusEnd === undefined
+    ) {
       setResolvedFocus(null);
       setResolvedFromKey(null);
       return;
     }
-    const requested = { section: focusSection, start: focusStart, end: focusEnd };
-    const key = `${focusSection}:${focusStart}:${focusEnd}`;
+    const requested: FocusPassage = {
+      section: focusSection,
+      start: focusStart,
+      end: focusEnd,
+      startWord: focusStartWord,
+      endWord: focusEndWord,
+    };
     let cancelled = false;
     void normalizePassage(requested).then((normalized) => {
       if (cancelled) return;
       setResolvedFocus((current) => (samePassage(current, normalized) ? current : normalized));
-      setResolvedFromKey(key);
+      setResolvedFromKey(requestedKey);
       if (!samePassage(normalized, requested)) onFocusNormalizedRef.current?.(normalized);
     });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, focusSection, focusStart, focusEnd]);
+  }, [isReady, requestedKey]);
 
   // Hand the part's text up, read from the file itself, for the reader's own view of it.
   useEffect(() => {
@@ -851,7 +1021,12 @@ export function EpubView({
         const doc = (await (section.load(book.load.bind(book)) as unknown as Promise<Document>)) ?? null;
         if (cancelled) return;
         const blocks = findTextBlocks(rootOf(doc)).slice(resolvedFocus.start, resolvedFocus.end + 1);
-        const paragraphs = blocks.map(blockText).filter(Boolean);
+        const paragraphs = blocks
+          .map((block, offset) => {
+            const shared = partialWords(resolvedFocus, resolvedFocus.start + offset);
+            return shared ? blockText(block, shared.from, shared.to) : blockText(block);
+          })
+          .filter(Boolean);
         onFocusTextRef.current?.(paragraphs.length > 0 ? paragraphs : null, languageRef.current);
       } catch {
         if (!cancelled) onFocusTextRef.current?.(null);
@@ -898,7 +1073,7 @@ export function EpubView({
     if (shown) {
       const target = blocksOf(shown.document)[resolvedFocus.start];
       if (target) {
-        void placeRef.current?.goTo(startOf(shown, target));
+        void placeRef.current?.goTo(startOf(shown, target, resolvedFocus.startWord));
         return;
       }
     }
@@ -942,7 +1117,10 @@ export function EpubView({
     () => ({
       next: () => turn(1),
       prev: () => turn(-1),
-      goToChapter: (href: string) => void placeRef.current?.goTo(href),
+      goToChapter: (href: string) => {
+        wantedChapterRef.current = href;
+        void placeRef.current?.goTo(href);
+      },
       goToProgress: (progress: number) => {
         const book = bookRef.current;
         if (!book?.locations?.length()) return;

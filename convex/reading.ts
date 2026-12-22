@@ -8,13 +8,21 @@ import {
   requireIdentity,
   upsertViewerProfile,
 } from "./lib/authProfile";
-import { getPassageSize, MAX_PASSAGE_SIZE } from "./lib/passage";
+import {
+  clampPassageWords,
+  getPassageSize,
+  getPassageWords,
+  isMeasuredInWords,
+  MAX_PASSAGE_SIZE,
+} from "./lib/passage";
 import { getParticipant } from "./lib/permissions";
 import { deleteSharedBookFile, MAX_SHARED_BOOK_BYTES } from "./lib/sharedBook";
 
 const MAX_BOOK_NAME = 200;
 const MAX_SECTION = 100_000;
 const MAX_INDEX = 1_000_000;
+/** Most paragraphs in one part; a list or a table can have a word or two in each. */
+const MAX_PART_BLOCKS = 1000;
 
 async function getActiveSession(ctx: MutationCtx, sessionId: Id<"sessions">) {
   const session = await ctx.db.get(sessionId);
@@ -78,12 +86,16 @@ export const getReadingStateServer = query({
             section: session.passage.section,
             start: session.passage.start,
             end: session.passage.end,
+            startWord: session.passage.startWord,
+            endWord: session.passage.endWord,
             updatedAt: session.passage.updatedAt,
           }
         : null,
       passageSize: getPassageSize(session),
+      passageWords: getPassageWords(session),
       focusBlur: session.focusBlur ?? true,
       showEveryonePartFullScreen: session.showEveryonePartFullScreen ?? false,
+      allowPartFullScreen: session.allowPartFullScreen ?? true,
       readingPace: session.readingPace ?? "medium",
       viewerIsReading: viewerItem?.status === "reading",
     };
@@ -199,6 +211,15 @@ export const setPassageServer = mutation({
     section: v.number(),
     start: v.number(),
     end: v.number(),
+    startWord: v.optional(v.number()),
+    endWord: v.optional(v.number()),
+    /**
+     * Set when a device only works out where the current part ends: the start it worked
+     * from. The write is dropped when the part has moved on in the meantime.
+     */
+    workedOutFrom: v.optional(
+      v.object({ section: v.number(), start: v.number(), startWord: v.number() }),
+    ),
   },
   handler: async (ctx, args) => {
     const session = await getActiveSession(ctx, args.sessionId);
@@ -215,24 +236,55 @@ export const setPassageServer = mutation({
     const section = Math.round(args.section);
     const start = Math.round(args.start);
     const end = Math.round(args.end);
+    const startWord = Math.round(args.startWord ?? 0);
+    const endWord = args.endWord === undefined ? undefined : Math.round(args.endWord);
     if (
       section < 0 ||
       section > MAX_SECTION ||
       start < 0 ||
       start > MAX_INDEX ||
       end < start ||
-      end - start >= MAX_PASSAGE_SIZE * 4
+      end - start >= MAX_PART_BLOCKS ||
+      startWord < 0 ||
+      startWord > MAX_INDEX ||
+      (endWord !== undefined &&
+        (endWord < 1 || endWord > MAX_INDEX || (end === start && endWord <= startWord)))
     ) {
       throw new Error("That part is not valid.");
     }
 
     const current = session.passage;
-    if (current && current.section === section && current.start === start && current.end === end) {
-      return;
+    if (current && args.workedOutFrom) {
+      const from = args.workedOutFrom;
+      if (
+        current.section !== from.section ||
+        current.start !== from.start ||
+        (current.startWord ?? 0) !== from.startWord
+      ) {
+        return;
+      }
+    }
+    if (current && current.section === section && current.start === start) {
+      // A page opened before parts were measured in words would put its own end back.
+      if (isMeasuredInWords(session) && args.startWord === undefined) return;
+      if (
+        current.end === end &&
+        (current.startWord ?? 0) === startWord &&
+        current.endWord === endWord
+      ) {
+        return;
+      }
     }
 
     await ctx.db.patch(session._id, {
-      passage: { section, start, end, updatedAt: Date.now() },
+      passage: {
+        section,
+        start,
+        end,
+        ...(startWord > 0 ? { startWord } : {}),
+        ...(endWord !== undefined ? { endWord } : {}),
+        updatedAt: Date.now(),
+      },
     });
   },
 });
@@ -241,8 +293,10 @@ export const setReadingSettingsServer = mutation({
   args: {
     sessionId: v.id("sessions"),
     passageSize: v.optional(v.number()),
+    passageWords: v.optional(v.number()),
     focusBlur: v.optional(v.boolean()),
     showEveryonePartFullScreen: v.optional(v.boolean()),
+    allowPartFullScreen: v.optional(v.boolean()),
     readingPace: v.optional(
       v.union(v.literal("off"), v.literal("min"), v.literal("medium"), v.literal("max")),
     ),
@@ -256,7 +310,7 @@ export const setReadingSettingsServer = mutation({
       const size = Math.min(MAX_PASSAGE_SIZE, Math.max(1, Math.round(args.passageSize)));
       patch.passageSize = size;
       // Resize the part being read now, so the change shows at once.
-      if (session.passage) {
+      if (session.passage && !isMeasuredInWords(session)) {
         patch.passage = {
           ...session.passage,
           end: session.passage.start + size - 1,
@@ -264,10 +318,13 @@ export const setReadingSettingsServer = mutation({
         };
       }
     }
+    // Devices work out the current part's new end themselves.
+    if (args.passageWords !== undefined) patch.passageWords = clampPassageWords(args.passageWords);
     if (args.focusBlur !== undefined) patch.focusBlur = args.focusBlur;
     if (args.showEveryonePartFullScreen !== undefined) {
       patch.showEveryonePartFullScreen = args.showEveryonePartFullScreen;
     }
+    if (args.allowPartFullScreen !== undefined) patch.allowPartFullScreen = args.allowPartFullScreen;
     if (args.readingPace !== undefined) patch.readingPace = args.readingPace;
     await ctx.db.patch(session._id, patch);
   },

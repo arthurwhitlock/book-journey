@@ -1,6 +1,7 @@
 import { httpRouter } from "convex/server";
 
 import { auth } from "./auth";
+import { discordQueueBuried } from "./discordBoard";
 import { discordQueueHost } from "./discordHost";
 import { discordQueueJoin, discordQueueLeave, discordQueueSkip, discordQueueSkipCycles } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
@@ -51,6 +52,12 @@ http.route({
   path: "/bot/queue/host",
   method: "POST",
   handler: discordQueueHost,
+});
+// The chat has buried its queue message: bring it back to the bottom now.
+http.route({
+  path: "/bot/queue/buried",
+  method: "POST",
+  handler: discordQueueBuried,
 });
 
 export default http;

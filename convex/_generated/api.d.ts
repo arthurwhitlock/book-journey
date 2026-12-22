@@ -39,6 +39,7 @@ import type * as reading from "../reading.js";
 import type * as rooms from "../rooms.js";
 import type * as sessionWords from "../sessionWords.js";
 import type * as sessions from "../sessions.js";
+import type * as streaks from "../streaks.js";
 import type * as users from "../users.js";
 import type * as voiceRoom from "../voiceRoom.js";
 
@@ -80,6 +81,7 @@ declare const fullApi: ApiFromModules<{
   rooms: typeof rooms;
   sessionWords: typeof sessionWords;
   sessions: typeof sessions;
+  streaks: typeof streaks;
   users: typeof users;
   voiceRoom: typeof voiceRoom;
 }>;

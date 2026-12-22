@@ -1,19 +1,32 @@
+import { findPartEnd, LINE_BREAK, type PartBlock, type PartWord, splitWords } from "./readingParts";
+
 /**
  * A "part" of the book that one reader reads in their turn.
  * EPUB: `section` is the spine index, `start`/`end` are paragraph indexes in it (0-based).
  * PDF: `section` is always 0, `start`/`end` are page numbers (1-based).
+ * A long paragraph can be shared by several readers. Then `startWord` counts the words of
+ * the first paragraph that come before the part, and `endWord` is how many words of the
+ * last paragraph it reaches; without them the part takes whole paragraphs.
  */
 export type FocusPassage = {
   section: number;
   start: number;
   end: number;
+  startWord?: number;
+  endWord?: number;
 };
 
 export type PassageAnchor = { section: number; start: number };
 
 export function samePassage(a: FocusPassage | null | undefined, b: FocusPassage | null | undefined) {
   if (!a || !b) return a === b;
-  return a.section === b.section && a.start === b.start && a.end === b.end;
+  return (
+    a.section === b.section &&
+    a.start === b.start &&
+    a.end === b.end &&
+    (a.startWord ?? 0) === (b.startWord ?? 0) &&
+    (a.endWord ?? 0) === (b.endWord ?? 0)
+  );
 }
 
 /**
@@ -46,6 +59,11 @@ export function findTextBlocks(root: Element | null | undefined): Element[] {
   const candidates = Array.from(root.querySelectorAll(TEXT_BLOCK_SELECTOR)).filter(
     (element) => hasText(element) && !isOrHoldsBoilerplate(element),
   );
+  // Some files put the chapter's text straight into the page, with only <br> between paragraphs.
+  // A few words without a paragraph are a cover or a picture's name.
+  if (candidates.length === 0) {
+    return !isOrHoldsBoilerplate(root) && text(root).split(" ").length >= 20 ? [root] : [];
+  }
   const candidateSet = new Set(candidates);
   // Keep the innermost text holders only, so a <div> around paragraphs isn't counted twice.
   const blocks = candidates.filter((element) => {
@@ -70,38 +88,102 @@ function groupOf(element: Element) {
   return element.closest("article, section");
 }
 
-// Ends a sentence: . ! ? … with closing quotes, brackets or a note number after it.
-const SENTENCE_END = /[.!?…]["'”’»)\]\d\s]*$/u;
-// Opens in the middle of a sentence: a small letter or a joining mark first.
-const SENTENCE_CONTINUES = /^["'“‘«(\[]*[\p{Ll},;:]/u;
-
 function text(element: Element) {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
-/** Most extra paragraphs a part grows by to finish its sentence. */
-const MAX_EXTRA_BLOCKS = 12;
+type ElementText = {
+  flat: string;
+  /** The text nodes and where each one starts in `flat`. */
+  nodes: { node: Text; at: number }[];
+  words: PartWord[];
+};
+
+const elementTexts = new WeakMap<Element, ElementText>();
+
+/** A paragraph's own text and words, with a mark where the file breaks a line. */
+function readElement(element: Element): ElementText {
+  const known = elementTexts.get(element);
+  if (known) return known;
+  let flat = "";
+  const nodes: ElementText["nodes"] = [];
+  const walk = (parent: Node) => {
+    for (let node = parent.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 3 || node.nodeType === 4) {
+        nodes.push({ node: node as Text, at: flat.length });
+        flat += node.nodeValue ?? "";
+      } else if (node.nodeType === 1) {
+        if ((node as Element).localName.toLowerCase() === "br") flat += LINE_BREAK;
+        else walk(node);
+      }
+    }
+  };
+  walk(element);
+  const found = { flat, nodes, words: splitWords(flat, Boolean(element.closest("pre"))) };
+  elementTexts.set(element, found);
+  return found;
+}
+
+/** The chapter as `findPartEnd` reads it. */
+function toPartBlocks(blocks: readonly Element[]): PartBlock[] {
+  return blocks.map((element) => ({
+    words: readElement(element).words,
+    heading: isHeading(element),
+    group: groupOf(element),
+  }));
+}
+
+const chapterParts = new WeakMap<readonly Element[], PartBlock[]>();
 
 /**
- * Where a part should end so it doesn't stop in the middle of a sentence or on a heading.
- * Poems often break one sentence over several stanzas, and a song inside a chapter is
- * followed by the rest of the sentence that led up to it. The part grows paragraph by
- * paragraph until a sentence ends, never past the poem or chapter it is in.
+ * The part of about `words` words that starts at `passage`, which only has to say where it
+ * starts; null when that is past the end of the chapter. The same start always gives the
+ * same end, so every device agrees without asking the others.
  */
-export function sentenceEnd(blocks: readonly Element[], start: number, end: number): number {
-  let last = Math.min(Math.max(end, start), blocks.length - 1);
-  if (last < 0) return end;
-  const limit = Math.min(blocks.length - 1, last + MAX_EXTRA_BLOCKS);
-  while (last < limit) {
-    const current = blocks[last]!;
-    const next = blocks[last + 1]!;
-    if (groupOf(next) !== groupOf(current) && !isHeading(current)) break;
-    if (isHeading(next) && !isHeading(current)) break;
-    const finished = SENTENCE_END.test(text(current)) && !SENTENCE_CONTINUES.test(text(next));
-    if (finished && !isHeading(current)) break;
-    last += 1;
+export function partFrom(blocks: readonly Element[], passage: FocusPassage, words: number): FocusPassage | null {
+  let parts = chapterParts.get(blocks);
+  if (!parts) {
+    parts = toPartBlocks(blocks);
+    chapterParts.set(blocks, parts);
   }
-  return last;
+  let start = passage.start;
+  let startWord = passage.startWord ?? 0;
+  if (startWord > 0 && startWord >= (parts[start]?.words.length ?? 0)) {
+    start += 1;
+    startWord = 0;
+  }
+  if (start >= parts.length) return null;
+  const end = findPartEnd(parts, start, startWord, words);
+  return {
+    section: passage.section,
+    start,
+    end: end.block,
+    startWord: startWord || undefined,
+    endWord: end.word,
+  };
+}
+
+/** The words of paragraph `index` that are in the part, or null when all of them or none are. */
+export function partialWords(passage: FocusPassage, index: number): { from: number; to?: number } | null {
+  const from = index === passage.start ? (passage.startWord ?? 0) : 0;
+  const to = index === passage.end ? passage.endWord : undefined;
+  return from > 0 || to !== undefined ? { from, to } : null;
+}
+
+/** The place of words `from` up to `to` (all that follow when left out) in the page. */
+export function rangeOfWords(element: Element, from: number, to?: number): Range | null {
+  const { nodes, words } = readElement(element);
+  const first = words[from];
+  const last = words[(to ?? words.length) - 1];
+  if (!first || !last || last.to <= first.from) return null;
+  const holding = (offset: number) => nodes.findLast(({ at }) => at <= offset);
+  const startNode = holding(first.from);
+  const endNode = holding(last.to - 1);
+  if (!startNode || !endNode) return null;
+  const range = element.ownerDocument.createRange();
+  range.setStart(startNode.node, first.from - startNode.at);
+  range.setEnd(endNode.node, last.to - endNode.at);
+  return range;
 }
 
 const CLUTTER_TYPES = /\b(imprint|colophon|copyright-page|halftitlepage)\b/;
@@ -122,16 +204,17 @@ export function isClutterSection(doc: Document | null | undefined, href?: string
   return Boolean(body.querySelector(BOILERPLATE_SELECTOR)) && findTextBlocks(body).length === 0;
 }
 
-const LINE_BREAK = "\uE000";
-
 /**
  * A paragraph's text with its own line breaks kept, so a stanza or a song still reads line
  * by line instead of running together. Other white space is folded as a browser would.
+ * With `from` and `to`, only those words of it.
  */
-export function blockText(element: Element): string {
-  const copy = element.cloneNode(true) as Element;
-  copy.querySelectorAll("br").forEach((br) => br.replaceWith(copy.ownerDocument.createTextNode(LINE_BREAK)));
-  return (copy.textContent ?? "")
+export function blockText(element: Element, from = 0, to?: number): string {
+  const { flat, words } = readElement(element);
+  const start = from > 0 ? (words[from]?.from ?? flat.length) : 0;
+  const end = to === undefined ? flat.length : (words[to - 1]?.to ?? flat.length);
+  return flat
+    .slice(start, end)
     .replace(/\s+/g, " ")
     .split(LINE_BREAK)
     .map((line) => line.trim())

@@ -69,6 +69,8 @@ export type ShelfStageProps = {
   inside: ShelfInside | null;
   focusShelf: ShelfId | null;
   reducedMotion: boolean;
+  /** Smaller pictures and simpler surfaces on "light". */
+  detail?: ShelfDetail;
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleOpen: () => void;
@@ -81,28 +83,79 @@ export type ShelfStageProps = {
 const CASE_X: Record<ShelfId, number> = { mine: -3.4, join: 3.4 };
 const CASE_Z = -4.45;
 const ROW_H = 3.9 / 6;
-const BOOK_DEPTH = 0.26;
+/** How far out books stand: spines line up here, and a cover's foot stands a little behind. */
+const SPINE_FRONT = CASE_Z + 0.3;
+const COVER_FRONT = CASE_Z + 0.27;
+/** A book showing its cover leans back against the case, in radians. */
+const COVER_LEAN = 0.1;
 const INSPECT_DISTANCE = 1.25;
 const INSPECT_SCALE = 2;
 /** Open, the cover lies almost flat, so its page lines up with the right page as one spread. */
 const OPEN_ANGLE = -Math.PI * 0.975;
 const LEAF_SPEED = 5.2;
+/** How many pages on each side of the open ones stay drawn. */
+const KEEP_PAGES = 16;
 /** Board thickness, how far the boards stand past the pages, and how far the spine bulges. */
 const BOARD = 0.0075;
 const SQUARE = 0.006;
 const SPINE_BULGE = 0.42;
 
-type Slot = { position: THREE.Vector3; thickness: number; height: number };
+/** How much the room draws on this computer; "light" is for ones without a graphics card. */
+export type ShelfDetail = "light" | "balanced" | "full";
+
+/** A book's boards, spine and pages. The light level leaves out highlights, which barely show on cloth. */
+function Cloth({
+  plain,
+  roughness,
+  ...look
+}: {
+  plain: boolean;
+  roughness: number;
+  color?: THREE.ColorRepresentation;
+  map?: THREE.Texture;
+  side?: THREE.Side;
+  emissive?: THREE.ColorRepresentation;
+  emissiveIntensity?: number;
+}) {
+  return plain ? <meshLambertMaterial {...look} /> : <meshStandardMaterial roughness={roughness} {...look} />;
+}
+
+type Slot = {
+  position: THREE.Vector3;
+  /** How it is turned while it stands on the shelf. */
+  rest: THREE.Quaternion;
+  facing: boolean;
+  thickness: number;
+  height: number;
+  width: number;
+};
+
+/** Books are built with the spine toward the room; this turns the front cover there instead. */
+const FACE_FRONT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+const LEAN_BACK = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -COVER_LEAN);
 
 /** Where each book stands: left to right along the left case's shelves, then the right case's. */
 function layoutSlots(books: ShelfBookItem[]) {
   const slots = new Map<string, Slot>();
   for (const [id, place] of placeBooks(books)) {
     const floor = place.row * ROW_H + 0.03;
+    const { thickness, height, width, facing } = place;
+    const x = CASE_X[place.shelf] + place.x;
+    const sin = Math.sin(COVER_LEAN);
+    const cos = Math.cos(COVER_LEAN);
     slots.set(id, {
-      position: new THREE.Vector3(CASE_X[place.shelf] + place.x, floor + place.height / 2, CASE_Z + 0.02 + 0.15),
-      thickness: place.thickness,
-      height: place.height,
+      position: facing
+        ? new THREE.Vector3(
+            x,
+            floor + (height / 2) * cos + (thickness / 2) * sin,
+            COVER_FRONT - (height / 2) * sin - (thickness / 2) * cos,
+          )
+        : new THREE.Vector3(x, floor + height / 2, SPINE_FRONT - width / 2),
+      rest: facing ? LEAN_BACK.clone().multiply(FACE_FRONT) : new THREE.Quaternion(),
+      facing,
+      thickness,
+      height,
+      width,
     });
   }
   return slots;
@@ -158,6 +211,7 @@ function ShelfBook({
   inside,
   turn,
   reducedMotion,
+  plain,
   onHover,
   onSelect,
   onToggleOpen,
@@ -173,6 +227,8 @@ function ShelfBook({
   inside: ShelfInside | null;
   turn: RefObject<Turn>;
   reducedMotion: boolean;
+  /** The light level: smaller pictures and simpler surfaces. */
+  plain: boolean;
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
   onToggleOpen: () => void;
@@ -181,8 +237,7 @@ function ShelfBook({
   const group = useRef<THREE.Group>(null);
   const hinge = useRef<THREE.Group>(null);
   const { invalidate } = useThree();
-  const { thickness: T, height: H } = slot;
-  const D = BOOK_DEPTH;
+  const { thickness: T, height: H, width: D, facing } = slot;
 
   const spine = useMemo(
     () => makeSpineTexture({ title: item.title, color, live: item.live, accent }),
@@ -190,10 +245,11 @@ function ShelfBook({
   );
   useEffect(() => () => spine.dispose(), [spine]);
 
-  // Covers and pages are only drawn for the book in your hands.
+  // On the shelf only books that face the room need their cover; in your hands it is drawn larger.
+  const coverSize = selected ? "hand" : facing ? "shelf" : null;
   const cover = useMemo(
     () =>
-      selected
+      coverSize
         ? makeCoverTexture({
             title: item.title,
             subtitle: item.subtitle,
@@ -201,12 +257,22 @@ function ShelfBook({
             accent,
             badge: item.live ? "LIVE" : undefined,
             coverUrl: item.coverUrl,
+            blank: item.kind === "create",
+            size: coverSize,
+            small: plain,
             onUpdate: invalidate,
           })
         : null,
-    [selected, item.title, item.subtitle, item.coverUrl, item.live, color, accent, invalidate],
+    [coverSize, item.title, item.subtitle, item.coverUrl, item.live, item.kind, color, accent, plain, invalidate],
   );
-  useEffect(() => () => cover?.dispose(), [cover]);
+  useEffect(() => {
+    if (!cover) return;
+    const stop = cover.load();
+    return () => {
+      stop();
+      cover.texture.dispose();
+    };
+  }, [cover]);
 
   const page = useMemo(
     () =>
@@ -226,7 +292,7 @@ function ShelfBook({
   const hitBoxes = useRef<PageHitBox[]>([]);
   hitBoxes.current = page?.boxes ?? [];
 
-  // The book's own pages, drawn when first seen and kept while the book is open.
+  // The book's own pages, drawn when first seen and kept while you read near them.
   const insidePages = inside?.pages ?? null;
   const insideNote = inside?.note ?? null;
   const pageCount = insideNote ? 0 : insidePages?.length ?? 0;
@@ -248,6 +314,12 @@ function ShelfBook({
           side,
         });
         made.set(key, found);
+        // A long book: pages far from the open ones are let go, and drawn again if you come back.
+        for (const [other, old] of made) {
+          if (Math.abs(parseInt(other, 10) - index) <= KEEP_PAGES) continue;
+          old.texture.dispose();
+          made.delete(other);
+        }
       }
       return found;
     };
@@ -390,7 +462,6 @@ function ShelfBook({
 
   const goalPos = useMemo(() => new THREE.Vector3(), []);
   const goalQuat = useMemo(() => new THREE.Quaternion(), []);
-  const faceCamera = useMemo(() => new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2), []);
   const turnQuat = useMemo(() => new THREE.Quaternion(), []);
   const turnEuler = useMemo(() => new THREE.Euler(0, 0, 0, "YXZ"), []);
   const dir = useMemo(() => new THREE.Vector3(), []);
@@ -400,6 +471,7 @@ function ShelfBook({
   useEffect(() => {
     // Start on the shelf.
     group.current?.position.copy(slot.position);
+    group.current?.quaternion.copy(slot.rest);
     invalidate();
     // Only on first placement; later moves ease in useFrame.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -440,7 +512,7 @@ function ShelfBook({
       }
       turnEuler.set(t.pitch, t.yaw, 0);
       turnQuat.setFromEuler(turnEuler);
-      goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(faceCamera);
+      goalQuat.copy(camera.quaternion).multiply(turnQuat).multiply(FACE_FRONT);
       // Open, the spread is two covers wide; closed, leave room to turn it in your hands.
       const across = opened ? 2.04 * D : 1.25 * Math.max(D, T);
       goalScale = Math.min(
@@ -455,8 +527,9 @@ function ShelfBook({
       }
     } else {
       goalPos.copy(slot.position);
-      if (hovered) goalPos.z += 0.12;
-      goalQuat.identity();
+      if (hovered) goalPos.z += facing ? 0.08 : 0.12;
+      // Pointed at, a leaning book stands up straight to look at you.
+      goalQuat.copy(hovered && facing ? FACE_FRONT : slot.rest);
     }
     g.position.lerp(goalPos, k);
     g.quaternion.slerp(goalQuat, k);
@@ -616,22 +689,34 @@ function ShelfBook({
       }}
       onPointerDown={handlePointerDown}
     >
-      {/* page block: plain sides under the boards, paper lines on the top, bottom and fore-edge */}
-      <mesh ref={rightBlock} geometry={shapes.pages} position={[0, 0, spineZ - shapes.pagesD / 2 - 0.001]}>
-        <meshStandardMaterial attach="material-0" color="#efe4cc" roughness={0.95} />
-        <meshStandardMaterial attach="material-1" color="#efe4cc" roughness={0.95} />
-        <meshStandardMaterial attach="material-2" map={edge} roughness={0.92} />
-        <meshStandardMaterial attach="material-3" map={edge} roughness={0.92} />
-        <meshStandardMaterial attach="material-4" color="#e2d4b6" roughness={0.95} />
-        <meshStandardMaterial attach="material-5" map={edge} roughness={0.92} />
+      {/* page block: paper lines on the edges; in your hands the sides under the boards are plain, as you can see them */}
+      <mesh
+        key={selected ? "hand" : "shelf"}
+        ref={rightBlock}
+        geometry={shapes.pages}
+        position={[0, 0, spineZ - shapes.pagesD / 2 - 0.001]}
+      >
+        {selected ? (
+          <>
+            <meshStandardMaterial attach="material-0" color="#efe4cc" roughness={0.95} />
+            <meshStandardMaterial attach="material-1" color="#efe4cc" roughness={0.95} />
+            <meshStandardMaterial attach="material-2" map={edge} roughness={0.92} />
+            <meshStandardMaterial attach="material-3" map={edge} roughness={0.92} />
+            <meshStandardMaterial attach="material-4" color="#e2d4b6" roughness={0.95} />
+            <meshStandardMaterial attach="material-5" map={edge} roughness={0.92} />
+          </>
+        ) : (
+          <Cloth plain={plain} map={edge} roughness={0.92} />
+        )}
       </mesh>
       {/* back board */}
       <mesh geometry={shapes.board} position={[-T / 2 + BOARD / 2, 0, boardZ]}>
-        <meshStandardMaterial color={boardDark} roughness={0.68} />
+        <Cloth plain={plain} color={boardDark} roughness={0.68} />
       </mesh>
       {/* rounded spine */}
       <mesh geometry={shapes.spine} position={[0, 0, spineZ]} scale={[1, 1, SPINE_BULGE]}>
-        <meshStandardMaterial
+        <Cloth
+          plain={plain}
           map={spine}
           roughness={0.62}
           side={THREE.DoubleSide}
@@ -667,12 +752,17 @@ function ShelfBook({
       {/* front board, hinged at the spine */}
       <group ref={hinge} position={[T / 2 - BOARD / 2, 0, spineZ]}>
         <mesh geometry={shapes.board} position={[0, 0, -inner / 2]}>
-          <meshStandardMaterial color={boardDark} roughness={0.68} />
+          <Cloth plain={plain} color={boardDark} roughness={0.68} />
         </mesh>
         {cover ? (
           <mesh position={[BOARD / 2 + 0.0004, 0, -inner / 2]} rotation={[0, Math.PI / 2, 0]}>
             <planeGeometry args={[inner - 0.003, H - 0.003]} />
-            <meshPhysicalMaterial map={cover} roughness={0.5} clearcoat={0.35} clearcoatRoughness={0.45} />
+            {/* a satin finish: enough sheen to look printed, not so much that glare hides the picture */}
+            {selected && !plain ? (
+              <meshPhysicalMaterial map={cover.texture} roughness={0.72} clearcoat={0.12} clearcoatRoughness={0.5} />
+            ) : (
+              <Cloth plain={plain} map={cover.texture} roughness={0.72} />
+            )}
           </mesh>
         ) : null}
         {/* the inside of the cover, seen when it is open: what this book is, with its buttons */}
@@ -685,7 +775,7 @@ function ShelfBook({
           {page ? (
             <meshStandardMaterial key="page" map={page.texture} roughness={0.95} />
           ) : (
-            <meshStandardMaterial key="plain" color="#e6d8bb" roughness={0.95} />
+            <Cloth key="plain" plain={plain} color="#e6d8bb" roughness={0.95} />
           )}
         </mesh>
         {/* the pages already turned, piled on the inside of the cover, and the top one */}
@@ -778,7 +868,7 @@ function ShelfNote({ lines }: { lines: string[] }) {
   );
 }
 
-/** How close the camera stands to the focused bookcase: 0 is a step back, 1 is nose to the spines. */
+/** How close the camera stands to the focused bookcase: 0 is a step back, 1 is nose to the books. */
 export type ShelfZoom = { goal: number; value: number };
 export const SHELF_ZOOM_DEFAULT = 0.5;
 
@@ -882,8 +972,8 @@ function CameraRig({
         pan.current.y += (edgePan(pointer.current.y) - pan.current.y) * pk;
       }
       const sway = selected ? 0.03 : 0.12;
-      farPos.set(side * 1.55 + pointer.current.x * sway, 1.78 - pointer.current.y * sway * 0.4, 0.4);
-      farLook.set(side * 3.1, 1.72, CASE_Z);
+      farPos.set(side * 2.4 + pointer.current.x * sway, 1.78 - pointer.current.y * sway * 0.4, 0.4);
+      farLook.set(side * 3.3, 1.72, CASE_Z);
       const px = CASE_X[focusShelf] + pan.current.x * 1.35 * ease;
       const py = 1.72 - pan.current.y * 0.85 * ease;
       nearPos.set(px, py, CASE_Z + 1.05);
@@ -925,6 +1015,7 @@ export default function ShelfStage({
   inside,
   focusShelf,
   reducedMotion,
+  detail = "balanced",
   onHover,
   onSelect,
   onToggleOpen,
@@ -992,6 +1083,7 @@ export default function ShelfStage({
             inside={selectedId === item.id ? inside : null}
             turn={turn}
             reducedMotion={reducedMotion}
+            plain={detail === "light"}
             onHover={onHover}
             onSelect={onSelect}
             onToggleOpen={onToggleOpen}

@@ -13,12 +13,15 @@ import {
   Trash2,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { copyText } from "@/lib/copyText";
+import { userErrorMessage } from "@/lib/errorMessage";
 import { formatTimeAgo, getInitials } from "@/lib/formatters";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { api } from "../../../../convex/_generated/api";
@@ -39,8 +42,12 @@ const LS_KEY = "words-view-mode";
 
 function readStoredViewMode(): ViewMode {
   if (typeof window === "undefined") return "list";
-  const stored = localStorage.getItem(LS_KEY);
-  return stored === "grid" ? "grid" : "list";
+  try {
+    return localStorage.getItem(LS_KEY) === "grid" ? "grid" : "list";
+  } catch {
+    // Some browsers refuse storage; the tab then starts as a list.
+    return "list";
+  }
 }
 
 export function WordsList({
@@ -71,12 +78,20 @@ export function WordsList({
 
   function switchView(mode: ViewMode) {
     setViewMode(mode);
-    localStorage.setItem(LS_KEY, mode);
+    try {
+      localStorage.setItem(LS_KEY, mode);
+    } catch {
+      // Not remembered when storage is off.
+    }
   }
 
   function handleCopy(id: string, word: string, context?: string) {
     const text = context ? `${word}\n"${context}"` : word;
-    void navigator.clipboard.writeText(text).then(() => {
+    void copyText(text).then((copied) => {
+      if (!copied) {
+        toast.error("This browser blocks copying.");
+        return;
+      }
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 1500);
     });
@@ -124,6 +139,12 @@ export function WordsList({
     URL.revokeObjectURL(url);
   }
 
+  function handleRemove(wordId: Id<"sessionWords">) {
+    removeWord({ wordId }).catch((error: unknown) => {
+      toast.error(userErrorMessage(error, "The word couldn't be removed. Try again."));
+    });
+  }
+
   const canAdd = isParticipant && !isSessionEnded;
 
   async function handleAdd(e: React.FormEvent) {
@@ -140,6 +161,8 @@ export function WordsList({
       setWordInput("");
       setContextInput("");
       setShowContextInput(false);
+    } catch (error) {
+      toast.error(userErrorMessage(error, "The word couldn't be saved. Try again."));
     } finally {
       setIsAdding(false);
       setTimeout(() => wordInputRef.current?.focus(), 0);
@@ -333,7 +356,7 @@ export function WordsList({
                             <button
                               type="button"
                               onClick={() => {
-                                void removeWord({ wordId: entry._id });
+                                handleRemove(entry._id);
                               }}
                               className="mt-0.5 shrink-0 rounded-sm p-1 text-muted-foreground/40 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
                             >
@@ -388,7 +411,7 @@ export function WordsList({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    void removeWord({ wordId: entry._id });
+                                    handleRemove(entry._id);
                                   }}
                                   className="rounded-sm p-1 text-muted-foreground/40 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10"
                                 >
