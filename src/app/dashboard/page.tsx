@@ -23,6 +23,7 @@ import { signInLabel } from "@/features/auth/lib/signInLabel";
 import { MyBooksList } from "@/features/dashboard/ui/MyBooksList";
 import { ShelfDashboard } from "@/features/dashboard/ui/ShelfDashboard";
 import { SessionsDashboardSection } from "@/features/sessions/ui/SessionsDashboardSection";
+import { MyStreaksCard } from "@/features/streaks/ui/MyStreaks";
 import { Separator } from "@/components/ui/separator";
 import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
@@ -315,6 +316,8 @@ export default function DashboardPage() {
           <SessionsDashboardSection
             isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)}
           />
+
+          <MyStreaksCard />
 
           <Card
             className="animate-in fade-in slide-in-from-bottom-2 [animation-delay:200ms] animation-duration-[500ms] fill-mode-[both] gap-4 border border-border bg-card/90 py-5 lg:col-span-12"

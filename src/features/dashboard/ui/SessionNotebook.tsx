@@ -4,6 +4,7 @@ import { BookOpen, Check, Copy, DoorOpen, FileUp, Lock, NotebookPen, Pencil, Plu
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { StreakRows, useMyStreaks } from "@/features/streaks/ui/MyStreaks";
 import { describeSession, sessionActionLabel, type BookSession, type MyBook } from "../lib/myBooks";
 import type { BookDetails } from "../hooks/useMyBooks";
 
@@ -186,6 +187,18 @@ export function EditBookForm({
         <PaperButton onClick={onCancel}>Cancel</PaperButton>
       </div>
     </form>
+  );
+}
+
+/** Your reading streaks, on paper. Nothing until you have read a turn in a session. */
+function NotebookStreaks() {
+  const streaks = useMyStreaks();
+  if (!streaks?.length) return null;
+  return (
+    <>
+      <Heading>Your streaks</Heading>
+      <StreakRows streaks={streaks} paper />
+    </>
   );
 }
 
@@ -439,6 +452,7 @@ export function SessionNotebook({
                 No live sessions right now.
               </p>
             )}
+            <NotebookStreaks />
           </>
         )}
       </div>

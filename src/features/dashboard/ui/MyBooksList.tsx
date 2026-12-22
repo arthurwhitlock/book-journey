@@ -41,6 +41,13 @@ import { EditBookForm } from "./SessionNotebook";
 const FIRST_ON_PHONE = 3;
 const FIRST_SHOWN = 6;
 
+/** The saved cover, with a sharper copy on top of it when /api/cover finds one. */
+function coverLayers(coverUrl: string) {
+  const saved = `url(${JSON.stringify(coverUrl)})`;
+  if (!/^https?:\/\//i.test(coverUrl)) return saved;
+  return `url("/api/cover?best=1&url=${encodeURIComponent(coverUrl)}"), ${saved}`;
+}
+
 type RowActions = {
   hasFile: (book: MyBook) => boolean;
   onRead: (book: MyBook) => void;
@@ -66,8 +73,8 @@ function BookRow({ book, className, actions }: { book: MyBook; className?: strin
     >
       <div
         aria-hidden="true"
-        className="flex h-[76px] w-[52px] shrink-0 items-center justify-center rounded-sm border border-border bg-muted bg-cover bg-center text-muted-foreground"
-        style={book.coverUrl ? { backgroundImage: `url(${JSON.stringify(book.coverUrl)})` } : undefined}
+        className="flex h-24 w-16 shrink-0 items-center justify-center rounded-sm border border-border bg-muted bg-cover bg-center text-muted-foreground"
+        style={book.coverUrl ? { backgroundImage: coverLayers(book.coverUrl) } : undefined}
       >
         {book.coverUrl ? null : <BookOpen className="size-4" />}
       </div>

@@ -231,7 +231,93 @@ export function getPageEdgeTexture() {
   return pageEdgeTexture;
 }
 
-/** The front cover. Draws the book's own cover image when the site allows it. */
+/** Cover pictures already loaded, by address, so a book taken off the shelf shows its cover at once. */
+const loadedCovers = new Map<string, HTMLImageElement>();
+
+function loadPicture(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.referrerPolicy = "no-referrer";
+    image.decoding = "async";
+    image.onload = () => (image.width && image.height ? resolve(image) : reject(new Error("empty")));
+    image.onerror = () => reject(new Error("not loaded"));
+    image.src = src;
+  });
+}
+
+/** Reading a picture back throws when its site doesn't allow it, and then WebGL can't use it either. */
+function canRead(image: HTMLImageElement) {
+  try {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.drawImage(image, 0, 0, 1, 1);
+    ctx.getImageData(0, 0, 1, 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Hands over the saved cover as soon as it is there, then a sharper copy when
+ * /api/cover finds one. That route also passes on covers from sites that don't let
+ * other sites read their pictures.
+ */
+function loadCover(coverUrl: string, show: (image: HTMLImageElement) => void) {
+  let stopped = false;
+  let shownWidth = 0;
+  const offer = (image: HTMLImageElement) => {
+    if (image.width <= shownWidth || !canRead(image)) return;
+    shownWidth = image.width;
+    if ((loadedCovers.get(coverUrl)?.width ?? 0) < image.width) loadedCovers.set(coverUrl, image);
+    if (!stopped) show(image);
+  };
+  const known = loadedCovers.get(coverUrl);
+  if (known) offer(known);
+  else loadPicture(coverUrl).then(offer).catch(() => {});
+  if (/^https?:\/\//i.test(coverUrl)) {
+    loadPicture(`/api/cover?best=1&url=${encodeURIComponent(coverUrl)}`).then(offer).catch(() => {});
+  }
+  return () => {
+    stopped = true;
+  };
+}
+
+/** Real covers this close to the book's own shape fill it; only a sliver of an edge is lost. */
+const NEAR_SHAPE = 0.08;
+
+/** Draws a cover picture whole. One of another shape stands on a soft, enlarged copy of itself. */
+function drawCoverPicture(ctx: CanvasRenderingContext2D, image: HTMLImageElement) {
+  const { width: w, height: h } = ctx.canvas;
+  const shape = image.width / image.height / (w / h);
+  const draw = (source: CanvasImageSource, scale: number) => {
+    const dw = image.width * scale;
+    const dh = image.height * scale;
+    ctx.drawImage(source, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  };
+  const fill = Math.max(w / image.width, h / image.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  if (Math.abs(shape - 1) <= NEAR_SHAPE) {
+    draw(image, fill);
+    return;
+  }
+  const tiny = document.createElement("canvas");
+  tiny.width = 6;
+  tiny.height = 9;
+  const small = tiny.getContext("2d")!;
+  small.imageSmoothingQuality = "high";
+  small.drawImage(image, 0, 0, 6, 9);
+  draw(tiny, fill);
+  ctx.fillStyle = "rgba(0,0,0,0.18)";
+  ctx.fillRect(0, 0, w, h);
+  draw(image, Math.min(w / image.width, h / image.height));
+}
+
+/** Cover sizes in pixels: on the shelf there may be dozens at once, in your hands only one. */
+const COVER_SIZE = { shelf: { w: 512, h: 768 }, hand: { w: 1024, h: 1536 } };
+
+/** The front cover: the book's own picture, or a plain cloth cover with its title. */
 export function makeCoverTexture({
   title,
   subtitle,
@@ -239,6 +325,9 @@ export function makeCoverTexture({
   accent,
   badge,
   coverUrl,
+  blank,
+  size,
+  small,
   onUpdate,
 }: {
   title: string;
@@ -247,10 +336,17 @@ export function makeCoverTexture({
   accent: string;
   badge?: string;
   coverUrl?: string;
+  /** The blank notebook that adds a book: a plus sign in place of the name. */
+  blank?: boolean;
+  size: keyof typeof COVER_SIZE;
+  /** Half the size, for computers without a graphics card. */
+  small?: boolean;
   onUpdate: () => void;
 }) {
-  const w = 512;
-  const h = 944;
+  const w = COVER_SIZE[size].w / (small ? 2 : 1);
+  const h = COVER_SIZE[size].h / (small ? 2 : 1);
+  /** Sizes below are for a cover 512 wide. */
+  const u = w / 512;
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -264,87 +360,66 @@ export function makeCoverTexture({
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(30, 30, w - 60, h - 60);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(42, 42, w - 84, h - 84);
+    ctx.lineWidth = 3 * u;
+    ctx.strokeRect(28 * u, 28 * u, w - 56 * u, h - 56 * u);
+    ctx.lineWidth = u;
+    ctx.strokeRect(39 * u, 39 * u, w - 78 * u, h - 78 * u);
     ctx.fillStyle = ink;
     ctx.textAlign = "center";
-    ctx.font = `500 56px ${displayFont()}`;
-    const lines = wrapLines(ctx, title, w - 140, 5);
-    const top = h * 0.36 - (lines.length - 1) * 34;
-    lines.forEach((line, i) => ctx.fillText(line, w / 2, top + i * 68));
+    ctx.font = `600 ${60 * u}px ${displayFont()}`;
+    const lines = wrapLines(ctx, title, w - 120 * u, 5);
+    const top = h * 0.36 - (lines.length - 1) * 34 * u;
+    lines.forEach((line, i) => ctx.fillText(line, w / 2, top + i * 68 * u));
+    if (blank) {
+      ctx.fillRect(w / 2 - 44 * u, h * 0.62 - 4 * u, 88 * u, 8 * u);
+      ctx.fillRect(w / 2 - 4 * u, h * 0.62 - 44 * u, 8 * u, 88 * u);
+      return;
+    }
     if (subtitle) {
-      ctx.font = `italic 30px ${displayFont()}`;
+      ctx.font = `italic ${32 * u}px ${displayFont()}`;
       ctx.globalAlpha = 0.85;
-      wrapLines(ctx, subtitle, w - 140, 2).forEach((line, i) =>
-        ctx.fillText(line, w / 2, top + lines.length * 68 + 30 + i * 38),
+      wrapLines(ctx, subtitle, w - 130 * u, 2).forEach((line, i) =>
+        ctx.fillText(line, w / 2, top + (lines.length * 68 + 26 + i * 40) * u),
       );
       ctx.globalAlpha = 1;
     }
     ctx.fillStyle = accent;
-    ctx.fillRect(w / 2 - 40, h - 150, 80, 2);
+    ctx.fillRect(w / 2 - 40 * u, h - 122 * u, 80 * u, 2 * u);
     ctx.fillStyle = ink;
-    ctx.font = `600 18px ${bodyFont()}`;
+    ctx.font = `600 ${18 * u}px ${bodyFont()}`;
     ctx.globalAlpha = 0.7;
-    ctx.fillText("BOOKJOURNEY", w / 2, h - 110);
+    ctx.fillText("BOOKJOURNEY", w / 2, h - 84 * u);
     ctx.globalAlpha = 1;
   }
 
   function drawBadge() {
     if (!badge) return;
-    ctx.font = `700 20px ${bodyFont()}`;
-    const width = ctx.measureText(badge).width + 28;
+    ctx.font = `700 ${28 * u}px ${bodyFont()}`;
+    const width = ctx.measureText(badge).width + 34 * u;
     ctx.fillStyle = "#2f8f5f";
-    ctx.fillRect(w - width - 40, 52, width, 36);
+    ctx.fillRect(w - width - 24 * u, 24 * u, width, 48 * u);
     ctx.fillStyle = "#fff";
     ctx.textAlign = "center";
-    ctx.fillText(badge, w - width / 2 - 40, 77);
+    ctx.fillText(badge, w - width / 2 - 24 * u, 58 * u);
   }
 
+  const texture = makeTexture(canvas);
+  texture.anisotropy = small ? 2 : 8;
   drawPlain();
   drawBadge();
-  const texture = makeTexture(canvas);
-
-  if (coverUrl) {
-    // First straight from the cover's site. Many sites (and many AVIF covers) don't
-    // let other sites read their pictures, so then once more through our own
-    // /api/cover, which hands the same picture back from this site.
-    const sources = [coverUrl];
-    if (/^https?:\/\//i.test(coverUrl)) sources.push(`/api/cover?url=${encodeURIComponent(coverUrl)}`);
-    const tryNext = (index: number) => {
-      const src = sources[index];
-      if (!src) return;
-      const image = new Image();
-      image.crossOrigin = "anonymous";
-      image.referrerPolicy = "no-referrer";
-      image.decoding = "async";
-      image.onerror = () => tryNext(index + 1);
-      image.onload = () => {
-        try {
-          if (!image.width || !image.height) throw new Error("empty");
-          const scale = Math.max(w / image.width, h / image.height);
-          const dw = image.width * scale;
-          const dh = image.height * scale;
-          ctx.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh);
-          drawBadge();
-          // Reading back throws when the site did not allow it; then try the next source.
-          ctx.getImageData(0, 0, 1, 1);
-          texture.needsUpdate = true;
-          onUpdate();
-        } catch {
-          drawPlain();
-          drawBadge();
-          texture.needsUpdate = true;
-          onUpdate();
-          tryNext(index + 1);
-        }
-      };
-      image.src = src;
-    };
-    tryNext(0);
-  }
-  return texture;
+  return {
+    texture,
+    /** Fetches the book's own picture and draws it over the plain cover; returns how to stop. */
+    load: () =>
+      coverUrl
+        ? loadCover(coverUrl, (image) => {
+            drawCoverPicture(ctx, image);
+            drawBadge();
+            texture.needsUpdate = true;
+            onUpdate();
+          })
+        : () => {},
+  };
 }
 
 /**
@@ -444,7 +519,7 @@ export function makePageTexture({
   return { texture: makeTexture(canvas), boxes };
 }
 
-const PAGE_W = 512;
+const PAGE_W = 624;
 const PAGE_H = 944;
 
 /** Paper with a little grain and shading towards the spine. */

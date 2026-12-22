@@ -177,8 +177,9 @@ export function ReadAloudControl({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button type="button" size="icon-sm" variant="ghost" aria-label="Read aloud" title="Read aloud (Plus)">
+        <Button type="button" size="sm" variant="ghost" aria-label="Read aloud" title="Read aloud (Plus)">
           <Mic aria-hidden="true" />
+          <span className="hidden @5xl:inline">Read aloud</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 space-y-3 text-sm">

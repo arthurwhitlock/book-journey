@@ -8,8 +8,8 @@ import {
   BookCheck,
   Check,
   CloudDownload,
-  Crosshair,
   Loader2,
+  LocateFixed,
   Maximize2,
   Minus,
   MousePointerClick,
@@ -250,11 +250,6 @@ export function SessionReader({
     !isSessionEnded &&
     ((turnViewKey !== null && closedTurnViewKey !== turnViewKey) || (stayOpen && bookMatches));
   const canShowTurnView = !isSessionEnded && hasFocusText;
-  const turnViewButtonLabel = viewerIsReading
-    ? "Show my part full screen"
-    : currentReader
-      ? `Show ${currentReader.name}'s part full screen`
-      : "Show the part full screen";
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
@@ -538,7 +533,7 @@ export function SessionReader({
   const keepOpen = (event: Event) => event.preventDefault();
 
   const sessionBar = (
-    <div className="flex flex-col gap-1.5 px-2 py-1.5 text-sm">
+    <div className="@container flex flex-col gap-1.5 px-2 py-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <div
           className={cn(
@@ -592,17 +587,16 @@ export function SessionReader({
           </p>
         ) : null}
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
           {focus ? (
             <Button
               type="button"
-              size="icon"
               variant="ghost"
-              aria-label="Go to the part"
-              title="Go to the part"
+              title="Turn the book to the part being read"
               onClick={() => setJumpToken((t) => t + 1)}
             >
-              <Crosshair aria-hidden="true" />
+              <LocateFixed aria-hidden="true" />
+              Go to the part
             </Button>
           ) : null}
 
@@ -616,20 +610,21 @@ export function SessionReader({
               onClick={() => setPicking((value) => !value)}
             >
               <MousePointerClick aria-hidden="true" />
-              <span className="hidden sm:inline">{picking ? "Picking…" : "Pick start"}</span>
+              {picking ? "Picking…" : "Pick start"}
             </Button>
           ) : null}
 
           {canShowTurnView && !showTurnView ? (
             <Button
               type="button"
-              size="icon"
               variant="ghost"
-              aria-label={turnViewButtonLabel}
-              title={turnViewButtonLabel}
+              aria-label="Show the part full screen"
+              title="Show the part full screen"
               onClick={openTurnView}
             >
               <Maximize2 aria-hidden="true" />
+              <span className="@3xl:hidden">Full screen</span>
+              <span className="hidden @3xl:inline">Show the part full screen</span>
             </Button>
           ) : null}
 
@@ -657,7 +652,6 @@ export function SessionReader({
               <DropdownMenuTrigger asChild>
                 <Button
                   type="button"
-                  size="icon"
                   variant="ghost"
                   aria-label="Reading settings"
                   title="Reading settings"
@@ -667,6 +661,7 @@ export function SessionReader({
                   ) : (
                     <Settings2 aria-hidden="true" />
                   )}
+                  <span className="hidden @3xl:inline">Settings</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
