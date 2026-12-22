@@ -40,7 +40,7 @@ export const boardInternal = internalQuery({
       receiptAt: v.union(v.null(), v.number()),
       /** The host's Discord account, kept speaking when the server turned on turn muting. */
       hostDiscordId: v.union(v.null(), v.string()),
-      /** The Discord event the session was opened for, if any. */
+      /** The Discord event whose interested people the first queue message mentions; null once it did. */
       discordEvent: v.union(v.null(), v.object({ guildId: v.string(), eventId: v.string(), name: v.string() })),
     }),
   ),
@@ -59,7 +59,7 @@ export const boardInternal = internalQuery({
       lastBoard: row?.lastBoard ?? null,
       receiptAt: row?.receiptAt ?? null,
       hostDiscordId: host ? await discordIdOfAuthUser(ctx, host.authUserId) : null,
-      discordEvent: session.discordEvent ?? null,
+      discordEvent: session.discordEventCalled ? null : session.discordEvent ?? null,
     };
   },
 });
@@ -86,6 +86,11 @@ export const saveAnnouncedInternal = internalMutation({
       await ctx.db.patch(row._id, fields);
     } else {
       await ctx.db.insert("discordQueueBoards", { sessionId: args.sessionId, ...fields });
+    }
+    // Its first queue message mentioned the event's people. Deleted in Discord, it is posted again without them.
+    if (posted) {
+      const session = await ctx.db.get(args.sessionId);
+      if (session?.discordEvent && !session.discordEventCalled) await ctx.db.patch(session._id, { discordEventCalled: true });
     }
     return null;
   },
