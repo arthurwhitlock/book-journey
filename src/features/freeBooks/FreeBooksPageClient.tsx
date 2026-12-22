@@ -1,15 +1,16 @@
 "use client";
 
-import { useAction, useConvexAuth } from "convex/react";
-import { BookPlus, Check, CircleAlert, Loader2, Search } from "lucide-react";
+import { useAction, useConvexAuth, useQuery } from "convex/react";
+import { BookOpen, BookPlus, Check, CircleAlert, Loader2, Search } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { searchFromBrowser, type FreeBook, type FreeBookPage } from "@/features/freeBooks/gutendex";
+import { shelfFinder } from "@/features/freeBooks/onShelf";
 import { userErrorMessage } from "@/lib/errorMessage";
 import { api } from "../../../convex/_generated/api";
 
@@ -44,7 +45,8 @@ export default function FreeBooksPageClient() {
   const [nextPage, setNextPage] = useState<number | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [adding, setAdding] = useState<Adding | null>(null);
-  const [added, setAdded] = useState<Set<number>>(() => new Set());
+  const shelf = useQuery(api.freeBookFiles.listShelfForFreeBooksServer, isAuthenticated ? {} : "skip");
+  const onShelf = useMemo(() => shelfFinder(shelf ?? []), [shelf]);
 
   const load = useCallback(async (q: string, lang: string, page: number) => {
     setStatus({ kind: "loading" });
@@ -80,15 +82,16 @@ export default function FreeBooksPageClient() {
 
   async function addToShelf(book: FreeBook) {
     setAdding({ kind: "adding", book });
+    // Already on the shelf without a file: its own title, author and cover stay, and the file joins it.
+    const mine = onShelf(book);
     try {
       // Resolves only once the book's file is stored on the server.
       const { bookId } = await addFreeBook({
         gutenbergId: book.id,
-        title: book.title,
-        authorName: book.authors[0],
-        coverUrl: book.coverUrl ?? undefined,
+        title: mine?.title ?? book.title,
+        authorName: mine ? mine.authorName : book.authors[0],
+        coverUrl: mine?.coverUrl ?? book.coverUrl ?? undefined,
       });
-      setAdded((current) => new Set(current).add(book.id));
       setAdding({ kind: "added", book, bookId });
     } catch (error) {
       setAdding({ kind: "error", book, message: userErrorMessage(error, "The book couldn't be added. Try again in a moment.") });
@@ -160,7 +163,8 @@ export default function FreeBooksPageClient() {
           ) : null}
           <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
             {books.map((book) => {
-              const isAdded = added.has(book.id);
+              const mine = onShelf(book);
+              const isAdding = adding?.kind === "adding" && adding.book.id === book.id;
               return (
                 <li key={book.id} className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                   <div className="aspect-[2/3] bg-muted">
@@ -187,22 +191,34 @@ export default function FreeBooksPageClient() {
                       {book.title}
                     </p>
                     <p className="line-clamp-1 text-xs text-muted-foreground">{book.authors.join(", ") || "Unknown author"}</p>
-                    <Button
-                      size="sm"
-                      variant={isAdded ? "outline" : "default"}
-                      className="mt-auto"
-                      disabled={!isAuthenticated || adding?.kind === "adding" || isAdded}
-                      onClick={() => void addToShelf(book)}
-                    >
-                      {adding?.kind === "adding" && adding.book.id === book.id ? (
-                        <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
-                      ) : isAdded ? (
-                        <Check className="mr-1.5 size-4" aria-hidden="true" />
+                    <div className="mt-auto flex flex-col gap-2 pt-1">
+                      {mine ? (
+                        <p className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          <Check className="size-3.5" aria-hidden="true" /> On your shelf
+                        </p>
+                      ) : null}
+                      {mine?.hasFile && !isAdding ? (
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={`/read?book=${encodeURIComponent(mine.id)}`} aria-label={`Read ${book.title}`}>
+                            <BookOpen className="mr-1.5 size-4" aria-hidden="true" /> Read
+                          </Link>
+                        </Button>
                       ) : (
-                        <BookPlus className="mr-1.5 size-4" aria-hidden="true" />
+                        <Button
+                          size="sm"
+                          // Until the shelf is known, a book that is already there could be added again.
+                          disabled={!isAuthenticated || shelf === undefined || adding?.kind === "adding"}
+                          onClick={() => void addToShelf(book)}
+                        >
+                          {isAdding ? (
+                            <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <BookPlus className="mr-1.5 size-4" aria-hidden="true" />
+                          )}
+                          {isAdding ? "Adding..." : mine ? "Add its file" : "Add to shelf"}
+                        </Button>
                       )}
-                      {isAdded ? "On your shelf" : adding?.kind === "adding" && adding.book.id === book.id ? "Adding..." : "Add to shelf"}
-                    </Button>
+                    </div>
                   </div>
                 </li>
               );

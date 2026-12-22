@@ -170,7 +170,9 @@ export default defineSchema({
     storageId: v.id("_storage"),
     size: v.number(),
     createdAt: v.number(),
-  }).index("by_gutenbergId", ["gutenbergId"]),
+  })
+    .index("by_gutenbergId", ["gutenbergId"])
+    .index("by_storageId", ["storageId"]),
 
   /** A host's lasting reading room. Sessions are started in a room. */
   rooms: defineTable({
