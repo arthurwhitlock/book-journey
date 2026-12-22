@@ -42,8 +42,13 @@ export function startingStep(softwareDrawn: boolean): number {
   return softwareDrawn ? LIGHT_STEP : BALANCED_STEP;
 }
 
-/** Longest a frame may take at each step, in milliseconds, before Auto goes one lower. */
-const TOO_SLOW_MS = [Infinity, 16, 11, 11] as const;
+/**
+ * Longest a frame may take at each step, in milliseconds, before Auto goes one lower.
+ * The step below "light" only saves pixels, and it blurs the words on the books, so the
+ * light room gives up its sharpness only below 30 frames a second. A tighter limit also
+ * misjudges good cards: a browser that waits for the screen makes every frame take 17 ms.
+ */
+const TOO_SLOW_MS = [Infinity, 33, 11, 11] as const;
 /** A frame this quick leaves room for the next step up. */
 const ROOM_TO_GROW_MS = [4, 2.5, 4.5, 0] as const;
 /** Even the lightest room is a slideshow past this, so the flat room is the better start. */

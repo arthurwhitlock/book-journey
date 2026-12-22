@@ -44,6 +44,13 @@ test("weak built-in graphics get the light room", () => {
   assert.equal(settle([4, 8, 25, 60]).step, 1);
 });
 
+test("built-in graphics keep the light room sharp while it stays above 30 frames a second", () => {
+  // Measured on Intel Iris Xe at 1440x900 and 1920x1080, at the pace of a 60 Hz screen and busier.
+  assert.equal(settle([12, 16.7, 27, 45]).step, 1);
+  assert.equal(settle([21, 31, 40, 70]).step, 1);
+  assert.equal(settle([24, 40, 80, 150]).step, 0);
+});
+
 test("no graphics card: light, in a smaller picture when needed", () => {
   assert.equal(settle([20, 35, 200, 500], true).step, 0);
   assert.equal(settle([20, 35, 200, 500], true).hopeless, false);
