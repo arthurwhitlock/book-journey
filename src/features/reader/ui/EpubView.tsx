@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
 import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
+import { chapterOnPage } from "../lib/chapters";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import {
   blockText,
@@ -375,6 +376,8 @@ export function EpubView({
   const onFocusNormalizedRef = useRef(onFocusNormalized);
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
+  /** The chapter picked last, while its heading is still on the page. */
+  const wantedChapterRef = useRef<string | null>(null);
   const onFocusTextRef = useRef(onFocusText);
   // The words last handed up, so one selection doesn't open its menu twice.
   const reportedRef = useRef<Range | null>(null);
@@ -741,9 +744,11 @@ export function EpubView({
           pageWordsRef.current = null;
           dismissWord();
           savePosition(bookKey, place.reported(location));
-          const chapter = toc.find((item) =>
-            location.start.href.endsWith(item.href.split("#")[0] ?? ""),
-          );
+          const chapter =
+            book && rendition
+              ? chapterOnPage(book, rendition, location, toc, wantedChapterRef.current)
+              : undefined;
+          if (chapter?.href !== wantedChapterRef.current) wantedChapterRef.current = null;
           const percentage = book?.locations?.length()
             ? book.locations.percentageFromCfi(location.start.cfi)
             : undefined;
@@ -1104,7 +1109,10 @@ export function EpubView({
     () => ({
       next: () => turn(1),
       prev: () => turn(-1),
-      goToChapter: (href: string) => void placeRef.current?.goTo(href),
+      goToChapter: (href: string) => {
+        wantedChapterRef.current = href;
+        void placeRef.current?.goTo(href);
+      },
       goToProgress: (progress: number) => {
         const book = bookRef.current;
         if (!book?.locations?.length()) return;
