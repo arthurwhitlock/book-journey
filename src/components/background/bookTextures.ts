@@ -114,9 +114,14 @@ export function bookGeometry(): THREE.BoxGeometry {
   return geometry;
 }
 
-/** The books' material: each instance's colour tints the spine and covers but not the pages. */
-export function bookMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ map: spineAtlas(), roughness: 0.78 });
+/**
+ * The books' material: each instance's colour tints the spine and covers but not the pages.
+ * `plain` leaves out highlights, for the room's light level.
+ */
+export function bookMaterial(plain = false): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+  const material = plain
+    ? new THREE.MeshLambertMaterial({ map: spineAtlas() })
+    : new THREE.MeshStandardMaterial({ map: spineAtlas(), roughness: 0.78 });
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <color_fragment>",
