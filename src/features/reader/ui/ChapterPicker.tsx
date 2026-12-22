@@ -147,6 +147,8 @@ export function ChapterPicker({
                 value={search}
                 onValueChange={setSearch}
                 placeholder="Search by name or number"
+                // The list clips what sticks out, so the focus ring is drawn inside the box.
+                className="h-8 px-1.5 py-1 outline-offset-[-3px]!"
               />
             ) : null}
             <CommandList ref={listRef} className="max-h-[min(26rem,60vh)] p-1">
