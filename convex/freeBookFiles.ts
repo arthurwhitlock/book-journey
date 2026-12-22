@@ -1,7 +1,52 @@
 import { v } from "convex/values";
 
-import { internalMutation, internalQuery } from "./_generated/server";
-import { addBookForViewer } from "./books";
+import { internalMutation, internalQuery, query } from "./_generated/server";
+import { addBookForViewer, MAX_BOOKS } from "./books";
+import { getAuthUserIdFromIdentity, getProfileByAuthUserId } from "./lib/authProfile";
+
+/**
+ * What Free books needs to know about the viewer's shelves, to show which books are
+ * already there. A book added from Free books is known by its Gutenberg number, which
+ * it keeps when it is renamed and in both catalogs; the title and author pairs find
+ * the ones added by hand.
+ */
+export const listShelfForFreeBooksServer = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return [];
+    const profile = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
+    if (!profile) return [];
+    const rows = await ctx.db
+      .query("books")
+      .withIndex("by_ownerId_updatedAt", (q) => q.eq("ownerId", profile._id))
+      .order("desc")
+      .take(MAX_BOOKS);
+    return await Promise.all(
+      rows
+        .filter((row) => !row.hidden)
+        .map(async (row) => {
+          const { fileStorageId } = row;
+          const stored = fileStorageId
+            ? await ctx.db
+                .query("freeBookFiles")
+                .withIndex("by_storageId", (q) => q.eq("storageId", fileStorageId))
+                .first()
+            : null;
+          return {
+            id: row._id,
+            keys: [row.key, ...(row.aka ?? [])],
+            gutenbergId: stored?.gutenbergId,
+            title: row.title,
+            authorName: row.authorName,
+            coverUrl: row.coverUrl,
+            /** It has a file, on the server or on one of the reader's devices. */
+            hasFile: Boolean(fileStorageId || row.file),
+          };
+        }),
+    );
+  },
+});
 
 /** The stored copy of one Gutenberg book, when there is one and its file is still there. */
 export const getStoredInternal = internalQuery({

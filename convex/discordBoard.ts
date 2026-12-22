@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation, internalQuery, mutation } from "./_generated/server";
+import { httpAction, internalAction, internalMutation, internalQuery, mutation } from "./_generated/server";
+import { botAuthorized } from "./discordQueue";
 import { upsertViewerProfile } from "./lib/authProfile";
 import { botConfig, callBot } from "./lib/auraBot";
 import { assertHost } from "./lib/permissions";
@@ -325,6 +326,41 @@ export const watchChat = internalAction({
     if (Date.now() + wait < until) await ctx.scheduler.runAfter(wait, internal.discordBoard.watchChat, args);
     return null;
   },
+});
+
+/** Asks for the message to be moved, unless it is no longer the session's queue message. */
+export const chatBuriedInternal = internalMutation({
+  args: { sessionId: v.string(), messageId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const sessionId = ctx.db.normalizeId("sessions", args.sessionId);
+    const session = sessionId ? await ctx.db.get(sessionId) : null;
+    if (!sessionId || session?.status !== "active") return false;
+    const row = await boardRowOf(ctx, sessionId);
+    if (row?.messageId !== args.messageId || row.receiptAt) return false;
+    await ctx.scheduler.runAfter(0, internal.discordBoard.pushBoard, { sessionId, check: true });
+    return true;
+  },
+});
+
+/**
+ * POST /bot/queue/buried, called only by the Aura bot, the moment enough was
+ * written under the queue message. The bot hears each message as it is sent, so
+ * this is quicker than `watchChat`, which stays as the backup. The bot checks
+ * the chat again before it moves anything.
+ *
+ * Body: { sessionId, messageId }
+ * Answer: { live } (false: that message is no longer a running session's queue)
+ */
+export const discordQueueBuried = httpAction(async (ctx, request) => {
+  if (!botAuthorized(request)) return new Response("unauthorized", { status: 401 });
+  const body = (await request.json().catch(() => null)) as { sessionId?: unknown; messageId?: unknown } | null;
+  const { sessionId, messageId } = body ?? {};
+  if (typeof sessionId !== "string" || !/^[a-z0-9]{10,64}$/.test(sessionId) || typeof messageId !== "string" || !SNOWFLAKE.test(messageId)) {
+    return Response.json({ error: "invalid" }, { status: 400 });
+  }
+  const live = await ctx.runMutation(internal.discordBoard.chatBuriedInternal, { sessionId, messageId });
+  return Response.json({ live }, { headers: { "cache-control": "no-store" } });
 });
 
 /**
