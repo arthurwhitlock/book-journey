@@ -6,12 +6,14 @@ import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon
 import { toast, useSonner, type ToastT } from "sonner";
 
 import { useFullscreenElement } from "@/hooks/useFullscreenElement";
+import { findPlace } from "./islandPlace";
 import { holdMs, idsToDrop } from "./islandTiming";
 
 /**
  * Every notification of the site, one at a time, in a small pill at the top
  * center. The pill drops in, opens to the size of the message, closes again
  * and leaves. While messages wait, it stays open and changes its words.
+ * Where buttons reach the middle of the top edge, it opens right under them.
  *
  * Pages keep calling sonner's `toast(...)`; this draws in place of sonner's own
  * `<Toaster>`. It shows a title, a description and one `action` button.
@@ -47,6 +49,7 @@ export function NotificationIsland() {
   const [phase, setPhase] = useState<Phase>("hidden");
   const [resting, setResting] = useState(false);
   const [away, setAway] = useState(false);
+  const [top, setTop] = useState<number | null>(null);
 
   // The oldest message opens the pill; with none left it closes, then leaves.
   useEffect(() => {
@@ -102,14 +105,23 @@ export function NotificationIsland() {
       aria-relevant="additions text"
       className="bj-island"
       data-phase={phase}
+      style={top === null ? undefined : ({ "--island-top": `${top}px` } as React.CSSProperties)}
     >
-      <Pill toast={shown} onRest={setResting} />
+      <Pill toast={shown} onRest={setResting} onPlace={setTop} />
     </section>
   );
   return fullscreenElement ? createPortal(island, fullscreenElement) : island;
 }
 
-function Pill({ toast: message, onRest }: { toast: ToastT | null; onRest: (resting: boolean) => void }) {
+function Pill({
+  toast: message,
+  onRest,
+  onPlace,
+}: {
+  toast: ToastT | null;
+  onRest: (resting: boolean) => void;
+  onPlace: (top: number) => void;
+}) {
   const pill = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -118,10 +130,16 @@ function Pill({ toast: message, onRest }: { toast: ToastT | null; onRest: (resti
   useEffect(() => {
     const node = content.current;
     if (!node) return;
-    const observer = new ResizeObserver(() => setSize({ width: node.offsetWidth, height: node.offsetHeight }));
+    const observer = new ResizeObserver(() => {
+      const next = { width: node.offsetWidth, height: node.offsetHeight };
+      setSize(next);
+      const island = node.closest(".bj-island");
+      // Empty means it is leaving; it goes from where it was.
+      if (island && next.height > 0) onPlace(findPlace(island, next));
+    });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [onPlace]);
 
   // Dialogs and menus close when the page is pressed outside them; pressing the pill shouldn't count.
   useEffect(() => {
