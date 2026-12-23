@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Check, Copy, DoorOpen, FileUp, Lock, NotebookPen, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { BookOpen, Check, Copy, Crown, DoorOpen, FileUp, Lock, NotebookPen, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -21,6 +21,8 @@ type NotebookProps = {
   onInvite: (sessionId: string) => void;
   onStartSession: (book: MyBook | null) => void;
   onReadAlone: (book: MyBook) => void;
+  /** Shows the book, or the last one read, as a session's host sees it. */
+  onHostView: (book: MyBook | null) => void;
   onAddFile: (book: MyBook, file: File) => void;
   /** Asks to delete the book: the notebook shows a confirmation first. */
   deleteAsked: boolean;
@@ -242,6 +244,7 @@ export function SessionNotebook({
   onInvite,
   onStartSession,
   onReadAlone,
+  onHostView,
   onAddFile,
   deleteAsked,
   onAskDelete,
@@ -352,6 +355,12 @@ export function SessionNotebook({
                   Add its file
                 </PaperButton>
               )}
+              {canRead ? (
+                <PaperButton title="See what a session's host sees, without starting one" onClick={() => onHostView(book)}>
+                  <Crown className="size-4" aria-hidden="true" />
+                  Host view
+                </PaperButton>
+              ) : null}
               <input
                 ref={fileInput}
                 type="file"
@@ -456,6 +465,10 @@ export function SessionNotebook({
               <PaperButton onClick={() => onStartSession(null)}>
                 <Users className="size-4" aria-hidden="true" />
                 Start a session
+              </PaperButton>
+              <PaperButton title="See what a session's host sees, without starting one" onClick={() => onHostView(null)}>
+                <Crown className="size-4" aria-hidden="true" />
+                Host view
               </PaperButton>
             </div>
             <p className="mt-3 text-xs leading-5 text-[var(--paper-soft)]">

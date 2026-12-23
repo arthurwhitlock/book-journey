@@ -15,6 +15,8 @@ type SessionSidebarRailProps = {
   queue: QueueItem[];
   viewerUserId?: string | null;
   activeQueueCount: number;
+  /** The keys that open it, where they work. */
+  hint?: string;
   /** Open the sidebar, on the tab that fits what was pressed. */
   onOpen: (panel?: "queue" | "people") => void;
 };
@@ -25,7 +27,10 @@ type SessionSidebarRailProps = {
  * in sight, so closing the sidebar never hides whose turn it is.
  */
 export const SessionSidebarRail = forwardRef<HTMLButtonElement, SessionSidebarRailProps>(
-  function SessionSidebarRail({ participants, queue, viewerUserId, activeQueueCount, onOpen }, ref) {
+  function SessionSidebarRail(
+    { participants, queue, viewerUserId, activeQueueCount, hint = ` (${SIDEBAR_SHORTCUT_HINT})`, onOpen },
+    ref,
+  ) {
     const viewerTurn = useMemo(() => {
       if (!viewerUserId) return null;
       const reader = queue.find((item) => item.status === "reading");
@@ -33,7 +38,7 @@ export const SessionSidebarRail = forwardRef<HTMLButtonElement, SessionSidebarRa
       return nextInTurn(queue)?.userId === viewerUserId ? ("next" as const) : null;
     }, [queue, viewerUserId]);
 
-    const openLabel = `Open the session sidebar (${SIDEBAR_SHORTCUT_HINT})${
+    const openLabel = `Open the session sidebar${hint}${
       viewerTurn === "reading" ? ", it's your turn" : viewerTurn === "next" ? ", you're next" : ""
     }`;
 

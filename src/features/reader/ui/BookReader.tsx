@@ -105,8 +105,7 @@ export type BookReaderHandle = ReaderViewHandle & {
   openBook: (book: StoredBook, options?: { remember?: boolean }) => void;
 };
 
-type BookReaderProps = {
-  /** Name of the person whose turn it is, shown in present mode for viewers. */
+export type BookReaderProps = {
   /** Start collapsed to a single "Open a book" row. */
   compact?: boolean;
   /** Fill the parent's height instead of using a fixed page height. The parent must set one. */
@@ -158,6 +157,8 @@ type BookReaderProps = {
   sidePanelCount?: number;
   /** Reading alone: offer read aloud (Book Journey Plus) for EPUBs. */
   readAloud?: boolean;
+  /** One more button in the top bar, before screen share view. */
+  toolbarAction?: ReactNode;
 };
 
 const SIDE_PANEL_KEY = "bj-present-side-panel";
@@ -206,6 +207,7 @@ export function BookReader({
   sidePanelLabel = "Queue",
   sidePanelCount,
   readAloud = false,
+  toolbarAction,
 }: BookReaderProps) {
   const inputId = useId();
   const statusId = useId();
@@ -995,6 +997,7 @@ export function BookReader({
 
         {!presenting ? (
           <>
+            {toolbarAction}
             <Popover
               open={tipOpen}
               onOpenChange={(open) => {
@@ -1033,7 +1036,7 @@ export function BookReader({
               onClick={() => fileInputRef.current?.click()}
             >
               <FolderOpen aria-hidden="true" />
-              <span className="hidden @4xl:inline">Change book</span>
+              <span className={cn("hidden", toolbarAction ? "@5xl:inline" : "@4xl:inline")}>Change book</span>
             </Button>
             <Button
               type="button"

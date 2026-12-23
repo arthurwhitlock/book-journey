@@ -460,6 +460,15 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     [readAlone],
   );
 
+  const openHostView = useCallback(
+    (book: MyBook | null) => {
+      playRoomSound("open", soundRef.current);
+      if (book) readAlone(book, { hostView: true });
+      else router.push("/read?view=host");
+    },
+    [readAlone, router],
+  );
+
   const askDelete = useCallback((book: MyBook) => {
     setEditAsk(null);
     setDeleteAsk(book.key);
@@ -669,6 +678,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         onInvite={copyInvite}
         onStartSession={startSession}
         onReadAlone={openReader}
+        onHostView={openHostView}
         onAddFile={(book, file) => void addFile(book, file)}
         deleteAsked={Boolean(selectedBook && deleteAsk === selectedBook.key)}
         onAskDelete={askDelete}

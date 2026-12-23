@@ -88,6 +88,21 @@ function endsSentence(words: readonly PartWord[], at: number) {
   return SENTENCE_END.test(text) && !DECIMAL.test(text);
 }
 
+/** Whether a new sentence begins with word `at`, somewhere after the first word. */
+function opensSentence(words: readonly PartWord[], at: number) {
+  const word = words[at];
+  if (!word || !endsSentence(words, at - 1) || ONLY_CLOSERS.test(word.text)) return false;
+  if (!word.opensParagraph && SHORT_FORM.test(words[at - 1]!.text)) return false;
+  return !SENTENCE_CONTINUES.test(opening(words, at));
+}
+
+/** The first word from `at` on that begins a sentence, or null when none does. */
+export function sentenceStartFrom(words: readonly PartWord[], at: number): number | null {
+  if (at <= 0) return 0;
+  for (let index = at; index < words.length; index += 1) if (opensSentence(words, index)) return index;
+  return null;
+}
+
 /** A row of stars or dots between two scenes. */
 function isDivider(block: PartBlock) {
   return !block.words.some((word) => HAS_LETTER.test(word.text));
@@ -114,10 +129,7 @@ function findStops(blocks: readonly PartBlock[], start: number, startWord: numbe
     for (let at = index === start ? startWord : 0; at < words.length; at += 1) {
       count += 1;
       const next = words[at + 1];
-      if (!next || block.heading) continue;
-      if (!endsSentence(words, at) || ONLY_CLOSERS.test(next.text)) continue;
-      if (!next.opensParagraph && SHORT_FORM.test(words[at]!.text)) continue;
-      if (SENTENCE_CONTINUES.test(opening(words, at + 1))) continue;
+      if (!next || block.heading || !opensSentence(words, at + 1)) continue;
       stops.push({ block: index, word: at + 1, words: count, paragraph: next.opensParagraph, sentence: true });
     }
 

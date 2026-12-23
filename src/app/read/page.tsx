@@ -24,7 +24,8 @@ export default function ReadPage() {
   return (
     <main
       id="main-content"
-      className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8"
+      // The host view takes the same room on the screen as a session.
+      className="relative z-10 mx-auto flex min-h-screen w-full max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8 has-[[data-host-view]]:max-w-[1680px] has-[[data-host-view]]:gap-2 has-[[data-host-view]]:px-2 has-[[data-host-view]]:py-2 sm:has-[[data-host-view]]:px-3 lg:has-[[data-host-view]]:h-dvh lg:has-[[data-host-view]]:min-h-0"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
