@@ -13,19 +13,11 @@ import {
 } from "./lib/authProfile";
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { stepPassageAfterTurn } from "./lib/passage";
-import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { hasPlus } from "./lib/plus";
 import { liveStreak } from "./lib/streaks";
+import { canReadNext } from "./lib/turnOrder";
+import { endTurnOf, enterQueue, passTurnOn, queueItemOf, queueOf, settleQueue } from "./lib/turns";
 
-const SKIP_REASON_MAX_LENGTH = 240;
-
-function canBeSelectedAsReader(item: {
-  status: "waiting" | "reading" | "done";
-  isSkipped?: boolean;
-  awaySince?: number;
-}) {
-  return item.status === "waiting" && !item.isSkipped && !item.awaySince;
-}
 
 async function getSessionByIdOrThrow(
   ctx: MutationCtx | QueryCtx,
@@ -71,125 +63,6 @@ async function getParticipantBySessionAndUserOrThrow(
   }
 
   return participant;
-}
-
-async function getQueueItemsByPosition(
-  ctx: MutationCtx | QueryCtx,
-  sessionId: Id<"sessions">,
-) {
-  return ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-    .order("asc")
-    .collect();
-}
-
-async function setNextReader(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-  minPositionExclusive = -1,
-) {
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-  const nextReader =
-    queue.find(
-      (item) => canBeSelectedAsReader(item) && item.position > minPositionExclusive,
-    ) ?? queue.find((item) => canBeSelectedAsReader(item));
-
-  if (!nextReader) {
-    return null;
-  }
-
-  await ctx.db.patch(nextReader._id, {
-    status: "reading",
-  });
-
-  return nextReader._id;
-}
-
-export async function clearExtraReaders(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-) {
-  // Every change to the queue ends here, so the Discord queue message follows it.
-  await scheduleBoardRefresh(ctx, sessionId);
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-  const readingItems = queue.filter((item) => item.status === "reading");
-
-  if (readingItems.length === 0) {
-    const nextWaiting = queue.find((item) => canBeSelectedAsReader(item));
-
-    if (nextWaiting) {
-      await ctx.db.patch(nextWaiting._id, {
-        status: "reading",
-      });
-    }
-
-    return;
-  }
-
-  if (readingItems.length === 1) {
-    return;
-  }
-
-  for (let index = 1; index < readingItems.length; index += 1) {
-    await ctx.db.patch(readingItems[index]._id, {
-      status: "waiting",
-    });
-  }
-}
-
-async function resetQueueForRepeat(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-) {
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-
-  for (const item of queue) {
-    if (item.status === "done") {
-      await ctx.db.patch(item._id, { status: "waiting" });
-    }
-  }
-}
-
-/**
- * Ends someone's turn. With repeat on, they go to the end of the queue and wait
- * for their next turn, so nobody (the host included) drops out of the list after
- * reading. Without repeat, their turn is done for the session.
- */
-async function endTurnOf(
-  ctx: MutationCtx,
-  session: Doc<"sessions">,
-  item: Doc<"queueItems">,
-  extra: Partial<Pick<Doc<"queueItems">, "turnsRead" | "paragraphsRead" | "isSkipped" | "skipReason">> = {},
-) {
-  if (session.isRepeatEnabled === false) {
-    await ctx.db.patch(item._id, { ...extra, status: "done" });
-    return;
-  }
-  const queue = await getQueueItemsByPosition(ctx, session._id);
-  const lastPosition = queue.length > 0 ? queue[queue.length - 1].position : item.position;
-  await ctx.db.patch(item._id, {
-    ...extra,
-    status: "waiting",
-    position: Math.max(lastPosition, item.position) + 1,
-  });
-}
-
-async function normalizeQueuePositions(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-) {
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-
-  for (let index = 0; index < queue.length; index += 1) {
-    const expectedPosition = index;
-
-    if (queue[index].position !== expectedPosition) {
-      await ctx.db.patch(queue[index]._id, {
-        position: expectedPosition,
-      });
-    }
-  }
 }
 
 async function assertPasscodeGrantForQueueMutation(
@@ -241,56 +114,7 @@ export const joinQueueServer = mutation({
       );
     }
 
-    await normalizeQueuePositions(ctx, args.sessionId);
-
-    const existing = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", viewer._id),
-      )
-      .unique();
-
-    if (existing) {
-      // Someone marked away after leaving the voice channel says they are here again.
-      if (existing.awaySince) {
-        // A fresh join time gives them the same couple of minutes to come into the voice channel.
-        await ctx.db.patch(existing._id, {
-          awaySince: undefined,
-          inVoiceAt: undefined,
-          leftAt: undefined,
-          joinedAt: Date.now(),
-        });
-        await clearExtraReaders(ctx, args.sessionId);
-        return (await ctx.db.get(existing._id)) ?? existing;
-      }
-      return existing;
-    }
-
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-    const hasActiveReaderOrWaiting = queue.some(
-      (item) => item.status === "reading" || item.status === "waiting",
-    );
-
-    const insertedId = await ctx.db.insert("queueItems", {
-      sessionId: args.sessionId,
-      userId: viewer._id,
-      position: queue.length > 0 ? queue[queue.length - 1].position + 1 : 0,
-      status: hasActiveReaderOrWaiting ? "waiting" : "reading",
-      isSkipped: false,
-      skipReason: undefined,
-      joinedAt: Date.now(),
-      joinedVia: "website",
-    });
-
-    const inserted = await ctx.db.get(insertedId);
-
-    if (!inserted) {
-      throw new ConvexError("Failed to create queue entry.");
-    }
-
-    await clearExtraReaders(ctx, args.sessionId);
-
-    return inserted;
+    return (await enterQueue(ctx, args.sessionId, viewer._id, { via: "website" })).item;
   },
 });
 
@@ -313,42 +137,14 @@ export const leaveQueueServer = mutation({
       );
     }
 
-    const existing = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", viewer._id),
-      )
-      .unique();
+    const existing = await queueItemOf(ctx, args.sessionId, viewer._id);
 
     if (!existing) {
       return null;
     }
 
-    const wasReader = existing.status === "reading";
     await ctx.db.delete(existing._id);
-    await normalizeQueuePositions(ctx, args.sessionId);
-
-    if (wasReader) {
-      let nextReaderId = await setNextReader(ctx, args.sessionId);
-
-      if (!nextReaderId && session.isRepeatEnabled !== false) {
-        await resetQueueForRepeat(ctx, args.sessionId);
-        nextReaderId = await setNextReader(ctx, args.sessionId);
-      }
-
-      if (nextReaderId) {
-        const nextItem = await ctx.db.get(nextReaderId);
-        if (nextItem) {
-          await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-            userId: nextItem.userId,
-            bookTitle: session.bookTitle,
-            sessionId: args.sessionId,
-          });
-        }
-      }
-    }
-
-    await clearExtraReaders(ctx, args.sessionId);
+    await passTurnOn(ctx, session);
 
     return existing._id;
   },
@@ -373,12 +169,7 @@ export const skipMyTurnServer = mutation({
       );
     }
 
-    const existing = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", viewer._id),
-      )
-      .unique();
+    const existing = await queueItemOf(ctx, args.sessionId, viewer._id);
 
     if (!existing) {
       throw new ConvexError("Queue entry not found.");
@@ -389,27 +180,7 @@ export const skipMyTurnServer = mutation({
     }
 
     await endTurnOf(ctx, session, existing);
-
-    let nextReaderId = await setNextReader(ctx, args.sessionId, existing.position);
-    await normalizeQueuePositions(ctx, args.sessionId);
-    await clearExtraReaders(ctx, args.sessionId);
-
-    if (!nextReaderId && session.isRepeatEnabled !== false) {
-      await resetQueueForRepeat(ctx, args.sessionId);
-      nextReaderId = await setNextReader(ctx, args.sessionId);
-      await clearExtraReaders(ctx, args.sessionId);
-    }
-
-    if (nextReaderId) {
-      const nextItem = await ctx.db.get(nextReaderId);
-      if (nextItem) {
-        await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-          userId: nextItem.userId,
-          bookTitle: session.bookTitle,
-          sessionId: args.sessionId,
-        });
-      }
-    }
+    await passTurnOn(ctx, session);
 
     return existing._id;
   },
@@ -420,9 +191,7 @@ export const skipMyTurnServer = mutation({
  * When a turn finishes and the room follows a part of the book, the part moves on.
  */
 export async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
-  const sessionId = session._id;
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-  const currentReader = queue.find((item) => item.status === "reading");
+  const currentReader = (await queueOf(ctx, session._id)).find((item) => item.status === "reading");
 
   if (currentReader) {
     // The finished turn counts for the reader: one point per paragraph (EPUB) or page (PDF).
@@ -434,32 +203,7 @@ export async function advanceTurn(ctx: MutationCtx, session: Doc<"sessions">) {
     await stepPassageAfterTurn(ctx, session);
   }
 
-  let nextReaderId = await setNextReader(
-    ctx,
-    sessionId,
-    currentReader ? currentReader.position : -1,
-  );
-  await normalizeQueuePositions(ctx, sessionId);
-  await clearExtraReaders(ctx, sessionId);
-
-  if (!nextReaderId && session.isRepeatEnabled !== false) {
-    await resetQueueForRepeat(ctx, sessionId);
-    nextReaderId = await setNextReader(ctx, sessionId);
-    await clearExtraReaders(ctx, sessionId);
-  }
-
-  if (nextReaderId) {
-    const nextItem = await ctx.db.get(nextReaderId);
-    if (nextItem) {
-      await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-        userId: nextItem.userId,
-        bookTitle: session.bookTitle,
-        sessionId,
-      });
-    }
-  }
-
-  return nextReaderId;
+  return (await passTurnOn(ctx, session))?._id ?? null;
 }
 
 export const advanceQueueServer = mutation({
@@ -498,12 +242,7 @@ export const finishMyTurnServer = mutation({
     const viewer = await upsertViewerProfile(ctx);
     await getParticipantBySessionAndUserOrThrow(ctx, args.sessionId, viewer._id);
 
-    const item = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", viewer._id),
-      )
-      .unique();
+    const item = await queueItemOf(ctx, args.sessionId, viewer._id);
 
     if (item?.status !== "reading") {
       throw new ConvexError("It isn't your turn right now.");
@@ -543,44 +282,7 @@ export const addUserToQueueServer = mutation({
       throw new ConvexError("Target user is not a participant.");
     }
 
-    await normalizeQueuePositions(ctx, args.sessionId);
-
-    const existing = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", args.targetUserId),
-      )
-      .unique();
-
-    if (existing) {
-      return existing;
-    }
-
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-    const hasActiveReaderOrWaiting = queue.some(
-      (item) => item.status === "reading" || item.status === "waiting",
-    );
-
-    const insertedId = await ctx.db.insert("queueItems", {
-      sessionId: args.sessionId,
-      userId: args.targetUserId,
-      position: queue.length > 0 ? queue[queue.length - 1].position + 1 : 0,
-      status: hasActiveReaderOrWaiting ? "waiting" : "reading",
-      isSkipped: false,
-      skipReason: undefined,
-      joinedAt: Date.now(),
-      joinedVia: "website",
-    });
-
-    const inserted = await ctx.db.get(insertedId);
-
-    if (!inserted) {
-      throw new ConvexError("Failed to create queue entry.");
-    }
-
-    await clearExtraReaders(ctx, args.sessionId);
-
-    return inserted;
+    return (await enterQueue(ctx, args.sessionId, args.targetUserId, { via: "website" })).item;
   },
 });
 
@@ -604,42 +306,14 @@ export const removeFromQueueServer = mutation({
       throw new ConvexError("Only host or moderator can remove participants from queue.");
     }
 
-    const existing = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", args.targetUserId),
-      )
-      .unique();
+    const existing = await queueItemOf(ctx, args.sessionId, args.targetUserId);
 
     if (!existing) {
       return null;
     }
 
-    const wasReader = existing.status === "reading";
     await ctx.db.delete(existing._id);
-    await normalizeQueuePositions(ctx, args.sessionId);
-
-    if (wasReader) {
-      let nextReaderId = await setNextReader(ctx, args.sessionId);
-
-      if (!nextReaderId && session.isRepeatEnabled !== false) {
-        await resetQueueForRepeat(ctx, args.sessionId);
-        nextReaderId = await setNextReader(ctx, args.sessionId);
-      }
-
-      if (nextReaderId) {
-        const nextItem = await ctx.db.get(nextReaderId);
-        if (nextItem) {
-          await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-            userId: nextItem.userId,
-            bookTitle: session.bookTitle,
-            sessionId: args.sessionId,
-          });
-        }
-      }
-    }
-
-    await clearExtraReaders(ctx, args.sessionId);
+    await passTurnOn(ctx, session);
 
     return existing._id;
   },
@@ -654,38 +328,21 @@ export async function skipForNextCycles(
   ctx: MutationCtx,
   session: Doc<"sessions">,
   queueItem: Doc<"queueItems">,
-  reason?: string,
 ) {
   if (queueItem.status === "reading") {
-    await endTurnOf(ctx, session, queueItem, { isSkipped: true, skipReason: reason });
-
-    let nextReaderId = await setNextReader(ctx, session._id, queueItem.position);
-    await normalizeQueuePositions(ctx, session._id);
-    await clearExtraReaders(ctx, session._id);
-
-    if (!nextReaderId && session.isRepeatEnabled !== false) {
-      await resetQueueForRepeat(ctx, session._id);
-      nextReaderId = await setNextReader(ctx, session._id);
-      await clearExtraReaders(ctx, session._id);
-    }
-
-    if (nextReaderId) {
-      const nextItem = await ctx.db.get(nextReaderId);
-      if (nextItem) {
-        await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-          userId: nextItem.userId,
-          bookTitle: session.bookTitle,
-          sessionId: session._id,
-        });
-      }
-    }
+    await endTurnOf(ctx, session, queueItem, { isSkipped: true, skipReason: undefined });
+    await passTurnOn(ctx, session);
     return;
   }
 
-  await ctx.db.patch(queueItem._id, { isSkipped: true, skipReason: reason });
-  await clearExtraReaders(ctx, session._id);
+  await ctx.db.patch(queueItem._id, { isSkipped: true, skipReason: undefined });
+  await settleQueue(ctx, session._id);
 }
 
+/**
+ * Puts someone whose turns pass by back in turn, at the place they kept. The site no longer
+ * lets people set that mark; pages opened before that still ask for it, so they are told.
+ */
 export const setMySkipTagServer = mutation({
   args: {
     sessionId: v.id("sessions"),
@@ -708,25 +365,14 @@ export const setMySkipTagServer = mutation({
       );
     }
 
-    const queueItem = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) =>
-        q.eq("sessionId", args.sessionId).eq("userId", viewer._id),
-      )
-      .unique();
+    const queueItem = await queueItemOf(ctx, args.sessionId, viewer._id);
 
     if (!queueItem) {
       throw new ConvexError("Join queue first.");
     }
 
-    const normalizedReason = args.reason?.trim();
-    const nextReason = args.isSkipped
-      ? (normalizedReason ? normalizedReason.slice(0, SKIP_REASON_MAX_LENGTH) : undefined)
-      : undefined;
-
     if (args.isSkipped) {
-      await skipForNextCycles(ctx, session, queueItem, nextReason);
-      return { isSkipped: true, reason: nextReason };
+      throw new ConvexError("Skip me for now is gone. Leave the queue instead, and join again when you want to read.");
     }
 
     await ctx.db.patch(queueItem._id, {
@@ -734,7 +380,7 @@ export const setMySkipTagServer = mutation({
       skipReason: undefined,
     });
 
-    await clearExtraReaders(ctx, args.sessionId);
+    await settleQueue(ctx, args.sessionId);
 
     return {
       isSkipped: false,
@@ -761,16 +407,13 @@ export const seenOnSessionPageServer = mutation({
     if (!session || session.status !== "active") return null;
     const profile = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
     if (!profile) return null;
-    const item = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-      .unique();
+    const item = await queueItemOf(ctx, sessionId, profile._id);
     if (!item || item.leftAt || item.status === "done") return null;
     const now = Date.now();
     // Away only because the page went quiet (never seen in voice): back in turn now.
     if (item.awaySince && !item.inVoiceAt) {
       await ctx.db.patch(item._id, { awaySince: undefined, pageSeenAt: now });
-      await clearExtraReaders(ctx, sessionId);
+      await settleQueue(ctx, sessionId);
       return null;
     }
     if (!item.pageSeenAt || now - item.pageSeenAt > PAGE_SEEN_WRITE_MS) {
@@ -788,7 +431,8 @@ export const getQueueServer = query({
     await getViewerProfileForQuery(ctx);
     const session = await getSessionByIdOrThrow(ctx, args.sessionId);
 
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
+    // In turn order, as the Discord message has it.
+    const queue = await queueOf(ctx, args.sessionId);
     const streaks = new Map(
       await Promise.all(
         queue.map(async (item) => [item.userId, await liveStreak(ctx, session, item.userId, (item.turnsRead ?? 0) > 0)] as const),
@@ -807,7 +451,7 @@ export const getQueueServer = query({
     );
     const usersById = new Map(users.filter(([, user]) => Boolean(user)));
 
-    return queue.map((item) => {
+    return queue.map((item, position) => {
       const user = usersById.get(item.userId);
 
       return {
@@ -815,7 +459,7 @@ export const getQueueServer = query({
         userId: item.userId,
         name: getProfileDisplayName(user) ?? "Unknown reader",
         image: getProfileDisplayImage(user),
-        position: item.position,
+        position,
         status: item.status,
         isSkipped: Boolean(item.isSkipped),
         skipReason: item.skipReason,
@@ -850,37 +494,14 @@ export const reorderQueueServer = mutation({
       throw new ConvexError("Only host or moderator can reorder queue.");
     }
 
-    const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-
-    // People who left the voice channel are hidden from the list; they keep their
-    // record and go after everyone the host ordered.
-    const listed = new Set(args.orderedUserIds.map((id) => id.toString()));
-    const orderedUserIds = [
-      ...args.orderedUserIds,
-      ...queue.filter((item) => item.awaySince && !listed.has(item.userId.toString())).map((item) => item.userId),
-    ];
-
-    if (orderedUserIds.length !== queue.length) {
-      throw new ConvexError("Reorder list must contain all queue members.");
+    const queue = await queueOf(ctx, args.sessionId);
+    const place = new Map(args.orderedUserIds.map((userId, index) => [userId, index]));
+    // Whoever the host's list doesn't have goes after it, in the order they were: people who
+    // are away, and anyone who joined while the host was moving a row.
+    for (const [index, item] of queue.entries()) {
+      await ctx.db.patch(item._id, { position: place.get(item.userId) ?? place.size + index });
     }
-
-    const queueByUser = new Map(
-      queue.map((item) => [item.userId.toString(), item]),
-    );
-
-    for (let i = 0; i < orderedUserIds.length; i++) {
-      const item = queueByUser.get(orderedUserIds[i].toString());
-
-      if (!item) {
-        throw new ConvexError("User not found in queue.");
-      }
-
-      if (item.position !== i) {
-        await ctx.db.patch(item._id, { position: i });
-      }
-    }
-
-    await scheduleBoardRefresh(ctx, args.sessionId);
+    await settleQueue(ctx, args.sessionId);
     return true;
   },
 });
@@ -922,28 +543,12 @@ export const hostSkipTurnServer = mutation({
 
 /** The body of the host's Skip, also used by the host controls in Discord. */
 export async function skipTurnOf(ctx: MutationCtx, session: Doc<"sessions">, targetUserId: Id<"profiles">) {
-  const sessionId = session._id;
-  const item = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", targetUserId))
-    .unique();
+  const item = await queueItemOf(ctx, session._id, targetUserId);
   if (!item || item.status === "done") return null;
 
-  const wasReading = item.status === "reading";
   await endTurnOf(ctx, session, item);
-  if (wasReading) {
-    let nextReaderId = await setNextReader(ctx, sessionId, item.position);
-    await normalizeQueuePositions(ctx, sessionId);
-    await clearExtraReaders(ctx, sessionId);
-    if (!nextReaderId && session.isRepeatEnabled !== false) {
-      await resetQueueForRepeat(ctx, sessionId);
-      nextReaderId = await setNextReader(ctx, sessionId);
-      await clearExtraReaders(ctx, sessionId);
-    }
-    await notifyTurn(ctx, session, nextReaderId);
-  } else {
-    await clearExtraReaders(ctx, sessionId);
-  }
+  if (item.status === "reading") await passTurnOn(ctx, session);
+  else await settleQueue(ctx, session._id);
   return item._id;
 }
 
@@ -969,11 +574,11 @@ export const hostPostponeServer = mutation({
  */
 export async function postponeOf(ctx: MutationCtx, session: Doc<"sessions">, targetUserId: Id<"profiles">) {
   const sessionId = session._id;
-  await normalizeQueuePositions(ctx, sessionId);
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
+  await settleQueue(ctx, sessionId);
+  const queue = await queueOf(ctx, sessionId);
   const item = queue.find((entry) => entry.userId === targetUserId);
   if (!item || item.status === "done") return null;
-  const next = queue.find((entry) => entry.position > item.position && canBeSelectedAsReader(entry));
+  const next = queue.find((entry) => entry.position > item.position && canReadNext(entry));
   if (!next) return "nobody_after" as const;
 
   await ctx.db.patch(item._id, { position: next.position });
@@ -983,6 +588,6 @@ export async function postponeOf(ctx: MutationCtx, session: Doc<"sessions">, tar
     await ctx.db.patch(next._id, { status: "reading" });
     await notifyTurn(ctx, session, next._id);
   }
-  await clearExtraReaders(ctx, sessionId);
+  await settleQueue(ctx, sessionId);
   return item._id;
 }

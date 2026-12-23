@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import {
   internalAction,
@@ -19,26 +19,27 @@ import {
 import { assertHost } from "./lib/permissions";
 import { discordIdOfAuthUser } from "./lib/voiceGuests";
 import { botConfig, callBot } from "./lib/auraBot";
-import { boardRowOf, scheduleBoardRefresh } from "./lib/queueBoard";
+import { passTurnOn, queueOf, settleQueue } from "./lib/turns";
+import { boardRowOf, scheduleBoardRefresh, voicePeopleNotInQueue } from "./lib/queueBoard";
 
 /**
- * Fills a new session's queue from its host's Discord voice channel.
+ * Follows a session's Discord voice channel, so its people can join the queue.
  *
  * Signing in with Discord only shows BookJourney the host's own account, not
  * who is in their voice channel. The Aura bot (aurafocus.life) follows voice
- * channels in its servers, so BookJourney asks it. People with a BookJourney
- * account (signed in with that Discord account) join the session and the
- * queue; the others are kept as voice guests, who join the queue as soon as
- * they sign in with Discord and open the session. The bot then posts who was
- * added in the voice channel's chat, signed "Provided by BookJourney".
+ * channels in its servers, so BookJourney asks it. Nobody is put in the queue
+ * by being in the channel: they press Join the queue under the bot's message
+ * there, or join on the session page. Everyone in the channel is kept as a
+ * voice guest, who may join the session and is listed as not in the queue
+ * until they do. The bot then posts the live queue in the voice channel's chat.
  *
  * While the session runs, the same channel is checked again every 20 seconds.
  * Someone who leaves it is hidden at once, and taken out of the queue (as if they
  * pressed Leave the queue) when they are still gone 45 seconds later; what they
  * read stays recorded. A reader with a Discord account who never shows up in the
- * channel is taken out two minutes after joining. New people are added. When the
- * host steps out, the channel the queue message is in is checked instead, so the
- * message and the queue stay as they are.
+ * channel is taken out two minutes after joining. When the host steps out, the
+ * channel the queue message is in is checked instead, so the message and the
+ * queue stay as they are.
  *
  * Env (Convex): AURA_BOT_SECRET (same value as BOOKJOURNEY_BOT_SECRET on the
  * Aura site). Optional: AURA_BOT_URL (default https://aurafocus.life). The
@@ -118,37 +119,6 @@ export const setVoiceStatusInternal = internalMutation({
   },
 });
 
-export async function appendToQueue(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-  userId: Id<"profiles">,
-  joinedVia: "voice" | "discord" = "voice",
-) {
-  const existing = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", userId))
-    .unique();
-  if (existing) return;
-  const queue = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-    .order("asc")
-    .collect();
-  const hasActiveReaderOrWaiting = queue.some(
-    (item) => item.status === "reading" || item.status === "waiting",
-  );
-  await ctx.db.insert("queueItems", {
-    sessionId,
-    userId,
-    position: queue.length > 0 ? queue[queue.length - 1].position + 1 : 0,
-    status: hasActiveReaderOrWaiting ? "waiting" : "reading",
-    isSkipped: false,
-    skipReason: undefined,
-    joinedAt: Date.now(),
-    joinedVia,
-  });
-}
-
 /**
  * Readers seen in the voice channel are marked present; readers who were seen there
  * before and are gone now are marked away. Away readers keep their queue entry, so
@@ -157,21 +127,15 @@ export async function appendToQueue(
  */
 async function markPresence(
   ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-  hostId: Id<"profiles">,
+  session: Doc<"sessions">,
   present: Set<Id<"profiles">>,
   now: number,
-  repeat: boolean,
 ): Promise<boolean> {
   let changed = false;
-  const queue = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-    .order("asc")
-    .collect();
-  let leftReader: (typeof queue)[number] | null = null;
+  const queue = await queueOf(ctx, session._id);
+  let readerLeft = false;
   for (const item of queue) {
-    if (item.userId === hostId) continue;
+    if (item.userId === session.createdBy) continue;
     // Left with the Discord button: staying in the channel doesn't put them back.
     // Whether they are still in it is kept, so the Discord queue can say "not in the queue".
     if (item.leftAt) {
@@ -211,7 +175,7 @@ async function markPresence(
         // page has gone quiet, they are passed over (the turn moves on if it was theirs).
         if (item.pageSeenAt && now - item.pageSeenAt > PAGE_QUIET_MS) {
           await ctx.db.patch(item._id, item.status === "reading" ? { status: "waiting", awaySince: now } : { awaySince: now });
-          if (item.status === "reading") leftReader = item;
+          if (item.status === "reading") readerLeft = true;
           changed = true;
         }
         continue;
@@ -222,44 +186,29 @@ async function markPresence(
         leftAt: now,
       });
       changed = true;
-      if (item.status === "reading") leftReader = item;
+      if (item.status === "reading") readerLeft = true;
       continue;
     }
     if (item.status === "reading") {
       await ctx.db.patch(item._id, { status: "waiting", awaySince: now });
-      leftReader = item;
+      readerLeft = true;
     } else {
       await ctx.db.patch(item._id, { awaySince: now });
     }
     changed = true;
   }
-  // Nothing moved: the queue below is as it was, so there is no reader to hand on to.
   if (!changed) return false;
 
-  const fresh = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-    .order("asc")
-    .collect();
-  if (fresh.some((item) => item.status === "reading")) return true;
-  const free = (item: (typeof fresh)[number]) =>
-    item.status === "waiting" && !item.isSkipped && !item.awaySince;
-  const after = leftReader ? leftReader.position : -1;
-  let next = fresh.find((item) => free(item) && item.position > after) ?? fresh.find(free);
-  // With repeat on, a round that ran out starts again rather than leaving nobody reading.
-  if (!next && leftReader && repeat) {
-    for (const item of fresh) {
-      if (item.status === "done") await ctx.db.patch(item._id, { status: "waiting" });
-    }
-    next = fresh.find((item) => item.status === "done" && !item.isSkipped && !item.awaySince);
-  }
-  if (next && leftReader) await ctx.db.patch(next._id, { status: "reading" });
+  // Someone who came back is in turn again; a reader who left hands the turn on.
+  if (readerLeft) await passTurnOn(ctx, session);
+  else await settleQueue(ctx, session._id);
   return true;
 }
 
 /**
- * Adds the voice channel's people: BookJourney accounts become readers in the
- * queue, the rest are kept as voice guests. Returns who went where, by Discord id.
+ * Writes down who is in the voice channel now. It never puts anyone in the
+ * queue; it only marks the readers who joined as here or away. Returns who has
+ * no BookJourney account, by Discord id.
  */
 export const applyVoiceRoomInternal = internalMutation({
   args: {
@@ -271,16 +220,15 @@ export const applyVoiceRoomInternal = internalMutation({
     // A repeat check: only counts as current while its token is the session's.
     isSync: v.optional(v.boolean()),
   },
-  returns: v.object({ added: v.array(v.string()), notOnBookJourney: v.array(v.string()) }),
+  returns: v.object({ notOnBookJourney: v.array(v.string()) }),
   handler: async (ctx, { sessionId, members, syncToken, isSync }) => {
     const session = await ctx.db.get(sessionId);
-    if (!session || session.status !== "active") return { added: [], notOnBookJourney: [] };
-    if (isSync && session.voiceRoom?.syncToken !== syncToken) return { added: [], notOnBookJourney: [] };
+    if (!session || session.status !== "active") return { notOnBookJourney: [] };
+    if (isSync && session.voiceRoom?.syncToken !== syncToken) return { notOnBookJourney: [] };
     const now = Date.now();
     const presentProfiles = new Set<Id<"profiles">>();
     const presentDiscordIds = new Set<string>();
 
-    const added: string[] = [];
     const notOnBookJourney: string[] = [];
     // Each check runs every 20 seconds. Writing only what changed keeps every open
     // page that reads this session from being sent the same data again.
@@ -298,29 +246,8 @@ export const applyVoiceRoomInternal = internalMutation({
       if (profile) {
         presentProfiles.add(profile._id);
         if (profile._id === session.createdBy) continue;
-        const participant = await ctx.db
-          .query("participants")
-          .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-          .unique();
-        if (!participant) {
-          await ctx.db.insert("participants", {
-            sessionId,
-            userId: profile._id,
-            role: "reader",
-            joinedAt: Date.now(),
-          });
-          changed = true;
-        }
-        const before = await ctx.db
-          .query("queueItems")
-          .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-          .unique();
-        await appendToQueue(ctx, sessionId, profile._id);
-        if (!before) {
-          added.push(member.discordUserId);
-          changed = true;
-        }
-        continue;
+      } else {
+        notOnBookJourney.push(member.discordUserId);
       }
 
       const guest = await ctx.db
@@ -344,12 +271,11 @@ export const applyVoiceRoomInternal = internalMutation({
           addedAt: Date.now(),
         });
       }
-      notOnBookJourney.push(member.discordUserId);
     }
 
-    if (await markPresence(ctx, sessionId, session.createdBy, presentProfiles, now, session.isRepeatEnabled !== false)) changed = true;
+    if (await markPresence(ctx, session, presentProfiles, now)) changed = true;
 
-    // Voice guests who left the channel are no longer waiting to sign in.
+    // Only people in the channel now are voice guests.
     const guests = await ctx.db
       .query("sessionVoiceGuests")
       .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
@@ -366,25 +292,24 @@ export const applyVoiceRoomInternal = internalMutation({
       isSync &&
       last?.status === "added" &&
       last.syncToken === syncToken &&
-      added.length === 0 &&
       last.notOnBookJourney === notOnBookJourney.length;
-    if (sameStatus && !changed) return { added, notOnBookJourney };
+    if (sameStatus && !changed) return { notOnBookJourney };
 
     await ctx.db.patch(sessionId, {
       voiceRoom: {
         status: "added",
-        added: isSync ? (session.voiceRoom?.added ?? 0) + added.length : added.length,
+        added: 0,
         notOnBookJourney: notOnBookJourney.length,
         at: now,
         syncToken,
       },
     });
     if (changed || !isSync) await scheduleBoardRefresh(ctx, sessionId);
-    return { added, notOnBookJourney };
+    return { notOnBookJourney };
   },
 });
 
-/** Asks the Aura bot for the host's voice channel and adds its people. Runs after a session starts. */
+/** Asks the Aura bot for the host's voice channel and posts the live queue there. Runs after a session starts. */
 export const fillFromVoiceRoom = internalAction({
   args: { sessionId: v.id("sessions") },
   returns: v.null(),
@@ -428,7 +353,7 @@ export const fillFromVoiceRoom = internalAction({
         discordUserId: host.discordUserId,
         bookTitle: host.bookTitle,
         sessionUrl: `${config.site}/s/${sessionId}`,
-        added: result.added,
+        added: [],
         notOnBookJourney: result.notOnBookJourney,
         board: current.board,
         existing: current.existing ?? undefined,
@@ -447,7 +372,7 @@ export const fillFromVoiceRoom = internalAction({
             : typeof answer?.error === "string" ? answer.error.slice(0, 40) : "unknown",
       });
     } catch (error) {
-      // The queue is filled either way; only the message in Discord is missing.
+      // People can still join on the session page; only the message in Discord is missing.
       console.warn("[voice-room] announce failed:", (error as Error).message);
       await ctx.runMutation(internal.discordBoard.saveAnnouncedInternal, { sessionId, error: "unavailable" });
     }
@@ -575,7 +500,7 @@ export const moveBoardToHost = internalAction({
   },
 });
 
-/** The host asks again, for people who came into the voice channel after the start. */
+/** The host asks again, after coming into a voice channel or when the bot couldn't be reached. */
 export const refreshVoiceRoomServer = mutation({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, { sessionId }) => {
@@ -584,7 +509,7 @@ export const refreshVoiceRoomServer = mutation({
     if (!session || session.status !== "active") throw new Error("Session has ended.");
     await assertHost(ctx, sessionId, viewer._id);
     if (!(await discordIdOfAuthUser(ctx, viewer.authUserId))) {
-      throw new Error("Sign in with Discord to add people from your voice channel.");
+      throw new Error("Sign in with Discord to show the queue in your voice channel.");
     }
     const last = session.voiceRoom;
     if (last?.status === "looking" && Date.now() - last.at < 15_000) return;
@@ -592,7 +517,7 @@ export const refreshVoiceRoomServer = mutation({
   },
 });
 
-/** What the host sees: whether the voice channel was read, and who still has to sign in. */
+/** What the host sees: whether the voice channel was read, and who in it isn't in the queue. */
 export const getVoiceRoomServer = query({
   args: { sessionId: v.id("sessions") },
   handler: async (ctx, { sessionId }) => {
@@ -601,10 +526,8 @@ export const getVoiceRoomServer = query({
     const session = await ctx.db.get(sessionId);
     if (!viewer || !session || session.createdBy !== viewer._id) return null;
     const hostHasDiscord = (await discordIdOfAuthUser(ctx, viewer.authUserId)) !== null;
-    const guests = await ctx.db
-      .query("sessionVoiceGuests")
-      .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
-      .collect();
+    const queue = await queueOf(ctx, sessionId);
+    const guests = await voicePeopleNotInQueue(ctx, session, queue);
     const board = await boardRowOf(ctx, sessionId);
     return {
       hostHasDiscord,

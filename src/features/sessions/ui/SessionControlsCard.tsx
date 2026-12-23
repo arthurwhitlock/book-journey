@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "convex/react";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { PanelSection, PanelSectionHeader, PanelSectionTitle } from "@/components/ui/panel-section";
@@ -62,31 +62,12 @@ export function SessionControlsCard({
     string | null
   >(null);
   const [isVerifyingPasscode, setIsVerifyingPasscode] = useState(false);
-  const [skipReasonDraft, setSkipReasonDraft] = useState("");
-  const [isSavingSkipTag, setIsSavingSkipTag] = useState(false);
-  const [skipTagErrorMessage, setSkipTagErrorMessage] = useState<string | null>(
-    null
-  );
+  const [isComingBack, setIsComingBack] = useState(false);
+  const [comeBackError, setComeBackError] = useState<string | null>(null);
 
   const viewerQueueItem = viewerUserId
     ? safeQueue.find((item) => item.userId === viewerUserId)
     : undefined;
-
-  const isViewerSkipTagged = Boolean(viewerQueueItem?.isSkipped);
-  const viewerQueueItemId = viewerQueueItem?.queueItemId ?? null;
-  const viewerSkipReason = viewerQueueItem?.skipReason ?? "";
-  const viewerSkipState = Boolean(viewerQueueItem?.isSkipped);
-
-  useEffect(() => {
-    if (!viewerQueueItemId) {
-      setSkipReasonDraft("");
-      setSkipTagErrorMessage(null);
-      return;
-    }
-
-    setSkipReasonDraft(viewerSkipReason);
-    setSkipTagErrorMessage(null);
-  }, [viewerQueueItemId, viewerSkipReason, viewerSkipState]);
 
   async function handleJoin() {
     await joinSession({ sessionId });
@@ -135,47 +116,15 @@ export function SessionControlsCard({
     }
   }
 
-  async function handleSkipTagToggle(nextIsSkipped: boolean) {
-    if (!viewerQueueItem) {
-      return;
-    }
-
-    setIsSavingSkipTag(true);
-    setSkipTagErrorMessage(null);
+  async function handleComeBack() {
+    setIsComingBack(true);
+    setComeBackError(null);
     try {
-      await setMySkipTag({
-        sessionId,
-        isSkipped: nextIsSkipped,
-        reason: nextIsSkipped ? skipReasonDraft.trim() || undefined : undefined,
-      });
+      await setMySkipTag({ sessionId, isSkipped: false });
     } catch (error) {
-      const message =
-        userErrorMessage(error, "Failed to update skip tag.");
-      setSkipTagErrorMessage(message);
+      setComeBackError(userErrorMessage(error, "Couldn't put you back in turn. Try again."));
     } finally {
-      setIsSavingSkipTag(false);
-    }
-  }
-
-  async function handleSaveSkipReason() {
-    if (!viewerQueueItem || !isViewerSkipTagged) {
-      return;
-    }
-
-    setIsSavingSkipTag(true);
-    setSkipTagErrorMessage(null);
-    try {
-      await setMySkipTag({
-        sessionId,
-        isSkipped: true,
-        reason: skipReasonDraft.trim() || undefined,
-      });
-    } catch (error) {
-      const message =
-        userErrorMessage(error, "Failed to save skip reason.");
-      setSkipTagErrorMessage(message);
-    } finally {
-      setIsSavingSkipTag(false);
+      setIsComingBack(false);
     }
   }
 
@@ -233,51 +182,17 @@ export function SessionControlsCard({
           </div>
         ) : null}
 
-        {canUseQueueControls &&
-        safeIsCurrentUserParticipant &&
-        viewerQueueItem ? (
+        {/* Only Discord can still set this, so here there is only the way back. */}
+        {canUseQueueControls && safeIsCurrentUserParticipant && viewerQueueItem?.isSkipped ? (
           <div className="space-y-2 border-t border-border pt-4">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-medium text-foreground">Skip me for now</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Stay in the queue, but your turns pass by.
-                </p>
-              </div>
-              <Switch
-                size="default"
-                checked={isViewerSkipTagged}
-                disabled={isSavingSkipTag}
-                onCheckedChange={(checked) => {
-                  void handleSkipTagToggle(checked);
-                }}
-              />
+              <p className="text-sm text-foreground">Your turns pass by for now.</p>
+              <Button type="button" size="sm" disabled={isComingBack} onClick={() => void handleComeBack()}>
+                {isComingBack ? "Saving..." : "Take turns again"}
+              </Button>
             </div>
-            {isViewerSkipTagged ? (
-              <div className="space-y-2">
-                <Input
-                  value={skipReasonDraft}
-                  onChange={(event) => setSkipReasonDraft(event.target.value)}
-                  placeholder="Reason (optional)"
-                  maxLength={240}
-                  disabled={isSavingSkipTag}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    void handleSaveSkipReason();
-                  }}
-                  disabled={isSavingSkipTag}
-                  className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-400/30 dark:text-red-300 dark:hover:bg-red-500/10"
-                >
-                  {isSavingSkipTag ? "Saving..." : "Save reason"}
-                </Button>
-              </div>
-            ) : null}
-            {skipTagErrorMessage ? (
-              <p className="text-xs text-red-500">{skipTagErrorMessage}</p>
+            {comeBackError ? (
+              <p role="alert" className="text-xs text-red-500">{comeBackError}</p>
             ) : null}
           </div>
         ) : null}

@@ -508,7 +508,8 @@ export const QueueList = memo(function QueueList({
           item={item}
           place={index + 1}
           canManageQueue={canManageQueue}
-          canReorder={canReorder}
+          // Whoever reads now stays on top.
+          canReorder={canReorder && item.status !== "reading"}
           onRemove={onRemove}
           onSkipTurn={onSkipTurn}
           onPostpone={onPostpone}

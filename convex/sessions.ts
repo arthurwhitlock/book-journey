@@ -20,6 +20,7 @@ import { internal } from "./_generated/api";
 import { ownEventFor } from "./discordEvents";
 import { hasPlus } from "./lib/plus";
 import { SESSION_LOOKS, sessionLookOf } from "./lib/sessionLook";
+import { enterQueue, passTurnOn, queueItemOf, queueOf } from "./lib/turns";
 import {
   buildSessionInviteCodeFromSessionId,
   normalizeSessionInviteCode,
@@ -165,93 +166,16 @@ async function clearPasscodeGrantsForSession(
   await Promise.all(grants.map((grant) => ctx.db.delete(grant._id)));
 }
 
-async function getQueueItemBySessionAndUser(
-  ctx: MutationCtx | QueryCtx,
-  sessionId: Id<"sessions">,
-  userId: Id<"profiles">,
-) {
-  return ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_userId", (q) =>
-      q.eq("sessionId", sessionId).eq("userId", userId),
-    )
-    .unique();
-}
-
-async function getQueueItemsByPosition(
-  ctx: MutationCtx | QueryCtx,
-  sessionId: Id<"sessions">,
-) {
-  return ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-    .order("asc")
-    .collect();
-}
-
-async function normalizeQueuePositions(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-) {
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-
-  for (let index = 0; index < queue.length; index += 1) {
-    if (queue[index].position !== index) {
-      await ctx.db.patch(queue[index]._id, {
-        position: index,
-      });
-    }
-  }
-}
-
-async function ensureSingleReader(
-  ctx: MutationCtx,
-  sessionId: Id<"sessions">,
-) {
-  const queue = await getQueueItemsByPosition(ctx, sessionId);
-  const readers = queue.filter((item) => item.status === "reading");
-
-  if (readers.length === 0) {
-    const nextWaiting = queue.find(
-      (item) => item.status === "waiting" && !item.isSkipped && !item.awaySince,
-    );
-
-    if (nextWaiting) {
-      await ctx.db.patch(nextWaiting._id, {
-        status: "reading",
-      });
-    }
-
-    return;
-  }
-
-  if (readers.length === 1) {
-    return;
-  }
-
-  for (let index = 1; index < readers.length; index += 1) {
-    await ctx.db.patch(readers[index]._id, {
-      status: "waiting",
-    });
-  }
-}
-
+/** Takes someone who leaves the session out of its queue too; if it was their turn, it passes on. */
 async function removeUserFromQueueForSession(
   ctx: MutationCtx,
-  sessionId: Id<"sessions">,
+  session: Doc<"sessions">,
   userId: Id<"profiles">,
 ) {
-  const queueItem = await getQueueItemBySessionAndUser(ctx, sessionId, userId);
-
-  if (!queueItem) {
-    return null;
-  }
-
+  const queueItem = await queueItemOf(ctx, session._id, userId);
+  if (!queueItem) return;
   await ctx.db.delete(queueItem._id);
-  await normalizeQueuePositions(ctx, sessionId);
-  await ensureSingleReader(ctx, sessionId);
-
-  return queueItem._id;
+  if (session.status === "active") await passTurnOn(ctx, session);
 }
 
 function sanitizeSession(session: {
@@ -303,7 +227,7 @@ async function assertJoinAccessForViewer(
     return;
   }
 
-  // The host's voice channel brought this Discord account in.
+  // People in the host's voice channel may join without a passcode or an approval.
   const viewer = await ctx.db.get(viewerId);
   if (viewer && (await isVoiceGuest(ctx, sessionId, viewer.authUserId))) {
     return;
@@ -417,8 +341,8 @@ export const createSessionServer = mutation({
       joinedAt: Date.now(),
     });
 
-    // Hosts who signed in with Discord: the Aura bot adds the people in their
-    // voice channel to the queue (convex/voiceRoom.ts). Does nothing otherwise.
+    // Hosts who signed in with Discord: the Aura bot posts the live queue in their
+    // voice channel, where people can join it (convex/voiceRoom.ts). Does nothing otherwise.
     await ctx.scheduler.runAfter(0, internal.voiceRoom.fillFromVoiceRoom, { sessionId });
 
     return sessionId;
@@ -448,7 +372,7 @@ export const listMySessionsServer = query({
             .query("participants")
             .withIndex("by_sessionId", (q) => q.eq("sessionId", session._id))
             .collect(),
-          getQueueItemsByPosition(ctx, session._id),
+          queueOf(ctx, session._id),
         ]);
         const currentReader = queue.find((item) => item.status === "reading");
         const currentReaderProfile = currentReader
@@ -492,7 +416,7 @@ export async function endSessionNow(ctx: MutationCtx, session: Doc<"sessions">) 
     sessionId: args.sessionId,
   });
 
-  const queue = await getQueueItemsByPosition(ctx, args.sessionId);
+  const queue = await queueOf(ctx, args.sessionId);
 
   // Whoever is reading when the host ends the session gets that turn counted too.
   const read = session.passage ? Math.max(0, session.passage.end - session.passage.start + 1) : 0;
@@ -562,7 +486,7 @@ export const leaveSessionServer = mutation({
     }
 
     await ctx.db.delete(participant._id);
-    await removeUserFromQueueForSession(ctx, args.sessionId, viewer._id);
+    await removeUserFromQueueForSession(ctx, session, viewer._id);
 
     return participant._id;
   },
@@ -619,7 +543,7 @@ export const getSessionByIdServer = query({
       accessType: sessionAccessType,
       isPasscodeProtected,
       hasPasscodeAccess,
-      // Someone the host's Discord voice channel brought in may join a private session.
+      // Someone in the host's Discord voice channel may join a private session.
       viewerJoinRequestStatus:
         (viewerJoinRequest?.status as JoinRequestStatus | undefined) ??
         (sessionAccessType === "private" &&
@@ -691,28 +615,8 @@ export const joinSessionServer = mutation({
 
     // Auto-queue: non-host participants are automatically added to queue
     if (role !== "host" && session.status === "active") {
-      const existingQueueItem = await getQueueItemBySessionAndUser(
-        ctx,
-        args.sessionId,
-        viewer._id,
-      );
-
-      if (!existingQueueItem) {
-        const queue = await getQueueItemsByPosition(ctx, args.sessionId);
-        const hasActiveReaderOrWaiting = queue.some(
-          (item) => item.status === "reading" || item.status === "waiting",
-        );
-
-        await ctx.db.insert("queueItems", {
-          sessionId: args.sessionId,
-          userId: viewer._id,
-          position: queue.length > 0 ? queue[queue.length - 1].position + 1 : 0,
-          status: hasActiveReaderOrWaiting ? "waiting" : "reading",
-          isSkipped: false,
-          skipReason: undefined,
-          joinedAt: Date.now(),
-        });
-      }
+      const queued = await queueItemOf(ctx, args.sessionId, viewer._id);
+      if (!queued) await enterQueue(ctx, args.sessionId, viewer._id, {});
     }
 
     return participant;
@@ -1373,7 +1277,7 @@ export const kickParticipantServer = mutation({
     }
 
     // Remove from queue first
-    await removeUserFromQueueForSession(ctx, args.sessionId, args.targetUserId);
+    await removeUserFromQueueForSession(ctx, session, args.targetUserId);
 
     // Remove participant
     await ctx.db.delete(target._id);

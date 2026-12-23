@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { PanelSection, PanelSectionHeader, PanelSectionTitle } from "@/components/ui/panel-section";
 import { getInitials } from "@/lib/formatters";
 import type { QueueItem } from "@/features/queue/types";
+import { canReadNext } from "../../../../convex/lib/turnOrder";
 
 type QueueStatusBarProps = {
   queue: QueueItem[];
@@ -39,15 +40,8 @@ export const QueueStatusBar = memo(function QueueStatusBar({
   const { currentReader, nextReader, viewerQueueItem, totalInQueue, isViewerReading, viewerPlace } =
     useMemo(() => {
       const cr = queue.find((item) => item.status === "reading");
-      // Turns go round in queue order, starting after whoever is reading now.
-      const waiting = queue
-        .filter((item) => item.status === "waiting" && !item.isSkipped)
-        .sort((a, b) => a.position - b.position);
-      const pivot = cr?.position ?? -1;
-      const lineUp = [
-        ...waiting.filter((item) => item.position > pivot),
-        ...waiting.filter((item) => item.position <= pivot),
-      ];
+      // The queue comes in turn order, the reader first.
+      const lineUp = queue.filter(canReadNext);
       const vqi = viewerUserId
         ? queue.find((item) => item.userId === viewerUserId)
         : undefined;
