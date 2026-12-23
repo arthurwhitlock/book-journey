@@ -20,6 +20,7 @@ import {
   rangeOfText,
   rangeOfWords,
   samePassage,
+  sentenceAfter,
 } from "../lib/passage";
 import {
   type HighlightInk,
@@ -1297,8 +1298,10 @@ export function EpubView({
       },
       getVisibleStart: async () => {
         const start = (await pageOnScreen())?.start;
+        if (!start) return null;
         // The page can start after the last paragraph, such as at a picture.
-        return start ? { section: start.section, start: start.block } : null;
+        const sentence = sentenceAfter(await chapterBlocks(start.section), start.block, start.letter);
+        return { section: start.section, start: start.block, sentence };
       },
     }),
     // these only read refs

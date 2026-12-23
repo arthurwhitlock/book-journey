@@ -9,30 +9,21 @@ import {
   Check,
   CloudDownload,
   Loader2,
-  LocateFixed,
-  Maximize2,
-  Minus,
   MousePointerClick,
-  Plus,
   RotateCcw,
-  Settings2,
   SkipForward,
   TriangleAlert,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
   DropdownMenuCheckboxItem,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { canReadNext, nextInTurn } from "../../../../convex/lib/turnOrder";
@@ -52,9 +43,9 @@ import {
 import { wordKey } from "../lib/wordSelection";
 import { PresentQueuePanel } from "./PresentQueuePanel";
 import { RelatedShelfBookButton, ShelfBookList, useShelfBookPicker } from "./ShelfBookPicker";
+import { keepOpen, PartItems, PickHint, type TurnAction, TurnBar } from "./TurnBar";
 import { TurnFocusView } from "./TurnFocusView";
 import type { SelectedWord } from "./types";
-import { HIDES_WHEN_IDLE } from "./useIdleControls";
 import { usePartFullScreen } from "./usePartFullScreen";
 
 type QueueEntry = {
@@ -486,20 +477,12 @@ export function SessionReader({
         ? `${wordCount} ${wordCount === 1 ? "word" : "words"}`
         : null
     : null;
-  // One step shorter or longer for each reader's part: pages for a PDF, words for an EPUB.
-  const partSize = isPdf
-    ? { now: passageSize, step: 1, min: 1, max: 20, unit: "page" }
-    : { now: partWords, step: 50, min: 50, max: 600, unit: "word" };
-  const partSizeText = `${isPdf ? "" : "About "}${partSize.now} ${partSize.unit}${partSize.now === 1 ? "" : "s"} per turn`;
-  const partStepText = isPdf ? "One page" : `${partSize.step} words`;
-  const changePartSize = (direction: -1 | 1) => {
-    const size = Math.min(partSize.max, Math.max(partSize.min, partSize.now + direction * partSize.step));
+  const changePartSize = (size: number) =>
     void run(
       "size",
       () => setSettings({ sessionId, ...(isPdf ? { passageSize: size } : { passageWords: size }) }),
       "The part size couldn't change.",
     );
-  };
 
   const canShare = isHostOrMod && !isSessionEnded && Boolean(openedBook);
   const shareLabel = !sharedBook
@@ -511,25 +494,24 @@ export function SessionReader({
         : null;
 
   // One clear action: the reader says they are done; otherwise the host moves the turn on.
-  const primaryAction =
+  const primaryAction: TurnAction | null =
     isSessionEnded
       ? null
       : viewerIsReading
         ? {
             label: doneLocked ? `Done reading · ${formatDuration(remainingMs)}` : "Done reading",
-            busyKey: "finish",
+            busy: busy === "finish",
             icon: <Check aria-hidden="true" />,
-            disabled: false,
+            disabled: busy !== null,
             locked: doneLocked,
             onClick: finishTurn,
           }
         : isHostOrMod
           ? {
               label: currentReader ? "Next reader" : "Start reading",
-              busyKey: "next",
+              busy: busy === "next",
               icon: <SkipForward aria-hidden="true" />,
-              disabled: !currentReader && !nextReader,
-              locked: false,
+              disabled: busy !== null || (!currentReader && !nextReader),
               onClick: () =>
                 void run("next", () => advanceQueue({ sessionId }), "The queue couldn't move on."),
             }
@@ -537,291 +519,149 @@ export function SessionReader({
 
   // Every reader has a setting of their own once there is a part to show.
   const showSettings = !isSessionEnded && (isHostOrMod || (canMovePart && bookMatches) || hasFocusText);
-  const keepOpen = (event: Event) => event.preventDefault();
+
+  const settingsItems = (
+    <>
+      {canPick ? (
+        <DropdownMenuItem disabled={busy !== null} onSelect={() => setPicking(true)}>
+          <MousePointerClick aria-hidden="true" />
+          Pick where reading starts
+        </DropdownMenuItem>
+      ) : null}
+
+      {canShare && shareLabel ? (
+        <DropdownMenuItem disabled={busy !== null} onSelect={() => void shareOpenedBook()}>
+          <BookCheck aria-hidden="true" />
+          {busy === "share" ? "Uploading…" : shareLabel}
+        </DropdownMenuItem>
+      ) : null}
+
+      {isHostOrMod && sharedBook ? (
+        <>
+          <DropdownMenuSeparator />
+          <PartItems
+            isPdf={isPdf}
+            size={isPdf ? passageSize : partWords}
+            blur={Boolean(reading?.focusBlur)}
+            disabled={busy !== null}
+            onSize={changePartSize}
+            onBlur={(checked) =>
+              void run(
+                "blur",
+                () => setSettings({ sessionId, focusBlur: checked }),
+                "The setting couldn't change.",
+              )
+            }
+          />
+          <DropdownMenuCheckboxItem
+            checked={allowPartFullScreen}
+            disabled={busy !== null}
+            onSelect={keepOpen}
+            onCheckedChange={(checked) =>
+              void run(
+                "allow-fullscreen",
+                () => setSettings({ sessionId, allowPartFullScreen: checked }),
+                "The setting couldn't change.",
+              )
+            }
+          >
+            Allow the part full screen
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            checked={allowPartFullScreen && showEveryonePartFullScreen}
+            disabled={busy !== null || !allowPartFullScreen}
+            onSelect={keepOpen}
+            onCheckedChange={(checked) =>
+              void run(
+                "everyone-fullscreen",
+                () =>
+                  setSettings({
+                    sessionId,
+                    showEveryonePartFullScreen: checked,
+                  }),
+                "The setting couldn't change.",
+              )
+            }
+          >
+            Show everyone&apos;s part full screen
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Reading time before Done reading</DropdownMenuLabel>
+          <DropdownMenuRadioGroup
+            value={pace}
+            onValueChange={(value) =>
+              void run(
+                "pace",
+                () => setSettings({ sessionId, readingPace: value as ReadingPace }),
+                "The reading time couldn't change.",
+              )
+            }
+          >
+            {READING_PACES.map((level) => (
+              <DropdownMenuRadioItem
+                key={level.value}
+                value={level.value}
+                disabled={busy !== null}
+                onSelect={keepOpen}
+                className="flex-col items-start gap-0"
+              >
+                <span className="font-medium">{level.label}</span>
+                <span className="text-xs text-muted-foreground">{level.hint}</span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </>
+      ) : null}
+
+      {hasFocusText ? (
+        <>
+          {canPick || isHostOrMod ? <DropdownMenuSeparator /> : null}
+          <DropdownMenuLabel>Only for you</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem
+            checked={partFullScreenOn}
+            disabled={!allowPartFullScreen}
+            onSelect={keepOpen}
+            onCheckedChange={changePartFullScreen}
+            className="flex-col items-start gap-0"
+          >
+            Show the part full screen
+            {allowPartFullScreen ? null : (
+              <span className="text-xs text-muted-foreground">
+                {isHostOrMod ? "Off for this session" : "The host turned it off for this session"}
+              </span>
+            )}
+          </DropdownMenuCheckboxItem>
+        </>
+      ) : null}
+    </>
+  );
 
   const sessionBar = (
-    <div className="@container flex flex-col gap-1.5 px-2 py-1.5 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <div
-          className={cn(
-            "flex min-w-0 items-center gap-2.5 rounded-md border-l-4 px-3 py-1.5",
-            viewerIsReading
-              ? "border-[#c99700] bg-[#ffd24a] text-black"
-              : "border-primary/50 bg-muted/70 text-foreground group-data-[present=true]/reader:border-[#c99700] group-data-[present=true]/reader:bg-[#ffd24a] group-data-[present=true]/reader:text-black",
-          )}
-          aria-live="polite"
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              currentReader
-                ? viewerIsReading
-                  ? "bg-black"
-                  : "bg-primary motion-safe:animate-pulse group-data-[present=true]/reader:bg-black"
-                : "bg-muted-foreground/50",
-            )}
-          />
-          <div className="min-w-0 leading-tight">
-            <p
-              className={cn(
-                "truncate text-[11px] font-semibold uppercase tracking-wide",
-                viewerIsReading ? "text-black/70" : "text-muted-foreground group-data-[present=true]/reader:text-black/70",
-              )}
-            >
-              {currentReader ? (viewerIsReading ? `Your turn, ${currentReader.name}` : "Reading now") : "Waiting to start"}
-            </p>
-            <p className="truncate text-base font-bold">
-              {currentReader ? (viewerIsReading ? "Read the highlighted part" : currentReader.name) : "No one is reading yet"}
-            </p>
-          </div>
-          {partLabel ? (
-            <span
-              className={cn(
-                "hidden shrink-0 rounded-sm px-2 py-0.5 text-xs font-medium sm:inline",
-                viewerIsReading ? "bg-black/10" : "bg-background/70 group-data-[present=true]/reader:bg-black/10",
-              )}
-            >
-              {partLabel}
-            </span>
-          ) : null}
-        </div>
-
-        {nextReader ? (
-          <p className="min-w-0 truncate text-xs text-muted-foreground">
-            Up next:{" "}
-            {/* The name also for the viewer: people watching a shared screen would read "you" as themselves. */}
-            <span className="font-semibold text-foreground">{nextReader.name}</span>
-            {viewerIsNext ? " (you)" : null}
-          </p>
-        ) : null}
-
-        <div className={cn("ml-auto flex flex-wrap items-center justify-end gap-1", HIDES_WHEN_IDLE)}>
-          {focus ? (
-            <Button
-              type="button"
-              variant="ghost"
-              title="Turn the book to the part being read"
-              onClick={() => setJumpToken((t) => t + 1)}
-            >
-              <LocateFixed aria-hidden="true" />
-              Go to the part
-            </Button>
-          ) : null}
-
-          {canPick ? (
-            <Button
-              type="button"
-              variant={picking ? "secondary" : "ghost"}
-              aria-pressed={picking}
-              title="Pick where reading starts"
-              disabled={busy !== null}
-              onClick={() => setPicking((value) => !value)}
-            >
-              <MousePointerClick aria-hidden="true" />
-              {picking ? "Picking…" : "Pick start"}
-            </Button>
-          ) : null}
-
-          {canShowTurnView && !showTurnView ? (
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label="Show the part full screen"
-              title="Show the part full screen"
-              onClick={openTurnView}
-            >
-              <Maximize2 aria-hidden="true" />
-              <span className="@3xl:hidden">Full screen</span>
-              <span className="hidden @3xl:inline">Show the part full screen</span>
-            </Button>
-          ) : null}
-
-          {primaryAction ? (
-            <Button
-              type="button"
-              disabled={busy !== null || primaryAction.disabled}
-              aria-disabled={primaryAction.locked || undefined}
-              title={primaryAction.locked ? "Read your whole part first" : undefined}
-              className={cn("tabular-nums", primaryAction.locked && "cursor-not-allowed opacity-60")}
-              onClick={primaryAction.onClick}
-            >
-              {busy === primaryAction.busyKey ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : (
-                primaryAction.icon
-              )}
-              {primaryAction.label}
-            </Button>
-          ) : null}
-
-          {showSettings ? (
-            // The menu would sit under the full-screen part and block it, so it closes first.
-            <DropdownMenu open={settingsOpen && !showTurnView} onOpenChange={setSettingsOpen}>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="Reading settings"
-                  title="Reading settings"
-                >
-                  {busy === "share" ? (
-                    <Loader2 className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <Settings2 aria-hidden="true" />
-                  )}
-                  <span className="hidden @3xl:inline">Settings</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="w-72"
-                onCloseAutoFocus={(event) => {
-                  if (showTurnView) event.preventDefault();
-                }}
-              >
-                {canPick ? (
-                  <DropdownMenuItem disabled={busy !== null} onSelect={() => setPicking(true)}>
-                    <MousePointerClick aria-hidden="true" />
-                    Pick where reading starts
-                  </DropdownMenuItem>
-                ) : null}
-
-                {canShare && shareLabel ? (
-                  <DropdownMenuItem disabled={busy !== null} onSelect={() => void shareOpenedBook()}>
-                    <BookCheck aria-hidden="true" />
-                    {busy === "share" ? "Uploading…" : shareLabel}
-                  </DropdownMenuItem>
-                ) : null}
-
-                {isHostOrMod && sharedBook ? (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel>
-                      {partSizeText}
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem
-                      disabled={busy !== null || partSize.now <= partSize.min}
-                      onSelect={(event) => {
-                        keepOpen(event);
-                        changePartSize(-1);
-                      }}
-                    >
-                      <Minus aria-hidden="true" />
-                      {partStepText} less
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={busy !== null || partSize.now >= partSize.max}
-                      onSelect={(event) => {
-                        keepOpen(event);
-                        changePartSize(1);
-                      }}
-                    >
-                      <Plus aria-hidden="true" />
-                      {partStepText} more
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuCheckboxItem
-                      checked={Boolean(reading?.focusBlur)}
-                      disabled={busy !== null}
-                      onSelect={keepOpen}
-                      onCheckedChange={(checked) =>
-                        void run(
-                          "blur",
-                          () => setSettings({ sessionId, focusBlur: checked }),
-                          "The setting couldn't change.",
-                        )
-                      }
-                    >
-                      Blur outside the part
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuCheckboxItem
-                      checked={allowPartFullScreen}
-                      disabled={busy !== null}
-                      onSelect={keepOpen}
-                      onCheckedChange={(checked) =>
-                        void run(
-                          "allow-fullscreen",
-                          () => setSettings({ sessionId, allowPartFullScreen: checked }),
-                          "The setting couldn't change.",
-                        )
-                      }
-                    >
-                      Allow the part full screen
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuCheckboxItem
-                      checked={allowPartFullScreen && showEveryonePartFullScreen}
-                      disabled={busy !== null || !allowPartFullScreen}
-                      onSelect={keepOpen}
-                      onCheckedChange={(checked) =>
-                        void run(
-                          "everyone-fullscreen",
-                          () =>
-                            setSettings({
-                              sessionId,
-                              showEveryonePartFullScreen: checked,
-                            }),
-                          "The setting couldn't change.",
-                        )
-                      }
-                    >
-                      Show everyone&apos;s part full screen
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel>Reading time before Done reading</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={pace}
-                      onValueChange={(value) =>
-                        void run(
-                          "pace",
-                          () => setSettings({ sessionId, readingPace: value as ReadingPace }),
-                          "The reading time couldn't change.",
-                        )
-                      }
-                    >
-                      {READING_PACES.map((level) => (
-                        <DropdownMenuRadioItem
-                          key={level.value}
-                          value={level.value}
-                          disabled={busy !== null}
-                          onSelect={keepOpen}
-                          className="flex-col items-start gap-0"
-                        >
-                          <span className="font-medium">{level.label}</span>
-                          <span className="text-xs text-muted-foreground">{level.hint}</span>
-                        </DropdownMenuRadioItem>
-                      ))}
-                    </DropdownMenuRadioGroup>
-                  </>
-                ) : null}
-
-                {hasFocusText ? (
-                  <>
-                    {canPick || isHostOrMod ? <DropdownMenuSeparator /> : null}
-                    <DropdownMenuLabel>Only for you</DropdownMenuLabel>
-                    <DropdownMenuCheckboxItem
-                      checked={partFullScreenOn}
-                      disabled={!allowPartFullScreen}
-                      onSelect={keepOpen}
-                      onCheckedChange={changePartFullScreen}
-                      className="flex-col items-start gap-0"
-                    >
-                      Show the part full screen
-                      {allowPartFullScreen ? null : (
-                        <span className="text-xs text-muted-foreground">
-                          {isHostOrMod ? "Off for this session" : "The host turned it off for this session"}
-                        </span>
-                      )}
-                    </DropdownMenuCheckboxItem>
-                  </>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-        </div>
-      </div>
-
-
+    <TurnBar
+      reader={currentReader ? { name: currentReader.name, isViewer: viewerIsReading } : null}
+      next={nextReader ? { name: nextReader.name, isViewer: viewerIsNext } : null}
+      partLabel={partLabel}
+      onGoToPart={focus ? () => setJumpToken((token) => token + 1) : undefined}
+      pick={
+        canPick
+          ? { picking, disabled: busy !== null, onToggle: () => setPicking((value) => !value) }
+          : undefined
+      }
+      onShowPart={canShowTurnView && !showTurnView ? openTurnView : undefined}
+      action={primaryAction}
+      settings={
+        showSettings
+          ? {
+              // The menu would sit under the full-screen part and block it, so it closes first.
+              open: settingsOpen && !showTurnView,
+              onOpenChange: setSettingsOpen,
+              busy: busy === "share",
+              keepFocus: showTurnView,
+              items: settingsItems,
+            }
+          : undefined
+      }
+    >
       {sharedBook && openedBook && !bookMatches ? (
         <p
           role="status"
@@ -844,7 +684,7 @@ export function SessionReader({
           )}
         </p>
       ) : null}
-    </div>
+    </TurnBar>
   );
 
   // What the empty reader says depends on whether the room's file can be opened from here.
@@ -920,28 +760,7 @@ export function SessionReader({
       onBookChange={setOpenedBook}
       sessionBar={sessionBar}
       pageOverlay={
-        picking ? (
-          <div
-            role="status"
-            className="flex items-center gap-2 rounded-md border border-[#e0a800]/70 bg-[#fff4cc] py-1.5 pl-3 pr-1.5 text-sm text-[#3d2f00] shadow-md"
-          >
-            <MousePointerClick className="size-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0">
-              {sharedBook?.format === "pdf"
-                ? "Tap the page where reading starts"
-                : "Tap the paragraph where reading starts"}
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-[#3d2f00] hover:bg-[#3d2f00]/10"
-              onClick={cancelPick}
-            >
-              Cancel
-            </Button>
-          </div>
-        ) : null
+        picking ? <PickHint isPdf={isPdf} onCancel={cancelPick} /> : null
       }
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
@@ -976,8 +795,8 @@ export function SessionReader({
           primaryAction && !viewerIsReading
             ? {
                 label: primaryAction.label,
-                busy: busy === primaryAction.busyKey,
-                disabled: busy !== null || primaryAction.disabled,
+                busy: primaryAction.busy,
+                disabled: primaryAction.disabled,
                 onClick: primaryAction.onClick,
               }
             : null

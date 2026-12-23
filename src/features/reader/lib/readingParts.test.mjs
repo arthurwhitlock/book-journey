@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { findPartEnd, LINE_BREAK, splitWords } from "./readingParts.ts";
+import { findPartEnd, LINE_BREAK, sentenceStartFrom, splitWords } from "./readingParts.ts";
 
 const BR = LINE_BREAK;
 const p = (text, more = {}) => ({ words: splitWords(text), heading: false, group: null, ...more });
@@ -142,4 +142,18 @@ test("text without spaces is measured in letters", () => {
   const parts = readThrough([p("我們今天去看書吧。".repeat(80))], 150);
   assert.ok(parts.length >= 4);
   for (const part of parts) assert.match(part, /。$/);
+});
+
+test("a page that opens inside a sentence starts at the next one", () => {
+  const from = (text, at) => {
+    const words = splitWords(text);
+    const start = sentenceStartFrom(words, at);
+    return start === null ? null : words[start].text;
+  };
+  const text = "He met Mr. Holmes there. “Come in,” he said. Then they left.";
+  assert.equal(from(text, 0), "He");
+  assert.equal(from(text, 1), "“Come");
+  assert.equal(from(text, 5), "“Come");
+  assert.equal(from(text, 6), "Then");
+  assert.equal(from(text, 10), null);
 });

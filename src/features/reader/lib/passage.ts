@@ -1,5 +1,5 @@
 import { isBareNumber } from "./chapters";
-import { findPartEnd, LINE_BREAK, type PartBlock, type PartWord, splitWords } from "./readingParts";
+import { findPartEnd, LINE_BREAK, type PartBlock, type PartWord, sentenceStartFrom, splitWords } from "./readingParts";
 
 /**
  * A "part" of the book that one reader reads in their turn.
@@ -17,7 +17,12 @@ export type FocusPassage = {
   endWord?: number;
 };
 
-export type PassageAnchor = { section: number; start: number };
+export type PassageAnchor = {
+  section: number;
+  start: number;
+  /** The first sentence that begins on the page, which can open inside a paragraph. */
+  sentence?: { start: number; startWord?: number };
+};
 
 export function samePassage(a: FocusPassage | null | undefined, b: FocusPassage | null | undefined) {
   if (!a || !b) return a === b;
@@ -194,6 +199,17 @@ export function pointInText(blocks: readonly Element[], node: Node, offset: numb
   const inside = node.childNodes[offset] ?? node;
   const next = nodes.find((item) => inside.contains(item.node) || inside.compareDocumentPosition(item.node) & 4);
   return { block, letter: next?.at ?? flat.length };
+}
+
+/** The first sentence that begins at or after a letter of paragraph `block`, there or in the next one. */
+export function sentenceAfter(blocks: readonly Element[], block: number, letter: number) {
+  const element = blocks[block];
+  if (!element || letter <= 0) return { start: block };
+  const { words } = readElement(element);
+  const at = words.findIndex((word) => word.from >= letter);
+  const startWord = at < 0 ? null : sentenceStartFrom(words, at);
+  if (startWord === null && block + 1 < blocks.length) return { start: block + 1 };
+  return startWord ? { start: block, startWord } : { start: block };
 }
 
 /** The place of letters `from` up to `to` of `flatText` in the page. */

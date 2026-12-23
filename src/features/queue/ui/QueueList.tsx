@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useId, useState } from "react";
 import {
   GripVertical,
   ListEnd,
@@ -297,6 +297,7 @@ export const QueueList = memo(function QueueList({
   onPostpone,
 }: QueueListProps) {
   const hostShortcuts = canManageQueue && (onSkipTurn || onPostpone);
+  const dragId = useId();
   const [items, setItems] = useState<QueueItem[] | null>(null);
   const [isAddPopoverOpen, setIsAddPopoverOpen] = useState(false);
   const [selectedParticipantUserId, setSelectedParticipantUserId] = useState("");
@@ -611,6 +612,8 @@ export const QueueList = memo(function QueueList({
       <div className="space-y-2">
         {canReorder && onReorder ? (
           <DndContext
+            // Its own ids count up on the server and wouldn't match the browser's.
+            id={dragId}
             sensors={sensors}
             collisionDetection={closestCenter}
             onDragEnd={handleDragEnd}

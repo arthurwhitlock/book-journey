@@ -13,7 +13,8 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import { loadLastBook, saveLibraryFile } from "../lib/readerStorage";
 import { loadOrDownloadLibraryFile } from "../lib/serverBookFile";
 import { downloadRoomBook, sameBook } from "../lib/roomBook";
-import { BookReader, type BookReaderHandle } from "./BookReader";
+import type { BookReaderHandle } from "./BookReader";
+import { SoloBook } from "./SoloBook";
 
 /**
  * The reader on its own page. `?session=` opens that session's book to read alone;
@@ -25,7 +26,7 @@ export function SoloReader() {
   const bookId = params.get("book");
   if (sessionId) return <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />;
   if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} />;
-  return <BookReader readAloud />;
+  return <SoloBook reopensLastBook />;
 }
 
 /**
@@ -92,8 +93,7 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
 
   const title = entry?.title;
   return (
-    <BookReader
-      readAloud
+    <SoloBook
       readerRef={readerRef}
       onBookChange={keepOpenedFile}
       emptyTitle={
@@ -176,8 +176,7 @@ function SessionBookReader({ sessionId }: { sessionId: Id<"sessions"> }) {
           </Link>
         </p>
       ) : null}
-      <BookReader
-        readAloud
+      <SoloBook
         readerRef={readerRef}
         emptyTitle={
           opening

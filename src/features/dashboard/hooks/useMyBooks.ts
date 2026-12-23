@@ -82,19 +82,21 @@ export function useMyBooks() {
     [addBook],
   );
 
+  /** Opens the reader with the book; `hostView` shows it as a session's host would see it. */
   const readAlone = useCallback(
-    (book: MyBook) => {
+    (book: MyBook, { hostView = false }: { hostView?: boolean } = {}) => {
+      const view = hostView ? "&view=host" : "";
       if (book.libraryId && hasFile(book)) {
-        router.push(`/read?book=${encodeURIComponent(book.libraryId)}`);
+        router.push(`/read?book=${encodeURIComponent(book.libraryId)}${view}`);
         return;
       }
       const room = sharedRoomOf(book);
       if (room) {
-        router.push(buildSoloReadPathFromSessionId(room.id));
+        router.push(`${buildSoloReadPathFromSessionId(room.id)}${view}`);
         return;
       }
       void ensureLibraryRow(book)
-        .then((id) => router.push(`/read?book=${encodeURIComponent(id)}`))
+        .then((id) => router.push(`/read?book=${encodeURIComponent(id)}${view}`))
         .catch(() => toast.error("The book couldn't be opened."));
     },
     [ensureLibraryRow, hasFile, router],

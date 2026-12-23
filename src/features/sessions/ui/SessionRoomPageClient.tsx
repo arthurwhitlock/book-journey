@@ -7,7 +7,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { BookCheck, PanelRightClose, SearchX, ShieldCheck, UsersRound } from "lucide-react";
+import { BookCheck, SearchX, ShieldCheck, UsersRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,7 +21,7 @@ import { VoiceRoomPanel } from "@/features/queue/ui/VoiceRoomPanel";
 import { useSessionPagePresence } from "@/features/queue/ui/useSessionPagePresence";
 import { SessionLookPanel, SessionLookSync } from "@/features/sessions/ui/SessionLookPanel";
 import { QueueStatusBar } from "@/features/queue/ui/QueueStatusBar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useSessionToasts } from "@/hooks/useSessionToasts";
 import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
@@ -29,7 +29,8 @@ import { SessionControlsCard } from "./SessionControlsCard";
 import { SessionHeaderCard } from "./SessionHeaderCard";
 import { SessionRoomSkeleton, SessionStatePage } from "./SessionStatePage";
 import { SessionTopBar } from "./SessionTopBar";
-import { SIDEBAR_SHORTCUT_HINT, SessionSidebarRail } from "./SessionSidebarRail";
+import { SessionSidebarRail } from "./SessionSidebarRail";
+import { SIDEBAR_FRAME, SessionSidebarTabs } from "./SessionSidebarTabs";
 import { SidebarSplitter, useSidebarSize } from "./SidebarSplitter";
 import { WordsList } from "./WordsList";
 import { SessionStreakNote } from "@/features/streaks/ui/SessionStreakNote";
@@ -50,9 +51,6 @@ type SessionPanel = "queue" | "words" | "people" | "session";
 
 /** Remembers on this device whether the session sidebar was left open or closed. */
 const SIDEBAR_KEY = "bj-session-sidebar";
-/** Four tabs and the close button share the sidebar's narrowest width. */
-const PANEL_TAB = "flex-1 px-1 text-xs @min-[21rem]/panel:px-2 @min-[21rem]/panel:text-sm";
-
 function isTypingIn(target: EventTarget | null) {
   const element = target as HTMLElement | null;
   return Boolean(
@@ -919,51 +917,18 @@ export function SessionRoomPageClient({
             id="session-sidebar"
             aria-label="Session panel"
             hidden={!isSidebarOpen}
-            className={
-              isSidebarOpen
-                ? "@container/panel flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-card/92 shadow-sm backdrop-blur-sm animate-in fade-in slide-in-from-right-3 duration-300"
-                : "hidden"
-            }
+            className={isSidebarOpen ? SIDEBAR_FRAME : "hidden"}
           >
             <Tabs
               value={activePanel}
               onValueChange={(value) => setActivePanel(value as SessionPanel)}
               className="flex min-h-0 flex-1 flex-col"
             >
-              <div className="m-2 mb-0 flex shrink-0 items-center gap-1">
-                <TabsList className="w-auto min-w-0 flex-1 rounded-md bg-muted p-1">
-                  <TabsTrigger value="queue" className={PANEL_TAB}>
-                    Queue
-                    {activeQueueCount > 0 ? (
-                      <span className="ml-1 hidden rounded-sm bg-primary/15 px-1.5 text-[11px] tabular-nums @min-[21rem]/panel:inline">
-                        {activeQueueCount}
-                      </span>
-                    ) : null}
-                  </TabsTrigger>
-                  <TabsTrigger value="words" className={PANEL_TAB} data-tour="session-words">
-                    Words
-                  </TabsTrigger>
-                  <TabsTrigger value="people" className={PANEL_TAB}>
-                    People
-                  </TabsTrigger>
-                  <TabsTrigger value="session" className={PANEL_TAB}>
-                    Session
-                  </TabsTrigger>
-                </TabsList>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => toggleSidebarFromUi(false)}
-                  aria-label={`Close the session sidebar (${SIDEBAR_SHORTCUT_HINT})`}
-                  aria-controls="session-sidebar"
-                  aria-expanded={isSidebarOpen}
-                  title={`Close the sidebar (${SIDEBAR_SHORTCUT_HINT})`}
-                  className="shrink-0 text-muted-foreground hover:text-foreground"
-                >
-                  <PanelRightClose className="size-4" />
-                </Button>
-              </div>
+              <SessionSidebarTabs
+                activeQueueCount={activeQueueCount}
+                sidebarId="session-sidebar"
+                onClose={() => toggleSidebarFromUi(false)}
+              />
               {/* Only the panel scrolls, never the page. */}
               <div className="mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <AnimatePresence mode="wait" initial={false}>
