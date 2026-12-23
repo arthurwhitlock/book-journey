@@ -594,7 +594,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   ]);
 
   const emptyText = useMemo(
-    () => (!loading && myBooks.length === 0 ? ["Your shelves are empty.", "Click the notebook to add a book."] : null),
+    () => (!loading && myBooks.length === 0 ? ["Your shelves are empty.", "Click the notebook", "to add a book."] : null),
     [loading, myBooks.length],
   );
 
@@ -802,6 +802,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
                 type="button"
                 onClick={() => handleFocusShelf(shelf)}
                 aria-pressed={focusShelf === shelf}
+                data-tour="shelves"
                 className="bj-tool whitespace-nowrap px-3 py-1.5 text-sm"
               >
                 {label}
@@ -814,6 +815,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
             <button
               type="button"
               onClick={openAddBook}
+              data-tour="add-book"
               className="bj-tool inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-sm"
             >
               <Plus className="size-4" aria-hidden="true" />
@@ -821,6 +823,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
             </button>
             <Link
               href="/books"
+              data-tour="add-book"
               className="bj-tool inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-sm"
             >
               <Library className="size-4" aria-hidden="true" />

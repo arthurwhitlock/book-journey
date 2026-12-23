@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Link2, RefreshCcw, Shield, Sparkles, Trash2 } from "lucide-react";
+import { ArrowLeft, Link2, Palette, RefreshCcw, Shield, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -29,11 +29,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CornersChoice } from "@/components/appearance/CornersChoice";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { saveGuestLinkToken } from "@/features/auth/lib/guestLinkToken";
 import { signInLabel } from "@/features/auth/lib/signInLabel";
 import { LoginButton } from "@/features/auth/ui/LoginButton";
+import { DASHBOARD_TOUR_PATH } from "@/features/tour/dashboardTour";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { api } from "../../../convex/_generated/api";
 import { userErrorMessage } from "@/lib/errorMessage";
@@ -439,6 +441,34 @@ export default function SettingsPageClient() {
             </CardContent>
           </Card>
 
+          {/* Look and help: kept in this browser, not on the account */}
+          <Card className="border-border bg-card" style={{ boxShadow: cardShadow }}>
+            <CardHeader>
+              <CardTitle className="inline-flex items-center gap-2 text-base">
+                <Palette className="size-4 text-foreground/80" />
+                Look and tour
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5 text-sm text-muted-foreground">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p id="settings-corners-label" className="font-medium text-foreground">Corners</p>
+                  <p>Round feels like soft paper, square like crisp card. Saved in this browser.</p>
+                </div>
+                <CornersChoice labelledBy="settings-corners-label" className="w-full shrink-0 sm:w-60" />
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-medium text-foreground">Tour</p>
+                  <p>A one-minute walk through your shelves and sessions.</p>
+                </div>
+                <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
+                  <Link href={DASHBOARD_TOUR_PATH}>Take the tour</Link>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Privacy card */}
           <Card
             className="border-border bg-card"
@@ -530,7 +560,7 @@ export default function SettingsPageClient() {
                 onClick={() => setShowDeleteDialog(true)}
                 className="border-red-300 bg-white text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400 dark:hover:bg-red-500/20"
               >
-                <Trash2 className="mr-2 size-4" />
+                <Trash2 className="size-4" />
                 Delete my account
               </Button>
             </CardContent>

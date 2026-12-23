@@ -3,7 +3,7 @@
 import { useMutation } from "convex/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Clock3 } from "lucide-react";
+import { ArrowLeft, CircleHelp, Clock3 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -31,6 +31,8 @@ type SessionTopBarProps = {
   createdAt: number;
   endedAt?: number;
   cardShadow?: string;
+  /** Starts the tour of the session page. */
+  onShowTour?: () => void;
 };
 
 function formatStartedAt(timestamp: number) {
@@ -67,6 +69,7 @@ export function SessionTopBar({
   isSessionEnded,
   createdAt,
   endedAt,
+  onShowTour,
 }: SessionTopBarProps) {
   const router = useRouter();
   const endSession = useMutation(api.sessions.endSessionServer);
@@ -155,13 +158,28 @@ export function SessionTopBar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <SessionNotificationsPopover
-            sessionId={sessionId}
-            isHost={isHost}
-            isParticipant={isParticipant}
-            sessionAccessType={sessionAccessType}
-            isSessionEnded={isSessionEnded}
-          />
+          {onShowTour ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onShowTour}
+              aria-label="How a session works"
+              title="How a session works"
+              className="size-8 text-muted-foreground hover:text-foreground"
+            >
+              <CircleHelp className="size-4" aria-hidden="true" />
+            </Button>
+          ) : null}
+          <span data-tour="session-alerts" className="inline-flex">
+            <SessionNotificationsPopover
+              sessionId={sessionId}
+              isHost={isHost}
+              isParticipant={isParticipant}
+              sessionAccessType={sessionAccessType}
+              isSessionEnded={isSessionEnded}
+            />
+          </span>
           {!isHost && isParticipant && !isSessionEnded ? (
             <Button
               type="button"

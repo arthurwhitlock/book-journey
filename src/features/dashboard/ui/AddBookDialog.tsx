@@ -160,7 +160,7 @@ export function AddBookDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="bj-paper bj-paper-margin max-w-lg gap-0 rounded-[3px] border-0 p-0 sm:max-w-lg">
+      <DialogContent className="bj-paper bj-paper-margin max-w-lg gap-0 rounded-(--bj-sheet) border-0 p-0 sm:max-w-lg">
         <form onSubmit={submit} className="flex flex-col gap-5 py-7 pr-7 pl-16">
           <div>
             <DialogTitle className="font-display text-3xl font-medium tracking-tight text-[var(--paper-ink)]">
@@ -217,7 +217,7 @@ export function AddBookDialog({
                 onChange={(event) => setLink(event.target.value)}
                 placeholder="Standard Ebooks, Open Library, Goodreads…"
                 inputMode="url"
-                className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] text-[var(--paper-ink)] placeholder:text-[var(--paper-soft)]/70"
+                className="rounded-(--bj-chip) border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] text-[var(--paper-ink)] placeholder:text-[var(--paper-soft)]/70"
               />
               <button
                 type="button"
@@ -246,7 +246,7 @@ export function AddBookDialog({
                 onChange={(event) => setTitle(event.target.value)}
                 required
                 maxLength={200}
-                className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] font-display text-lg text-[var(--paper-ink)]"
+                className="rounded-(--bj-chip) border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] font-display text-lg text-[var(--paper-ink)]"
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -258,7 +258,7 @@ export function AddBookDialog({
                 value={author}
                 onChange={(event) => setAuthor(event.target.value)}
                 maxLength={120}
-                className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] text-[var(--paper-ink)]"
+                className="rounded-(--bj-chip) border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] text-[var(--paper-ink)]"
               />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -271,7 +271,7 @@ export function AddBookDialog({
                 onChange={(event) => setCover(event.target.value)}
                 inputMode="url"
                 placeholder="Optional"
-                className="rounded-[2px] border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] text-[var(--paper-ink)] placeholder:text-[var(--paper-soft)]/70"
+                className="rounded-(--bj-chip) border-[rgba(43,31,20,0.28)] bg-[rgba(255,252,244,0.6)] text-[var(--paper-ink)] placeholder:text-[var(--paper-soft)]/70"
               />
             </div>
           </div>

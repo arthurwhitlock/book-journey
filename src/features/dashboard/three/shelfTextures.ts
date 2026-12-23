@@ -752,6 +752,9 @@ export function makeNoteTexture(lines: string[]) {
   ctx.fillStyle = "#2a1d12";
   ctx.textAlign = "center";
   ctx.font = `500 34px ${displayFont()}`;
-  lines.forEach((line, i) => ctx.fillText(line, w / 2, 100 + i * 48));
+  const lineHeight = 48;
+  // Centred on the card however many lines there are, and never wider than it.
+  const top = h / 2 - ((lines.length - 1) * lineHeight) / 2 + 11;
+  lines.forEach((line, i) => ctx.fillText(line, w / 2, top + i * lineHeight, w - 40));
   return makeTexture(canvas);
 }

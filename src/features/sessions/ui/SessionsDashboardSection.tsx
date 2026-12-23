@@ -26,6 +26,7 @@ export function SessionsDashboardSection({
   return (
     <>
       <Card
+        data-tour="sessions"
         className="animate-in fade-in slide-in-from-bottom-3 [animation-delay:100ms] animation-duration-[500ms] fill-mode-[both] border border-border bg-card/90 lg:col-span-8"
         style={{
           boxShadow: cardShadow,

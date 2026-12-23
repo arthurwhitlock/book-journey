@@ -171,7 +171,7 @@ export default function AuthPageClient() {
           &larr; Back to home
         </Link>
 
-        <section className="bj-paper bj-paper-margin bj-rise w-full rounded-[3px] py-8 pr-7 pl-16">
+        <section className="bj-paper bj-paper-margin bj-rise w-full rounded-(--bj-sheet) py-8 pr-7 pl-16">
           <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/brand/bookjourney-icon.svg" alt="" aria-hidden="true" width={40} height={40} className="size-10" />
@@ -191,7 +191,7 @@ export default function AuthPageClient() {
               index={1}
               primary
               logo={
-                <span className="flex size-9 items-center justify-center rounded-[8px] border border-[#f6eedd]/30">
+                <span className="flex size-9 items-center justify-center rounded-(--bj-chip) border border-[#f6eedd]/30">
                   <BookOpen className="size-5" aria-hidden="true" />
                 </span>
               }
@@ -212,7 +212,7 @@ export default function AuthPageClient() {
             <MethodButton
               index={2}
               logo={
-                <span className="flex size-9 items-center justify-center rounded-[8px] bg-[#5865F2]">
+                <span className="flex size-9 items-center justify-center rounded-(--bj-chip) bg-[#5865F2]">
                   <DiscordIcon className="size-5 text-white" />
                 </span>
               }
@@ -226,7 +226,7 @@ export default function AuthPageClient() {
 
             <MethodButton
               index={3}
-              logo={<AuraLogo className="size-9 rounded-[8px]" />}
+              logo={<AuraLogo className="size-9 rounded-(--bj-chip)" />}
               label="Continue with Aura"
               busyLabel="Redirecting..."
               note="Only your Aura name and picture."
@@ -251,11 +251,11 @@ export default function AuthPageClient() {
       </main>
 
       <Dialog open={isDiscordModalOpen} onOpenChange={setIsDiscordModalOpen}>
-        <DialogContent className="bj-paper bj-paper-margin max-w-md gap-0 rounded-[3px] border-0 p-0 sm:max-w-md">
+        <DialogContent className="bj-paper bj-paper-margin max-w-md gap-0 rounded-(--bj-sheet) border-0 p-0 sm:max-w-md">
           <div className="flex flex-col gap-5 py-7 pr-7 pl-16">
             <DialogHeader className="text-left">
               <DialogTitle className="flex items-center gap-3 font-display text-2xl font-medium tracking-tight text-[var(--paper-ink)]">
-                <span className="flex size-9 items-center justify-center rounded-[8px] bg-[#5865F2]">
+                <span className="flex size-9 items-center justify-center rounded-(--bj-chip) bg-[#5865F2]">
                   <DiscordIcon className="size-5 text-white" />
                 </span>
                 Continue with Discord
@@ -286,7 +286,7 @@ export default function AuthPageClient() {
                 type="button"
                 onClick={() => void handleDiscordSignIn()}
                 disabled={locked}
-                className="flex items-center justify-center gap-2 rounded-[2px] bg-[#5865F2] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#4752c4] disabled:opacity-50"
+                className="flex items-center justify-center gap-2 rounded-(--bj-chip) bg-[#5865F2] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#4752c4] disabled:opacity-50"
               >
                 {activeMethod === "discord" ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />

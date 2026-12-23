@@ -32,6 +32,10 @@ import { SessionTopBar } from "./SessionTopBar";
 import { SIDEBAR_SHORTCUT_HINT, SessionSidebarRail } from "./SessionSidebarRail";
 import { WordsList } from "./WordsList";
 import { SessionStreakNote } from "@/features/streaks/ui/SessionStreakNote";
+import { sessionTour } from "@/features/tour/sessionTour";
+import { GuidedTour } from "@/features/tour/ui/GuidedTour";
+import { TourInvite } from "@/features/tour/ui/TourInvite";
+import { useTour } from "@/features/tour/useTour";
 import { SessionReader } from "@/features/reader/ui/SessionReader";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -195,6 +199,16 @@ export function SessionRoomPageClient({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+
+  const tour = useTour("session");
+  const viewerIsHostOrMod = Boolean(sessionDetails?.isHost || sessionDetails?.isModerator);
+  const tourSteps = useMemo(() => sessionTour({ isHostOrMod: viewerIsHostOrMod }), [viewerIsHostOrMod]);
+  function showTour() {
+    // The tour points at the queue, so its tab has to be out. The reader's own sidebar choice stays saved.
+    setIsSidebarOpen(true);
+    setActivePanel("queue");
+    tour.start();
+  }
 
   const [isJoiningAsGuest, setIsJoiningAsGuest] = useState(false);
   const [guestJoinError, setGuestJoinError] = useState<string | null>(null);
@@ -848,8 +862,13 @@ export function SessionRoomPageClient({
             createdAt={details.session.createdAt}
             endedAt={details.session.endedAt}
             cardShadow={cardShadow}
+            onShowTour={isSessionEnded ? undefined : showTour}
           />
         </motion.div>
+
+        {!tour.seen && !tour.open && !isSessionEnded ? (
+          <TourInvite onStart={showTour} onDismiss={tour.dismiss} />
+        ) : null}
 
         {isSessionEnded ? <SessionStreakNote sessionId={sessionIdAsConvex} /> : null}
 
@@ -862,7 +881,7 @@ export function SessionRoomPageClient({
               : "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_64px] lg:grid-rows-[minmax(0,1fr)]"
           }
         >
-          <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto">
+          <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto" data-tour="session-book">
             <SessionReader
               className="h-full"
               sessionId={sessionIdAsConvex}
@@ -914,7 +933,7 @@ export function SessionRoomPageClient({
                       </span>
                     ) : null}
                   </TabsTrigger>
-                  <TabsTrigger value="words" className="flex-1">
+                  <TabsTrigger value="words" className="flex-1" data-tour="session-words">
                     Words
                   </TabsTrigger>
                   <TabsTrigger value="people" className="flex-1">
@@ -951,11 +970,13 @@ export function SessionRoomPageClient({
                         animate="animate"
                         exit="exit"
                       >
-                        <QueueStatusBar
-                          queue={safeQueue}
-                          viewerUserId={details.viewerUserId}
-                          isPasscodeProtected={details.isPasscodeProtected}
-                        />
+                        <div data-tour="session-queue">
+                          <QueueStatusBar
+                            queue={safeQueue}
+                            viewerUserId={details.viewerUserId}
+                            isPasscodeProtected={details.isPasscodeProtected}
+                          />
+                        </div>
                         <QueueList
                           queue={safeQueue}
                           isLoading={false}
@@ -1121,6 +1142,7 @@ export function SessionRoomPageClient({
           </aside>
         </div>
       </div>
+      <GuidedTour label="Session tour" steps={tourSteps} open={tour.open} onClose={tour.close} />
     </main>,
   );
 }

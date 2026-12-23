@@ -180,7 +180,7 @@ export function SessionControlsCard({
   }
 
   return (
-    <PanelSection>
+    <PanelSection data-tour="session-actions">
       <PanelSectionHeader>
         <PanelSectionTitle>Your actions</PanelSectionTitle>
       </PanelSectionHeader>

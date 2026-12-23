@@ -260,6 +260,7 @@ export function MyBooksList({ isGuest }: { isGuest: boolean | undefined }) {
 
   return (
     <Card
+      data-tour="books"
       className="animate-in fade-in slide-in-from-bottom-3 [animation-delay:60ms] animation-duration-[500ms] fill-mode-[both] border border-border bg-card/90 lg:col-span-12"
       style={{ boxShadow: cardShadow }}
     >
@@ -268,7 +269,7 @@ export function MyBooksList({ isGuest }: { isGuest: boolean | undefined }) {
           <CardTitle className="font-display text-xl font-medium">Books</CardTitle>
           <CardDescription>Everything on your shelves, newest first.</CardDescription>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-tour="add-book">
           <Button type="button" size="sm" onClick={() => setAddOpen(true)}>
             <Plus className="size-4" aria-hidden="true" />
             Add a book
@@ -329,7 +330,7 @@ export function MyBooksList({ isGuest }: { isGuest: boolean | undefined }) {
       <CreateSessionModal open={createOpen} onOpenChange={setCreateOpen} hideTrigger initialBook={createBook} />
 
       <Dialog open={asking === "edit" && asked !== null} onOpenChange={(open) => (open ? undefined : stopAsking())}>
-        <DialogContent className="bj-paper max-h-[90dvh] max-w-lg overflow-y-auto rounded-[3px] border-0">
+        <DialogContent className="bj-paper max-h-[90dvh] max-w-lg overflow-y-auto rounded-(--bj-sheet) border-0">
           <DialogTitle className="font-display text-2xl font-medium text-[var(--paper-ink)]">Edit this book</DialogTitle>
           <DialogDescription className="sr-only">Change its title, author, cover, text or file.</DialogDescription>
           {asked ? (

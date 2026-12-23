@@ -1,10 +1,10 @@
 "use client";
 
 import { useMutation } from "convex/react";
-import { MessageSquare } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "../../../convex/_generated/api";
@@ -32,85 +32,65 @@ export function LandingFeedback() {
       setMessage("");
       setName("");
     } catch {
-      setError("Something went wrong. Please try again.");
+      setError("Your message wasn't sent. Try again.");
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <section
-      className="mt-14 animate-in fade-in slide-in-from-bottom-4 animation-duration-[700ms] fill-mode-[both]"
-      style={{ animationDelay: "300ms" }}
-    >
-      {/* Section header */}
-      <div className="mb-5 flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-slate-600 dark:text-white/70">
-        <MessageSquare className="size-3.5" />
-        Feedback
-      </div>
+    <section aria-labelledby="feedback-title" className="mt-16 sm:mt-24">
+      <Card className="grid gap-6 bg-card/95 p-6 sm:p-10 md:grid-cols-[1fr_1.4fr] md:gap-12">
+        <div>
+          <h2 id="feedback-title" className="font-display text-3xl font-medium tracking-tight">
+            Tell us what&apos;s missing
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            A bug, an idea, or something you&apos;d like to see here.
+          </p>
+        </div>
 
-      <div className="rounded-2xl border border-black/8 bg-white/70 p-5 shadow-[0_4px_24px_-6px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.8)] backdrop-blur-2xl dark:border-white/10 dark:bg-white/6 dark:shadow-[0_4px_32px_-8px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.04)] sm:p-6">
         {submitted ? (
-          <div className="flex flex-col items-center gap-2 py-4 text-center">
-            <span className="text-2xl">🙏</span>
-            <p className="text-sm font-medium text-slate-700 dark:text-white/80">
-              Thanks for the feedback!
-            </p>
-            <p className="text-xs text-slate-600 dark:text-white/70">
-              Every message helps make BookJourney better.
-            </p>
-            <button
-              type="button"
-              onClick={() => setSubmitted(false)}
-              className="mt-2 text-xs text-slate-600 underline-offset-2 hover:text-slate-600 hover:underline dark:text-white/70 dark:hover:text-white/60"
-            >
+          <div role="status" className="flex flex-col items-start justify-center gap-3">
+            <p className="text-base font-medium text-foreground">Your message is sent. Thank you.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSubmitted(false)}>
               Send another
-            </button>
+            </Button>
           </div>
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-            <div>
-              <p className="mb-1 text-sm font-medium text-slate-700 dark:text-white/75">
-                What&apos;s on your mind?
-              </p>
-              <p className="text-xs text-slate-600 dark:text-white/70">
-                A bug, a feature idea, or just something you&apos;d like to see — all welcome.
-              </p>
-            </div>
-
             <Textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Your feedback..."
-              rows={3}
+              aria-label="Your feedback"
+              placeholder="Your feedback"
+              rows={4}
               maxLength={2000}
-              className="resize-none text-sm"
+              className="resize-none"
               disabled={isSubmitting}
             />
-
             <div className="flex items-center gap-2">
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                aria-label="Your name (optional)"
                 placeholder="Your name (optional)"
                 maxLength={80}
-                className="h-9 flex-1 text-xs"
+                className="flex-1"
                 disabled={isSubmitting}
               />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isSubmitting || message.trim().length < 4}
-                className="shrink-0"
-              >
+              <Button type="submit" disabled={isSubmitting || message.trim().length < 4} className="shrink-0">
                 {isSubmitting ? "Sending..." : "Send"}
               </Button>
             </div>
-
-            {error && <p className="text-xs text-red-500">{error}</p>}
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
           </form>
         )}
-      </div>
+      </Card>
     </section>
   );
 }
