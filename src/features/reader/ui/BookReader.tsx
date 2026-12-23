@@ -11,6 +11,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -33,8 +34,11 @@ import {
   X,
 } from "lucide-react";
 
+import { COLOR_VISION } from "@/components/appearance/colorVision";
+import { ColorVisionChoice } from "@/components/appearance/ColorVisionChoice";
+import { useRootSetting } from "@/components/appearance/useRootSetting";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { OverlayContainerContext } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
@@ -48,11 +52,13 @@ import {
   type HighlightColor,
   type HighlightStrength,
   highlightFill,
+  highlightFor,
   highlightOutline,
   loadLastBook,
   loadPrefs,
   MAX_BOOK_BYTES,
   type PageLayout,
+  pickHighlight,
   READER_THEME_COLORS,
   type ReaderPrefs,
   type ReaderTheme,
@@ -60,12 +66,16 @@ import {
   savePrefs,
   type StoredBook,
 } from "../lib/readerStorage";
+import { useTour } from "@/features/tour/useTour";
 import { findChapterIndex } from "../lib/chapters";
+import { HIDES_WHEN_IDLE, useIdleControls } from "./useIdleControls";
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
+import { BookSearch, FoundBar } from "./BookSearch";
 import { ChapterPicker } from "./ChapterPicker";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
+import { useBookSearch } from "./useBookSearch";
 import { useOpenWord, WordTools } from "./WordTools";
 
 const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
@@ -97,7 +107,6 @@ export type BookReaderHandle = ReaderViewHandle & {
 
 type BookReaderProps = {
   /** Name of the person whose turn it is, shown in present mode for viewers. */
-  currentReaderName?: string | null;
   /** Start collapsed to a single "Open a book" row. */
   compact?: boolean;
   /** Fill the parent's height instead of using a fixed page height. The parent must set one. */
@@ -139,6 +148,8 @@ type BookReaderProps = {
   onPickCancel?: () => void;
   /** The text of the part being read, as the open book has it. */
   onFocusText?: (paragraphs: string[] | null, language?: string) => void;
+  /** Point this person to screen share view once, such as a host who is likely sharing their screen. */
+  suggestShareView?: boolean;
   /** A panel that opens beside the page in screen share view, such as the turn queue. */
   sidePanel?: ReactNode;
   /** Name of that panel, used on its button and as its label. */
@@ -151,6 +162,7 @@ type BookReaderProps = {
 
 const SIDE_PANEL_KEY = "bj-present-side-panel";
 const SIDE_PANEL_MS = 320;
+const neverChanges = () => () => {};
 
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -165,7 +177,6 @@ function usePrefersReducedMotion() {
 }
 
 export function BookReader({
-  currentReaderName,
   compact = false,
   fill = false,
   className,
@@ -190,6 +201,7 @@ export function BookReader({
   onPick,
   onPickCancel,
   onFocusText,
+  suggestShareView = false,
   sidePanel,
   sidePanelLabel = "Queue",
   sidePanelCount,
@@ -213,15 +225,25 @@ export function BookReader({
   useEffect(() => {
     setPresentRoot(presenting ? rootRef.current : null);
   }, [presenting]);
+  const controlsIdle = useIdleControls(presenting, rootRef);
+  const { seen: shareTipSeen, dismiss: dismissShareTip } = useTour("share-view");
+  // After the room's own tour, so the two never point at things at the same time.
+  const { seen: roomTourSeen } = useTour("session");
+  // Phones don't share a book on Discord, and the tip would cover the page there.
+  const isWide = useSyncExternalStore(neverChanges, () => window.matchMedia("(min-width: 1024px)").matches, () => false);
+  const tipOpen = suggestShareView && !presenting && isWide && !shareTipSeen && roomTourSeen;
   const [pageInput, setPageInput] = useState("");
   const word = useOpenWord();
   const { select: selectWord, close: closeWord } = word;
   const wordOpen = word.open !== null;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const search = useBookSearch(viewRef, jumpToken);
+  const { open: searchOpen, setOpen: setSearchOpen, reset: resetSearch } = search;
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
   const soundSwitchId = useId();
+  const visionLabelId = useId();
   const sidePanelId = useId();
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   // True while the panel slides, so the page fades during the reflow instead of jumping.
@@ -284,14 +306,23 @@ export function BookReader({
         : null,
     );
     closeWord();
-  }, [bookName, bookSize, bookFormat, closeWord]);
+    resetSearch();
+  }, [bookName, bookSize, bookFormat, closeWord, resetSearch]);
 
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  const closePopovers = useCallback(() => {
+    setSettingsOpen(false);
+    setSearchOpen(false);
+    return settingsOpen || searchOpen;
+  }, [settingsOpen, searchOpen, setSearchOpen]);
 
   useEffect(() => {
     setPrefs(loadPrefs());
     void loadLastBook().then((stored) => setLastBook(stored));
   }, []);
+
+  const [colorVision] = useRootSetting(COLOR_VISION);
+  const highlight = highlightFor(prefs, colorVision);
+  const extraMarks = colorVision !== "standard";
 
   const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
     setPrefs((current) => {
@@ -391,13 +422,14 @@ export function BookReader({
       return;
     }
     setPresenting(true);
+    dismissShareTip();
     const root = rootRef.current;
     if (root && typeof root.requestFullscreen === "function") {
       void root.requestFullscreen().catch(() => {
         // Overlay mode still works without the Fullscreen API.
       });
     }
-  }, [presenting]);
+  }, [presenting, dismissShareTip]);
 
   const toggleSidePanel = useCallback(() => {
     setSidePanelOpen((open) => {
@@ -431,8 +463,8 @@ export function BookReader({
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
         return;
       }
-      // Up, Down, Home and End move through the chapter list while it is open.
-      if (event.key !== "Escape" && target?.closest?.("[data-chapter-picker]")) return;
+      // Up, Down, Home and End move through the chapters or the found places while they are open.
+      if (event.key !== "Escape" && target?.closest?.("[data-own-keys]")) return;
       const view = viewRef.current;
       if (!view) return;
       switch (event.key) {
@@ -652,31 +684,41 @@ export function BookReader({
     </div>
   );
 
+  const partFill = highlightFill(highlight, prefs.highlightStrength, prefs.theme);
   const highlightControls = (
     <div className="space-y-2">
-      <div role="group" aria-label="Highlight color" className="flex items-center gap-1.5">
-        {HIGHLIGHTS.map((color) => {
-          const selected = prefs.highlight === color;
-          return (
-            <button
-              key={color}
-              type="button"
-              aria-label={HIGHLIGHT_COLORS[color].label}
-              aria-pressed={selected}
-              title={HIGHLIGHT_COLORS[color].label}
-              onClick={() => changePref({ highlight: color })}
-              className={cn(
-                "grid size-8 place-items-center rounded-full border border-border outline-none transition-shadow",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
-              )}
-              style={{ background: highlightOutline(color, "strong") }}
-            >
-              {selected ? <Check className="size-4 text-black" aria-hidden="true" /> : null}
-            </button>
-          );
-        })}
-      </div>
+      {highlight === "gray" ? null : (
+        <div role="group" aria-label="Highlight color" className="flex items-start gap-1.5">
+          {HIGHLIGHTS.map((color) => {
+            const selected = highlight === color;
+            const { label } = HIGHLIGHT_COLORS[color];
+            return (
+              <button
+                key={color}
+                type="button"
+                aria-label={label}
+                aria-pressed={selected}
+                title={label}
+                onClick={() => changePref(pickHighlight(prefs, colorVision, color))}
+                className="group/swatch flex flex-col items-center gap-1 text-xs outline-none"
+              >
+                <span
+                  className={cn(
+                    "grid size-8 place-items-center rounded-full border border-border transition-shadow",
+                    "group-focus-visible/swatch:ring-2 group-focus-visible/swatch:ring-ring group-focus-visible/swatch:ring-offset-2 group-focus-visible/swatch:ring-offset-background",
+                    selected && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+                  )}
+                  style={{ background: highlightOutline(color, "strong", prefs.theme) }}
+                >
+                  {selected ? <Check className="size-4 text-black" aria-hidden="true" /> : null}
+                </span>
+                {/* Some of these look the same to people who mix up colors. */}
+                {extraMarks ? <span className={cn("min-w-10", selected && "font-semibold")}>{label}</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div role="group" aria-label="Highlight strength" className="flex items-center gap-1">
         {STRENGTHS.map((strength) => (
           <Button
@@ -700,8 +742,8 @@ export function BookReader({
         <span
           className="rounded-[0.15em] px-0.5"
           style={{
-            background: highlightFill(prefs.highlight, prefs.highlightStrength, prefs.theme),
-            boxShadow: `0 0 0 0.2em ${highlightFill(prefs.highlight, prefs.highlightStrength, prefs.theme)}`,
+            background: partFill,
+            boxShadow: `0 0 0 0.2em ${partFill}${extraMarks ? `, -0.25em 0 0 0.2em ${colors.foreground}` : ""}`,
           }}
         >
           This is the part being read.
@@ -777,17 +819,121 @@ export function BookReader({
     </div>
   );
 
+  const pageLook = (
+    <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size={presenting ? "default" : "sm"}
+          variant="ghost"
+          aria-label="Page look"
+          className={presenting ? "text-inherit hover:bg-white/10" : undefined}
+        >
+          <Type aria-hidden="true" />
+          <span className="tabular-nums">{Math.round(prefs.scale * 100)}%</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="max-h-(--radix-popover-content-available-height) w-auto space-y-3 overflow-y-auto p-3"
+      >
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">Page colors</p>
+          {themeButtons}
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">
+            {book.format === "pdf" ? "Zoom" : "Text size"}
+          </p>
+          {scaleButtons}
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">Pages</p>
+          {layoutButtons}
+          <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
+        </div>
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
+          {highlightControls}
+        </div>
+        <div className="space-y-1.5">
+          <p id={visionLabelId} className="text-xs font-medium text-muted-foreground">Color vision</p>
+          <ColorVisionChoice labelledBy={visionLabelId} className="max-w-xs" />
+        </div>
+        <div className="space-y-1.5 border-t border-border pt-3">{motionAndSound}</div>
+      </PopoverContent>
+    </Popover>
+  );
+
+  const bookSearch = (
+    <BookSearch
+      search={search}
+      presenting={presenting}
+      getLanguage={() => viewRef.current?.getLanguage?.()}
+      onOpenCard={(selection) => {
+        setSearchOpen(false);
+        selectWord(selection);
+      }}
+    />
+  );
+
+  const sidePanelButton = sidePanel ? (
+    <Button
+      type="button"
+      size="default"
+      variant={sidePanelOpen ? "secondary" : "ghost"}
+      onClick={toggleSidePanel}
+      aria-expanded={sidePanelOpen}
+      aria-controls={sidePanelId}
+      title={sidePanelOpen ? `Hide ${sidePanelLabel.toLowerCase()}` : `Show ${sidePanelLabel.toLowerCase()}`}
+      className={sidePanelOpen ? undefined : "bg-transparent text-inherit"}
+    >
+      <ListOrdered aria-hidden="true" />
+      {sidePanelLabel}
+      {sidePanelCount ? (
+        <span className="rounded-sm bg-[#ffd24a] px-1.5 text-xs font-bold tabular-nums text-black">
+          {sidePanelCount}
+        </span>
+      ) : null}
+    </Button>
+  ) : null;
+
+  const presentButton = (
+    <Button
+      type="button"
+      size={presenting ? "default" : "sm"}
+      variant={presenting ? "secondary" : "outline"}
+      className={presenting ? undefined : "ml-auto @3xl:ml-0"}
+      onClick={togglePresent}
+      aria-pressed={presenting}
+      aria-label={presenting ? "Exit screen share view" : "Screen share view"}
+      title={presenting ? "Exit screen share view" : "Screen share view"}
+    >
+      {presenting ? <ScreenShareOff aria-hidden="true" /> : <ScreenShare aria-hidden="true" />}
+      {presenting ? (
+        "Exit screen share view"
+      ) : (
+        <>
+          <span className="@md:hidden">Share view</span>
+          <span className="hidden @md:inline">Screen share view</span>
+        </>
+      )}
+    </Button>
+  );
+
   return (
     <OverlayContainerContext.Provider value={presentRoot}>
     <section
       ref={rootRef}
+      tabIndex={-1}
       aria-label={`Book reader: ${book.name}`}
       data-present={presenting ? "true" : undefined}
+      data-idle={controlsIdle ? "true" : undefined}
       data-reader-theme={prefs.theme}
       className={cn(
-        "relative flex flex-col overflow-hidden",
+        "group/reader relative flex flex-col overflow-hidden outline-none",
         presenting
-          ? "fixed inset-0 z-[70] h-dvh w-screen"
+          ? "fixed inset-0 z-[70] h-dvh w-screen data-[idle=true]:cursor-none"
           : "bj-surface rounded-md border border-border shadow-sm",
         fill && !presenting && "h-full min-h-0",
         className,
@@ -804,117 +950,80 @@ export function BookReader({
         )}
         style={presenting ? { background: colors.frame } : undefined}
       >
-        <h2
-          className={cn(
-            "min-w-0 flex-1 truncate pl-1 font-semibold",
-            presenting ? "text-xl" : "text-sm text-foreground",
-          )}
-          title={book.name}
-        >
-          {book.name}
-        </h2>
-
-        {presenting && currentReaderName ? (
-          <p className="flex items-center gap-2 rounded-sm bg-[#ffd24a] px-3 py-1.5 text-black">
-            <span className="text-xs font-semibold uppercase tracking-wide text-black/70">Reading now</span>
-            <span className="text-lg font-bold">{currentReaderName}</span>
-          </p>
-        ) : null}
+        {search.shown ? (
+          <FoundBar
+            search={search}
+            presenting={presenting}
+            // The bar goes away with the pressed button in it; the arrow keys still have to turn pages.
+            onLeave={() => rootRef.current?.focus({ preventScroll: true })}
+          />
+        ) : (
+          <h2
+            className={cn(
+              "min-w-0 flex-1 truncate pl-1 font-semibold",
+              presenting ? "text-xl" : "text-sm text-foreground",
+            )}
+            title={book.name}
+          >
+            {book.name}
+          </h2>
+        )}
 
         {presenting ? (
-          <>
+          <div className={cn("flex flex-wrap items-center justify-end gap-2", HIDES_WHEN_IDLE)}>
             {chapterControls}
-            {themeButtons}
-            {layoutButtons}
-            {scaleButtons}
-          </>
+            {bookSearch}
+            {pageLook}
+            {sidePanelButton}
+            {presentButton}
+          </div>
         ) : (
           <>
-            {chapterControls}
+            {/* The found place needs their room; the chapter's name is also under the page. */}
+            {search.shown ? null : chapterControls}
             {/* In a narrow reader the buttons get a row of their own, so their text fits. */}
             <span aria-hidden="true" className="h-0 basis-full @3xl:hidden" />
 
-            <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
-              <PopoverTrigger asChild>
-                <Button type="button" size="sm" variant="ghost" aria-label="Page look">
-                  <Type aria-hidden="true" />
-                  <span className="tabular-nums">{Math.round(prefs.scale * 100)}%</span>
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-auto space-y-3 p-3">
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">Page colors</p>
-                  {themeButtons}
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {book.format === "pdf" ? "Zoom" : "Text size"}
-                  </p>
-                  {scaleButtons}
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">Pages</p>
-                  {layoutButtons}
-                  <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
-                  {highlightControls}
-                </div>
-                <div className="space-y-1.5 border-t border-border pt-3">{motionAndSound}</div>
-              </PopoverContent>
-            </Popover>
+            {bookSearch}
+            {pageLook}
           </>
         )}
-
-        {presenting && sidePanel ? (
-          <Button
-            type="button"
-            size="default"
-            variant={sidePanelOpen ? "secondary" : "ghost"}
-            onClick={toggleSidePanel}
-            aria-expanded={sidePanelOpen}
-            aria-controls={sidePanelId}
-            title={sidePanelOpen ? `Hide ${sidePanelLabel.toLowerCase()}` : `Show ${sidePanelLabel.toLowerCase()}`}
-            className={sidePanelOpen ? undefined : "bg-transparent text-inherit"}
-          >
-            <ListOrdered aria-hidden="true" />
-            {sidePanelLabel}
-            {sidePanelCount ? (
-              <span className="rounded-sm bg-[#ffd24a] px-1.5 text-xs font-bold tabular-nums text-black">
-                {sidePanelCount}
-              </span>
-            ) : null}
-          </Button>
-        ) : null}
 
         {readAloud && !presenting && book.format === "epub" ? (
           <ReadAloudControl viewRef={viewRef} status={status} bookKey={book.key} title={book.name.replace(/\.epub$/i, "")} />
         ) : null}
 
-        <Button
-          type="button"
-          size={presenting ? "default" : "sm"}
-          variant={presenting ? "secondary" : "outline"}
-          className={presenting ? undefined : "ml-auto @3xl:ml-0"}
-          onClick={togglePresent}
-          aria-pressed={presenting}
-          aria-label={presenting ? "Exit screen share view" : "Screen share view"}
-          title={presenting ? "Exit screen share view" : "Screen share view"}
-        >
-          {presenting ? <ScreenShareOff aria-hidden="true" /> : <ScreenShare aria-hidden="true" />}
-          {presenting ? (
-            "Exit screen share view"
-          ) : (
-            <>
-              <span className="@md:hidden">Share view</span>
-              <span className="hidden @md:inline">Screen share view</span>
-            </>
-          )}
-        </Button>
-
         {!presenting ? (
           <>
+            <Popover
+              open={tipOpen}
+              onOpenChange={(open) => {
+                if (!open) dismissShareTip();
+              }}
+            >
+              <PopoverAnchor asChild>{presentButton}</PopoverAnchor>
+              <PopoverContent
+                align="end"
+                aria-label="Sharing your screen?"
+                className="w-72 space-y-2 p-3"
+                onOpenAutoFocus={(event) => event.preventDefault()}
+                // The book and the sidebar take the focus by themselves; only a press closes the tip.
+                onFocusOutside={(event) => event.preventDefault()}
+              >
+                <p className="text-sm font-semibold">Sharing your screen?</p>
+                <p className="text-sm text-muted-foreground">
+                  Screen share view fills the screen with the book and hides your buttons while you don&apos;t use them.
+                </p>
+                <div className="flex gap-2 pt-1">
+                  <Button type="button" size="sm" onClick={togglePresent}>
+                    Open it
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={dismissShareTip}>
+                    Not now
+                  </Button>
+                </div>
+              </PopoverContent>
+            </Popover>
             <Button
               type="button"
               size="sm"
@@ -985,7 +1094,8 @@ export function BookReader({
           bookKey={book.key}
           theme={prefs.theme}
           scale={prefs.scale}
-          highlight={prefs.highlight}
+          highlight={highlight}
+          extraMarks={extraMarks}
           highlightStrength={prefs.highlightStrength}
           layout={prefs.layout}
           pageAnimation={prefs.pageAnimation}
@@ -1004,7 +1114,7 @@ export function BookReader({
           picking={picking}
           onPick={onPick}
           onPickCancel={onPickCancel}
-          onPageInteract={closeSettings}
+          onPageInteract={closePopovers}
         />
         </div>
       </div>
@@ -1038,20 +1148,19 @@ export function BookReader({
         reducedMotion={reducedMotion}
       />
 
-      {/* Navigation */}
+      {/* Navigation. Kept in the middle: Discord puts the streamer's name over the bottom left
+          corner of a shared screen, and its own button over the right one. */}
       <div
-        className={cn(
-          "flex shrink-0 items-center gap-2 border-t px-2 py-1.5",
-          presenting ? "border-white/15 px-4 py-3" : "border-border",
-        )}
+        className={cn("shrink-0 border-t", presenting ? "border-white/15 px-4 py-3" : "border-border px-2 py-1.5")}
         style={presenting ? { background: colors.frame } : undefined}
       >
+      <div className="mx-auto flex w-full max-w-3xl items-center gap-2">
         <Button
           type="button"
           size={presenting ? "lg" : "sm"}
           variant={presenting ? "outline" : "ghost"}
           onClick={() => viewRef.current?.prev()}
-          className={presenting ? "bg-transparent text-inherit" : undefined}
+          className={presenting ? cn("bg-transparent text-inherit", HIDES_WHEN_IDLE) : undefined}
         >
           <ChevronLeft aria-hidden="true" />
           Previous
@@ -1149,16 +1258,17 @@ export function BookReader({
           size={presenting ? "lg" : "sm"}
           variant={presenting ? "outline" : "ghost"}
           onClick={() => viewRef.current?.next()}
-          className={presenting ? "bg-transparent text-inherit" : undefined}
+          className={presenting ? cn("bg-transparent text-inherit", HIDES_WHEN_IDLE) : undefined}
         >
           Next
           <ChevronRight aria-hidden="true" />
         </Button>
       </div>
+      </div>
 
       {!presenting ? (
         <p className="sr-only">
-          Use the left and right arrow keys to turn pages. Select a word in an EPUB to see what it
+          Use the left and right arrow keys to turn pages. Click a word in an EPUB to see what it
           means. Screen share view fills the screen with large page numbers, which reads well when
           shared on Discord.
         </p>

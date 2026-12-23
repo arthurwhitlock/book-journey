@@ -48,7 +48,8 @@ export function WordTools({ word, ...props }: WordToolsProps) {
   return (
     <OpenWordTools
       // Another word starts afresh: no sound, no "Saved" and no meaning left from the last one.
-      key={`${selection.language ?? ""}:${selection.word}`}
+      // The same word farther on can mean something else, so its place counts too.
+      key={`${selection.language ?? ""}:${selection.word}:${selection.place?.before ?? ""}`}
       open={word.open}
       onOpenCard={word.openCard}
       onClose={word.close}
@@ -68,12 +69,12 @@ function OpenWordTools({
   presenting = false,
   reducedMotion = false,
 }: Omit<WordToolsProps, "word"> & { open: OpenWord; onOpenCard: () => void; onClose: () => void }) {
-  const { word, language, rect } = selection;
+  const { word, language, rect, place } = selection;
   const [lookup, setLookup] = useState<WordLookup | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void lookUpWord(word, language)
+    void lookUpWord(word, language, place)
       .catch((): WordLookup => ({ word, language: null, senses: [], source: null, sourceUrl: null }))
       .then((result) => {
         if (!cancelled) setLookup(result);
@@ -81,7 +82,7 @@ function OpenWordTools({
     return () => {
       cancelled = true;
     };
-  }, [word, language]);
+  }, [word, language, place]);
 
   const sounds = useWordSounds(word, baseLanguage(language) ?? lookup?.language ?? null);
   const saving = useSaveWord(selection, onSave, savedWords?.has(wordKey(word)) ?? false);

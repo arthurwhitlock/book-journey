@@ -4,20 +4,25 @@ import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
 import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
-import { chapterOnPage } from "../lib/chapters";
+import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
+import { chapterFile, chapterName, chapterOnPage, chaptersOfBlocks } from "../lib/chapters";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import {
   blockText,
   findTextBlocks,
+  flatText,
+  isChapterTitle,
   type FocusPassage,
   isClutterSection,
   partFrom,
   partialWords,
+  pointInText,
+  rangeOfText,
   rangeOfWords,
   samePassage,
 } from "../lib/passage";
 import {
-  type HighlightColor,
+  type HighlightInk,
   type HighlightStrength,
   highlightFill,
   loadPosition,
@@ -29,21 +34,16 @@ import {
 } from "../lib/readerStorage";
 import { DEFAULT_PART_WORDS } from "../lib/readingParts";
 import { playReaderSound } from "../lib/readerSounds";
-import {
-  sameRange,
-  screenRect,
-  selectRange,
-  sentenceAround,
-  wordFrom,
-  wordRangeAt,
-} from "../lib/wordSelection";
-import type { ReaderViewProps } from "./types";
+import { listenForWords, placeIn, sameRange, screenRect, sentenceAround, wordFrom } from "../lib/wordSelection";
+import { type FoundPlace, type FoundPlaces, MAX_FOUND_PLACES, type ReaderViewProps } from "./types";
 
 type TocItem = { label: string; href: string; subitems?: TocItem[] };
 
 const BLOCK_ATTR = "data-bj-block";
 const DIM_ATTR = "data-bj-dim";
 const FOCUS_ATTR = "data-bj-focus";
+/** A paragraph that is only partly in the part. */
+const SHARED_ATTR = "data-bj-shared";
 const STYLE_ID = "bj-focus-style";
 /** On a chapter's <html> while the host picks where reading starts. */
 const PICKING_CLASS = "bj-picking";
@@ -155,6 +155,12 @@ const READ_ALOUD_HIGHLIGHT = "bj-read-aloud";
 const PART_HIGHLIGHT = "bj-part";
 const PART_OUTSIDE_HIGHLIGHT = "bj-part-outside";
 
+/** The word the reader searched for, at the place they went to. */
+const FOUND_HIGHLIGHT = "bj-found";
+
+/** About what a page holds, for a file too short to tell. */
+const USUAL_PAGE_LETTERS = 1500;
+
 type HighlightWindow = Window & {
   CSS?: { highlights?: Map<string, unknown> };
   Highlight?: new (...ranges: Range[]) => unknown;
@@ -230,9 +236,11 @@ p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption
   color: ${colors.foreground} !important;
   background-color: transparent !important;
 }
+/* Lines fill each page to the end. Keeping two together left an empty line there, which the
+   highlight of a part that goes on to the next page colored in. */
+p, li, blockquote, div { orphans: 1 !important; widows: 1 !important; }
 a, a * { color: ${colors.link} !important; }
 ::selection { background: ${selection}; color: #000; }
-::highlight(bj-read-aloud) { background-color: rgba(52, 211, 153, 0.38); }
 `;
 }
 
@@ -256,8 +264,9 @@ function withPageCss(chapter: string, theme: ReaderTheme, scale: number) {
 function focusCss(
   theme: ReaderTheme,
   reducedMotion: boolean,
-  highlight: HighlightColor,
+  highlight: HighlightInk,
   strength: HighlightStrength,
+  extraMarks: boolean,
 ) {
   const haze =
     theme === "contrast"
@@ -266,6 +275,17 @@ function focusCss(
         ? "rgba(236,233,226,0.5)"
         : "rgba(29,27,22,0.42)";
   const mark = highlightFill(highlight, strength, theme);
+  const { background: paper, foreground: ink } = READER_THEME_COLORS[theme];
+  // What color says, said again without it: a line beside the part, and the page's own ink.
+  const marks = extraMarks
+    ? `
+[${FOCUS_ATTR}] { box-shadow: 0 0 0 0.3em ${mark}, -0.25em 0 0 0.3em ${ink} !important; }
+[${SHARED_ATTR}] { box-shadow: -0.3em 0 0 0 ${paper}, -0.55em 0 0 0 ${ink} !important; }
+a[href], a[href] * { text-decoration: underline !important; }
+::highlight(${READ_ALOUD_HIGHLIGHT}) { background-color: transparent; text-decoration: underline 0.16em ${ink}; }
+::highlight(${FOUND_HIGHLIGHT}) { background-color: ${ink}; color: ${paper}; text-shadow: none; }
+`
+    : "";
   const transition = reducedMotion
     ? "none"
     : "color 220ms ease, text-shadow 220ms ease, background-color 220ms ease";
@@ -294,7 +314,9 @@ html.${PICKING_CLASS} [${BLOCK_ATTR}]:hover {
 }
 ::highlight(${PART_HIGHLIGHT}) { background-color: ${mark}; }
 ::highlight(${PART_OUTSIDE_HIGHLIGHT}) { color: transparent; text-shadow: 0 0 0.55em ${haze}; }
-`;
+::highlight(${READ_ALOUD_HIGHLIGHT}) { background-color: rgba(52, 211, 153, 0.38); }
+::highlight(${FOUND_HIGHLIGHT}) { background-color: #ff9a3d; color: #1d1b16; text-shadow: none; }
+${marks}`;
 }
 
 function rootOf(doc: Document | null | undefined) {
@@ -356,6 +378,7 @@ export function EpubView({
   blurOutside = false,
   highlight = "yellow",
   highlightStrength = "medium",
+  extraMarks = false,
   layout = "single",
   pageAnimation = true,
   jumpToken,
@@ -411,7 +434,12 @@ export function EpubView({
   // moment after the part moves resolvedFocus still holds the old one.
   const [resolvedFromKey, setResolvedFromKey] = useState<string | null>(null);
   const focusStateRef = useRef({ focus: null as FocusPassage | null, blur: false, css: "" });
-  const pendingJumpRef = useRef<FocusPassage | null>(null);
+  // A jump into a file that still has to be drawn, and how to find the spot in it.
+  const pendingJumpRef = useRef<{ section: number; spot: (contents: Contents) => string | null } | null>(null);
+  // Word search: the place gone to, and where the reader was before the first one.
+  const foundRef = useRef<{ place: FoundPlace; words: string } | null>(null);
+  const beforeSearchRef = useRef<string | null>(null);
+  const tocRef = useRef<TocItem[]>([]);
   const lastJumpTokenRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -432,9 +460,11 @@ export function EpubView({
     const node = range.startContainer;
     const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
     const block = element?.closest(`[${BLOCK_ATTR}]`) ?? element;
+    const place = block ? placeIn(block, range, word) : { before: "", after: "" };
     onWordSelectedRef.current?.({
       word,
-      context: sentenceAround(block?.textContent ?? "", word),
+      context: sentenceAround(word, place),
+      place,
       language: languageRef.current,
       rect: screenRect(range),
     });
@@ -454,7 +484,7 @@ export function EpubView({
   function applyFocus(contents: Contents) {
     const doc = contents.document;
     if (!doc) return;
-    const { focus: active, blur, css } = focusStateRef.current;
+    const { focus: active, blur: blurred, css } = focusStateRef.current;
 
     let style = doc.getElementById(STYLE_ID);
     if (!style) {
@@ -487,27 +517,17 @@ export function EpubView({
         if (pickRef.current.picking) pickRef.current.onPickCancel?.();
         else dismissWord();
       });
-      // A press anywhere in the book closes the last word's menu.
-      let pointerType = "mouse";
-      doc.addEventListener("pointerdown", (event) => {
-        pointerType = event.pointerType;
-        // Clicks inside the book frame don't reach the parent page, so popovers outside
-        // the frame (such as the page settings) need to hear about them here.
-        onPageInteractRef.current?.();
-        dismissWord();
-      });
-      doc.addEventListener("contextmenu", (event) => {
-        // A long press on a touch screen selects the word by itself, and that opens the menu.
-        // Shift gives the browser's own menu.
-        if (pickRef.current.picking || pointerType === "touch" || event.shiftKey) return;
-        if (!onWordSelectedRef.current) return;
-        const target = event.target as Element | null;
-        if (target?.closest?.(`[${DIM_ATTR}]`)) return;
-        const range = wordRangeAt(doc, event.clientX, event.clientY);
-        if (!range) return;
-        event.preventDefault();
-        selectRange(doc, range);
-        reportWord(range);
+      listenForWords(doc, {
+        onPress: () => {
+          // A press anywhere in the book closes the last word's menu.
+          dismissWord();
+          // Clicks inside the book frame don't reach the parent page, so popovers outside
+          // the frame (such as the page settings) need to hear about them here.
+          return onPageInteractRef.current?.();
+        },
+        accepts: (target) =>
+          Boolean(onWordSelectedRef.current) && !pickRef.current.picking && !target.closest(`[${DIM_ATTR}]`),
+        onWord: reportWord,
       });
     }
 
@@ -517,10 +537,14 @@ export function EpubView({
     const highlights = win.Highlight ? win.CSS?.highlights : undefined;
     const inside: Range[] = [];
     const outside: Range[] = [];
+    const found = foundRef.current?.place;
     blocksOf(doc).forEach((element, index) => {
       const inFocus =
         Boolean(active) && active!.section === section && index >= active!.start && index <= active!.end;
-      const dim = Boolean(active) && blur && !inFocus;
+      // Somebody who looked for a word wants to read around it.
+      const blur = blurred && !(found?.section === section && found.block === index);
+      // A blurred chapter title only looks like a smudge, and it gives nothing away.
+      const dim = Boolean(active) && blur && !inFocus && !isChapterTitle(element);
       const shared = inFocus && highlights ? partialWords(active!, index) : null;
       if (shared) {
         const { from, to } = shared;
@@ -535,6 +559,7 @@ export function EpubView({
       }
       if (inFocus && !shared) element.setAttribute(FOCUS_ATTR, "");
       else element.removeAttribute(FOCUS_ATTR);
+      element.toggleAttribute(SHARED_ATTR, Boolean(shared));
       if (dim) element.setAttribute(DIM_ATTR, "");
       else element.removeAttribute(DIM_ATTR);
     });
@@ -546,6 +571,41 @@ export function EpubView({
       if (ranges.length > 0) highlights.set(name, new win.Highlight(...ranges));
       else highlights.delete(name);
     }
+    // Set again each time: the highlight that was added last is drawn on top.
+    highlights.delete(FOUND_HIGHLIGHT);
+    const word = found?.section === section ? foundRange(contents) : null;
+    if (word) highlights.set(FOUND_HIGHLIGHT, new win.Highlight(word));
+  }
+
+  /** The found word in a drawn file, looked up again: the file on disk has other nodes. */
+  function foundRange(contents: Contents): Range | null {
+    const found = foundRef.current;
+    const block = found ? blocksOf(contents.document)[found.place.block] : undefined;
+    if (!found || !block) return null;
+    const spot = findSpots(flatText(block), found.words)[found.place.nth];
+    return spot ? rangeOfText(block, spot[0], spot[1]) : null;
+  }
+
+  /** Turns to a spot in one of the book's files, which is drawn first when it isn't on screen. */
+  function jumpTo(section: number, spot: (contents: Contents) => string | null) {
+    const list = renditionRef.current?.getContents() as unknown as Contents[] | undefined;
+    const shown = (Array.isArray(list) ? list : [list]).find((contents) => contents?.sectionIndex === section);
+    const cfi = shown ? spot(shown) : null;
+    pendingJumpRef.current = null;
+    if (cfi) {
+      void placeRef.current?.goTo(cfi);
+      return;
+    }
+    const href = bookRef.current?.spine.get(section)?.href;
+    if (!href) return;
+    pendingJumpRef.current = { section, spot };
+    void placeRef.current?.goTo(href);
+  }
+
+  function clearFound() {
+    foundRef.current = null;
+    beforeSearchRef.current = null;
+    applyFocusEverywhere();
   }
 
   function applyFocusEverywhere() {
@@ -612,8 +672,8 @@ export function EpubView({
   }, [pageAnimation, reducedMotion]);
 
   // Safari gives this page no events from inside the book's frame, because the frame may not
-  // run scripts (WebKit bug 218086). Selecting a word did nothing there, so look at the
-  // selection now and then instead.
+  // run scripts (WebKit bug 218086). A click on a word can't be heard there, so selecting one
+  // asks about it instead: look at the selection now and then.
   useEffect(() => {
     if (!isReady || !navigator.vendor.startsWith("Apple")) return;
     let last: { range: Range; seen: number } | null = null;
@@ -679,6 +739,7 @@ export function EpubView({
     let rendition: Rendition | null = null;
     let toc: (TocItem & { depth: number })[] = [];
     blockListsRef.current = new Map();
+    tocRef.current = [];
 
     void (async () => {
       try {
@@ -722,11 +783,8 @@ export function EpubView({
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
             pendingJumpRef.current = null;
-            const target = blocksOf(contents.document)[pending.start];
-            if (target) {
-              const cfi = startOf(contents, target, pending.startWord);
-              window.setTimeout(() => void placeRef.current?.goTo(cfi), 0);
-            }
+            const cfi = pending.spot(contents);
+            if (cfi) window.setTimeout(() => void placeRef.current?.goTo(cfi), 0);
           }
         });
 
@@ -760,7 +818,7 @@ export function EpubView({
           const percentage = book?.locations?.length()
             ? book.locations.percentageFromCfi(location.start.cfi)
             : undefined;
-          const parts = [chapter?.label?.trim() || "Reading"];
+          const parts = [chapterName(chapter?.label ?? "") || "Reading"];
           if (typeof percentage === "number") parts.push(`${Math.round(percentage * 100)}%`);
           onStatusRef.current({
             label: parts.join(" · "),
@@ -774,9 +832,6 @@ export function EpubView({
           if (event.key === "ArrowRight" || event.key === "PageDown") turn(1);
           if (event.key === "ArrowLeft" || event.key === "PageUp") turn(-1);
         });
-
-        // Selecting a word opens its menu.
-        rendition.on("selected", (_cfiRange: string, contents: Contents) => reportSelection(contents.document));
 
         // The table of contents only names chapters in the status line. Many real books point
         // to a contents file that is missing or misnamed, and then epub.js never settles this
@@ -803,6 +858,7 @@ export function EpubView({
         void book.loaded.navigation
           .then((navigation) => {
             toc = flattenToc((navigation?.toc ?? []) as TocItem[]);
+            if (!cancelled) tocRef.current = toc;
             sendChapters();
           })
           .catch(() => {});
@@ -882,6 +938,8 @@ export function EpubView({
       renditionRef.current = null;
       bookRef.current = null;
       pendingJumpRef.current = null;
+      foundRef.current = null;
+      beforeSearchRef.current = null;
       setIsReady(false);
       try {
         rendition?.destroy();
@@ -938,6 +996,89 @@ export function EpubView({
       blockListsRef.current.set(index, []);
       return [];
     }
+  }
+
+  /** The paragraph and letter where the page on screen starts and ends, and how many pages its file fills. */
+  async function pageOnScreen() {
+    const rendition = renditionRef.current;
+    if (!rendition) return null;
+    const location = (await Promise.resolve(rendition.currentLocation() as unknown)) as RelocatedLocation | null;
+    if (!location?.start?.cfi) return null;
+    const drawn = [rendition.getContents() as unknown as Contents | Contents[]].flat();
+    const pointAt = (cfi: string, index: number | undefined, end: boolean) => {
+      const contents = drawn.find((item) => item?.sectionIndex === index) ?? drawn[0];
+      if (!contents) return null;
+      const { sectionIndex: section } = contents;
+      const blocks = blocksOf(contents.document);
+      try {
+        const range = rendition.getRange(cfi);
+        if (!range) return { section, block: 0, letter: 0 };
+        return end
+          ? { section, ...pointInText(blocks, range.endContainer, range.endOffset) }
+          : { section, ...pointInText(blocks, range.startContainer, range.startOffset) };
+      } catch {
+        return { section, block: 0, letter: 0 };
+      }
+    };
+    const start = pointAt(location.start.cfi, location.start.index, false);
+    if (!start) return null;
+    const end = location.end?.cfi ? pointAt(location.end.cfi, location.end.index, true) : null;
+    return { start, end: end ?? start, pages: location.start.displayed?.total ?? 1 };
+  }
+
+  /** Every place with these words, or the ones around the page on screen when there are very many. */
+  async function findWords(words: string, signal: AbortSignal): Promise<FoundPlaces> {
+    const found: { section: number; block: number; nth: number; where: string; text: string; spot: Spot; at: number }[] = [];
+    // Where each paragraph starts, counted in letters from the start of the book.
+    const starts: number[][] = [];
+    let letters = 0;
+    let chapter = "";
+    const spine = bookRef.current?.spine;
+    const sections = (spine as unknown as { length?: number } | undefined)?.length ?? 0;
+    const entries = tocRef.current.filter((item) => item.href && item.label?.trim());
+    const files = entries.map((item) => {
+      try {
+        return spine?.get(chapterFile(item.href))?.index;
+      } catch {
+        return undefined;
+      }
+    });
+    for (let section = 0; section < sections; section += 1) {
+      const blocks = await chapterBlocks(section);
+      if (signal.aborted) break;
+      const chapters = chaptersOfBlocks(blocks, entries.filter((_, index) => files[index] === section), chapter);
+      const begins = blocks.map((element, block) => {
+        const text = flatText(element);
+        const begin = letters;
+        findSpots(text, words).forEach((spot, nth) => {
+          found.push({ section, block, nth, where: chapters[block]!, text, spot, at: begin + spot[0] });
+        });
+        letters += text.length;
+        return begin;
+      });
+      starts.push([...begins, letters]);
+      chapter = chapters.at(-1) ?? chapter;
+    }
+
+    const shown = await pageOnScreen();
+    const at = (point: { section: number; block: number; letter: number } | undefined) => {
+      const begins = point && starts[point.section];
+      return begins ? (begins[point.block] ?? begins.at(-1)!) + (point.block < begins.length - 1 ? point.letter : 0) : 0;
+    };
+    const from = at(shown?.start);
+    const to = Math.max(from, at(shown?.end));
+    const file = shown ? starts[shown.start.section] : undefined;
+    // A file of one or two pages says little about how much a full page holds.
+    const size =
+      file && shown && shown.pages >= 3 ? (file.at(-1)! - file[0]!) / shown.pages : Math.max(to - from, USUAL_PAGE_LETTERS);
+    const page = { from, to, size: Math.max(1, size) };
+    const { first, near } = placesAround(found.map((place) => place.at), page, MAX_FOUND_PLACES);
+    const places = found.slice(first, first + MAX_FOUND_PLACES).map(({ text, spot, at: place, ...rest }) => ({
+      ...rest,
+      ...snippetAt(text, spot),
+      away: pagesAway(place, page),
+    }));
+    return { places, near, first, total: found.length, estimated: true };
   }
 
   /**
@@ -1048,11 +1189,11 @@ export function EpubView({
     focusStateRef.current = {
       focus: resolvedFocus,
       blur: blurOutside,
-      css: focusCss(theme, reducedMotion, highlight, highlightStrength),
+      css: focusCss(theme, reducedMotion, highlight, highlightStrength, extraMarks),
     };
     if (isReady) applyFocusEverywhere();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedFocus, blurOutside, theme, reducedMotion, highlight, highlightStrength, isReady]);
+  }, [resolvedFocus, blurOutside, theme, reducedMotion, highlight, highlightStrength, extraMarks, isReady]);
 
   // Turn to the part when asked (a new turn, or "Go to the part").
   useEffect(() => {
@@ -1062,25 +1203,14 @@ export function EpubView({
     if (resolvedFromKey !== requestedKey) return;
     if (lastJumpTokenRef.current === jumpToken) return;
     lastJumpTokenRef.current = jumpToken;
-    const rendition = renditionRef.current;
-    const book = bookRef.current;
-    if (!rendition || !book) return;
-
-    const list = rendition.getContents() as unknown as Contents[];
-    const shown = (Array.isArray(list) ? list : [list]).find(
-      (contents) => contents?.sectionIndex === resolvedFocus.section,
-    );
-    if (shown) {
-      const target = blocksOf(shown.document)[resolvedFocus.start];
-      if (target) {
-        void placeRef.current?.goTo(startOf(shown, target, resolvedFocus.startWord));
-        return;
-      }
-    }
-    const section = book.spine.get(resolvedFocus.section);
-    if (!section) return;
-    pendingJumpRef.current = resolvedFocus;
-    if (section.href) void placeRef.current?.goTo(section.href);
+    // The part comes before a word somebody was looking for.
+    clearFound();
+    jumpTo(resolvedFocus.section, (contents) => {
+      const target = blocksOf(contents.document)[resolvedFocus.start];
+      return target ? startOf(contents, target, resolvedFocus.startWord) : null;
+    });
+    // jumpTo and clearFound only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isReady, resolvedFocus, jumpToken, resolvedFromKey, requestedKey]);
 
   // Re-flow when the frame size changes (present mode, window resize)
@@ -1148,43 +1278,31 @@ export function EpubView({
         else highlights.set(READ_ALOUD_HIGHLIGHT, new Highlight(...ranges));
       },
       getLanguage: () => languageRef.current,
+      findWords,
+      showFound: (place: FoundPlace, words: string) => {
+        beforeSearchRef.current ??= placeRef.current?.current ?? null;
+        foundRef.current = { place, words };
+        applyFocusEverywhere();
+        jumpTo(place.section, (contents) => {
+          const word = foundRange(contents);
+          if (!word) return null;
+          word.collapse(true);
+          return contents.cfiFromRange(word);
+        });
+      },
+      leaveFound: (goBack: boolean) => {
+        const before = beforeSearchRef.current;
+        clearFound();
+        if (goBack && before) void placeRef.current?.goTo(before);
+      },
       getVisibleStart: async () => {
-        const rendition = renditionRef.current;
-        if (!rendition) return null;
-        const location = (await Promise.resolve(
-          rendition.currentLocation() as unknown,
-        )) as RelocatedLocation | null;
-        if (!location?.start?.cfi) return null;
-        const cfi = location.start.cfi;
-        const startIndex = location.start.index;
-        const list = rendition.getContents() as unknown as Contents[];
-        const contents = (Array.isArray(list) ? list : [list]).find(
-          (item) => item?.sectionIndex === startIndex,
-        ) ?? (Array.isArray(list) ? list[0] : list);
-        if (!contents) return null;
-        const blocks = blocksOf(contents.document);
-        let node: Node | null = null;
-        try {
-          node = rendition.getRange(cfi)?.startContainer ?? null;
-        } catch {
-          node = null;
-        }
-        const element = node
-          ? node.nodeType === 1
-            ? (node as Element)
-            : node.parentElement
-          : null;
-        const holder = element?.closest(`[${BLOCK_ATTR}]`);
-        let index = holder ? blocks.indexOf(holder) : -1;
-        if (index < 0 && node) {
-          // The page starts between paragraphs: take the first one after that point.
-          index = blocks.findIndex(
-            (block) => (node!.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-          );
-        }
-        return { section: contents.sectionIndex, start: Math.max(0, index) };
+        const start = (await pageOnScreen())?.start;
+        // The page can start after the last paragraph, such as at a picture.
+        return start ? { section: start.section, start: start.block } : null;
       },
     }),
+    // these only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 

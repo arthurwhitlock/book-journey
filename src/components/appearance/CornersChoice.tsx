@@ -1,8 +1,8 @@
 "use client";
 
 import { SegmentedChoice } from "@/components/ui/segmented-choice";
-import type { Corners } from "./corners";
-import { useCorners } from "./useCorners";
+import { CORNERS, type Corners } from "./corners";
+import { useRootSetting } from "./useRootSetting";
 
 /** A small sheet with the corner it stands for. */
 function Swatch({ corners }: { corners: Corners }) {
@@ -17,7 +17,7 @@ function Swatch({ corners }: { corners: Corners }) {
 
 /** Round or square corners for the whole interface. */
 export function CornersChoice({ labelledBy, className }: { labelledBy: string; className?: string }) {
-  const { corners, setCorners } = useCorners();
+  const [corners, setCorners] = useRootSetting(CORNERS);
   return (
     <SegmentedChoice
       className={className}

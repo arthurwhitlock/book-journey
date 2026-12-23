@@ -6,6 +6,7 @@ import { forwardRef, useMemo } from "react";
 import { RoomPresenceStrip } from "@/features/participants/ui/RoomPresenceStrip";
 import type { ParticipantListItem } from "@/features/participants/types";
 import type { QueueItem } from "@/features/queue/types";
+import { nextInTurn } from "../../../../convex/lib/turnOrder";
 
 export const SIDEBAR_SHORTCUT_HINT = "Shift+Q";
 
@@ -19,8 +20,8 @@ type SessionSidebarRailProps = {
 };
 
 /**
- * The session sidebar when it is closed: a slim column with the people in the
- * room and a handle to open it again. It keeps the turn order and "your turn"
+ * The session sidebar when it is closed: a slim column with the readers, the
+ * listeners and a button to open it again. It keeps the turn order and "your turn"
  * in sight, so closing the sidebar never hides whose turn it is.
  */
 export const SessionSidebarRail = forwardRef<HTMLButtonElement, SessionSidebarRailProps>(
@@ -29,12 +30,7 @@ export const SessionSidebarRail = forwardRef<HTMLButtonElement, SessionSidebarRa
       if (!viewerUserId) return null;
       const reader = queue.find((item) => item.status === "reading");
       if (reader?.userId === viewerUserId) return "reading" as const;
-      const waiting = queue
-        .filter((item) => item.status === "waiting" && !item.isSkipped && !item.isAway)
-        .sort((a, b) => a.position - b.position);
-      const pivot = reader?.position ?? -1;
-      const next = waiting.find((item) => item.position > pivot) ?? waiting[0];
-      return next?.userId === viewerUserId ? ("next" as const) : null;
+      return nextInTurn(queue)?.userId === viewerUserId ? ("next" as const) : null;
     }, [queue, viewerUserId]);
 
     const openLabel = `Open the session sidebar (${SIDEBAR_SHORTCUT_HINT})${
@@ -54,7 +50,8 @@ export const SessionSidebarRail = forwardRef<HTMLButtonElement, SessionSidebarRa
           <PanelRightOpen className="size-4 shrink-0" />
           <span className="lg:hidden">Show queue and session</span>
           {activeQueueCount > 0 ? (
-            <span className="rounded-sm bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums text-foreground">
+            // The tall column below shows the turn order itself, so the number is only for the short bar.
+            <span className="rounded-sm bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums text-foreground lg:hidden">
               {activeQueueCount}
             </span>
           ) : null}
@@ -73,7 +70,6 @@ export const SessionSidebarRail = forwardRef<HTMLButtonElement, SessionSidebarRa
         <span aria-hidden className="hidden h-px w-8 shrink-0 bg-border lg:block" />
         <div className="hidden min-h-0 w-full flex-1 lg:block">
           <RoomPresenceStrip
-            bare
             participants={participants}
             queue={queue}
             viewerUserId={viewerUserId}

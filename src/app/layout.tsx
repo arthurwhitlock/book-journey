@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 
-import { CORNERS_SCRIPT, DEFAULT_CORNERS } from "@/components/appearance/corners";
+import { COLOR_VISION } from "@/components/appearance/colorVision";
+import { CORNERS } from "@/components/appearance/corners";
+import { rootSettingScript } from "@/components/appearance/rootSetting";
 import { BackgroundProvider } from "@/components/background/BackgroundProvider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { NotificationIsland } from "@/components/notifications/NotificationIsland";
@@ -73,11 +75,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-effects="calm" data-corners={DEFAULT_CORNERS} suppressHydrationWarning>
+    <html lang="en" data-effects="calm" data-corners={CORNERS.fallback} suppressHydrationWarning>
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${displaySerif.variable} antialiased`}
       >
-        <script dangerouslySetInnerHTML={{ __html: CORNERS_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: [CORNERS, COLOR_VISION].map(rootSettingScript).join(";") }} />
         <SkipToContent />
         <ThemeProvider
           attribute="class"

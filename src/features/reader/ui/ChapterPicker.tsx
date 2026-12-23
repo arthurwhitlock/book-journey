@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { chapterScore, stepChapter } from "../lib/chapters";
+import { chapterName, chapterScore, isBareNumber, stepChapter } from "../lib/chapters";
 import type { ReaderChapter } from "./types";
 
 /** Lists longer than this get a search box. */
@@ -101,7 +101,7 @@ export function ChapterPicker({
             type="button"
             size={presenting ? "default" : "sm"}
             variant="ghost"
-            title={current ? `${current.label} (${place})` : "Choose a chapter"}
+            title={current ? `${chapterName(current.label)} (${place} in the contents)` : "Choose a chapter"}
             className={cn(
               "min-w-0 shrink justify-start",
               presenting
@@ -111,8 +111,9 @@ export function ChapterPicker({
           >
             <ListTree aria-hidden="true" className={presenting ? undefined : "hidden @lg:block"} />
             <span className="sr-only">Chapter: </span>
-            <span className="truncate">{current ? current.label : "Chapters"}</span>
-            {place ? (
+            <span className="truncate">{current ? chapterName(current.label) : "Chapters"}</span>
+            {/* Next to a chapter that is only a number, its place in the list reads as another number. */}
+            {place && !isBareNumber(current!.label) ? (
               <span
                 className={cn(
                   "shrink-0 text-xs font-normal tabular-nums opacity-75",
@@ -130,7 +131,7 @@ export function ChapterPicker({
           collisionPadding={8}
           aria-label="Chapters"
           // The reader leaves the keys pressed in here to the list.
-          data-chapter-picker=""
+          data-own-keys=""
           className="w-[min(24rem,calc(100vw-1rem))] overflow-hidden p-0"
           onOpenAutoFocus={openAtCurrent}
         >

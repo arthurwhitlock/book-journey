@@ -1,3 +1,5 @@
+import { sentenceBounds, type WordPlace } from "./wordRole";
+
 // Built at runtime: the project targets ES2017, which has no \p{} in regex literals.
 const EDGE_PUNCTUATION = new RegExp("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$", "gu");
 
@@ -9,16 +11,24 @@ export function wordFrom(selected: string): string | null {
 }
 
 /** The sentence around a word, so a saved word keeps its meaning in context. */
-export function sentenceAround(text: string, word: string) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= 240) return clean;
-  const at = clean.toLowerCase().indexOf(word.toLowerCase());
-  if (at < 0) return `${clean.slice(0, 237)}…`;
-  const from = Math.max(0, clean.lastIndexOf(".", at) + 1);
-  const stopAt = clean.indexOf(".", at + word.length);
-  const to = stopAt < 0 ? clean.length : stopAt + 1;
-  const sentence = clean.slice(from, to).trim();
+export function sentenceAround(word: string, { before, after }: WordPlace) {
+  const text = before + word + after;
+  const tidy = (part: string) => part.replace(/\s+/g, " ").trim();
+  if (tidy(text).length <= 240) return tidy(text);
+  const [from, to] = sentenceBounds(text, before.length);
+  const sentence = tidy(text.slice(from, to));
   return sentence.length <= 240 ? sentence : `${sentence.slice(0, 237)}…`;
+}
+
+/** The paragraph's text on both sides of the word in a range. */
+export function placeIn(paragraph: Element, range: Range, word: string): WordPlace {
+  const text = paragraph.textContent ?? "";
+  const lead = paragraph.ownerDocument.createRange();
+  lead.selectNodeContents(paragraph);
+  lead.setEnd(range.startContainer, range.startOffset);
+  // The range can start with a quotation mark that isn't part of the word.
+  const at = Math.max(text.indexOf(word, lead.toString().length), 0);
+  return { before: text.slice(0, at), after: text.slice(at + word.length) };
 }
 
 /** One spelling of a word for comparing it with the saved ones. */
@@ -89,6 +99,58 @@ export function wordRangeAt(doc: Document, x: number, y: number): Range | null {
   range.setEnd(node, bounds[1]);
   // The browser gives the nearest text even for a click in the margin.
   return holdsPoint(range, x, y) && wordFrom(range.toString()) ? range : null;
+}
+
+/** A press that moves farther than this selects text or turns the page. */
+const STILL_PX = 6;
+
+type WordListener = {
+  /** Every press on the page. True when the press was only for closing something. */
+  onPress?: () => boolean | void;
+  /** Whether words can be asked about here, which they can't on blurred text. */
+  accepts: (target: Element) => boolean;
+  onWord: (range: Range) => void;
+};
+
+/**
+ * Asks about a word when it is clicked, tapped or right-clicked. Selecting text only selects
+ * it; a right-click on a selection of a few words asks about them together.
+ */
+export function listenForWords(doc: Document, { onPress, accepts, onWord }: WordListener) {
+  let press = { x: 0, y: 0, type: "mouse", spent: false };
+  const report = (event: MouseEvent) => {
+    const target = event.target as Element | null;
+    // Not `instanceof`: a book page is another window with an Element of its own.
+    if (target?.nodeType !== 1 || !accepts(target)) return false;
+    const range = wordRangeAt(doc, event.clientX, event.clientY);
+    if (!range) return false;
+    selectRange(doc, range);
+    onWord(range);
+    return true;
+  };
+  const onPointerDown = (event: PointerEvent) => {
+    press = { x: event.clientX, y: event.clientY, type: event.pointerType, spent: onPress?.() === true };
+  };
+  const onClick = (event: MouseEvent) => {
+    if (event.defaultPrevented || event.button !== 0 || press.spent) return;
+    if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > STILL_PX) return;
+    if ((event.target as Element | null)?.closest?.("a[href], button")) return;
+    report(event);
+  };
+  const onContextMenu = (event: MouseEvent) => {
+    // A long press on a touch screen selects text; Shift gives the browser's own menu.
+    if (press.type === "touch" || event.shiftKey) return;
+    if (report(event)) event.preventDefault();
+  };
+  doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("click", onClick);
+  doc.addEventListener("contextmenu", onContextMenu);
+  return () => {
+    doc.removeEventListener("pointerdown", onPointerDown, true);
+    doc.removeEventListener("click", onClick);
+    doc.removeEventListener("contextmenu", onContextMenu);
+  };
 }
 
 /** Shows a range as selected, so the reader sees which word the menu is about. */

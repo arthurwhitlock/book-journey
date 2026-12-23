@@ -57,6 +57,11 @@ export class EpubPlace {
     this.closed = true;
   }
 
+  /** Where the reader is, as `goTo` takes it. */
+  get current() {
+    return this.place;
+  }
+
   /** epub.js showed a page. Returns the place to remember. */
   reported(location: RelocatedLocation): string {
     if (!this.place || (!this.settling && !this.isOn(location))) this.place = location.start.cfi;
@@ -75,7 +80,9 @@ export class EpubPlace {
     const moves = this.moves;
     const isSpot = target.startsWith("epubcfi(");
     this.place = target;
-    this.settling = isSpot;
+    // Until it is there, a late report of the page before (the cover, when a book has just
+    // opened) must not become the place to come back to.
+    this.settling = true;
     const show = () => this.rendition.display(target);
     if (isSpot) await this.settle(show);
     else await Promise.resolve(show()).catch(() => {});

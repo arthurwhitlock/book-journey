@@ -9,6 +9,7 @@ import type { WordLookup } from "../lib/dictionary";
 import type { ScreenRect } from "./types";
 import type { SaveWordState } from "./useSaveWord";
 import type { WordSoundsState } from "./useWordSounds";
+import { SenseOrigin } from "./SenseOrigin";
 import { AccentPicker } from "./WordSounds";
 
 /** Space between the word and the menu, and between the menu and the reader's edge. */
@@ -53,7 +54,7 @@ function MenuButton({
 }
 
 /**
- * The small menu beside a selected or right-clicked word: what it means in a line,
+ * The small menu beside a clicked word: what it means in its sentence,
  * how it sounds, and saving it. The whole meaning opens in the word card.
  */
 export function WordMenu({
@@ -129,9 +130,17 @@ export function WordMenu({
               <span className="ml-2 font-serif text-sm font-normal text-muted-foreground">{sounds.ipa}</span>
             ) : null}
           </p>
-          <p className="mt-0.5 line-clamp-3 text-sm leading-snug text-muted-foreground" aria-live="polite">
-            {lookup === null ? "Looking it up…" : sense ? sense.definition : "No meaning found for this word."}
-          </p>
+          <div className="mt-0.5 text-sm leading-snug" aria-live="polite">
+            {sense ? <SenseOrigin sense={sense} /> : null}
+            <p className={cn("line-clamp-4", !sense && "text-muted-foreground")}>
+              {lookup === null ? "Looking it up…" : sense ? sense.definition : "No meaning found for this word."}
+            </p>
+            {sense?.explains ? (
+              <p className="mt-1 line-clamp-3 text-muted-foreground">
+                <span className="font-medium text-foreground">{sense.explains.word}:</span> {sense.explains.definition}
+              </p>
+            ) : null}
+          </div>
         </div>
         <button
           type="button"

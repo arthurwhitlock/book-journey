@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { chapterScore, findChapterIndex, stepChapter } from "./chapters.ts";
+import { chapterName, chapterScore, findChapterIndex, isBareNumber, stepChapter } from "./chapters.ts";
 
 const BOOK = [
   { label: "Part One", href: "a.html" },
@@ -36,4 +36,14 @@ test("search finds a chapter by number or by words, without case and accents", (
   assert.ok(chapterScore("İstanbul", 2, "istan") > 0);
   assert.ok(chapterScore("Chapter 4", 9, "4") < chapterScore("Tea", 4, "4"));
   assert.equal(chapterScore("Tea", 1, " "), 1);
+});
+
+test("a chapter that is only a number is named as a chapter", () => {
+  assert.equal(chapterName("28"), "Chapter 28");
+  assert.equal(chapterName(" XII. "), "Chapter XII");
+  assert.equal(chapterName("Chapter 3"), "Chapter 3");
+  assert.equal(chapterName("Mix"), "Mix");
+  assert.equal(chapterName("1984"), "1984");
+  assert.equal(isBareNumber("28 Days"), false);
+  assert.equal(chapterName(""), "");
 });

@@ -4,10 +4,12 @@ import { BookmarkPlus, Check, ExternalLink, Sparkles, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { WordLookup } from "../lib/dictionary";
+import type { WordLookup, WordSense } from "../lib/dictionary";
+import { baseLanguage } from "../lib/language";
 import type { SelectedWord } from "./types";
 import type { SaveWordState } from "./useSaveWord";
 import type { WordSoundsState } from "./useWordSounds";
+import { SenseOrigin } from "./SenseOrigin";
 import { WordSounds } from "./WordSounds";
 
 type WordPopupProps = {
@@ -26,6 +28,21 @@ type WordPopupProps = {
   reducedMotion: boolean;
 };
 
+function Meaning({ sense }: { sense: WordSense }) {
+  return (
+    <>
+      <SenseOrigin sense={sense} />
+      <p>{sense.definition}</p>
+      {sense.explains ? (
+        <p className="mt-0.5 text-muted-foreground">
+          <span className="font-medium text-foreground">{sense.explains.word}:</span> {sense.explains.definition}
+        </p>
+      ) : null}
+      {sense.example ? <p className="mt-0.5 italic text-muted-foreground">“{sense.example}”</p> : null}
+    </>
+  );
+}
+
 /** Everything about one word: its meanings, its sounds, and saving it. */
 export function WordPopup({
   selection,
@@ -39,6 +56,7 @@ export function WordPopup({
   reducedMotion,
 }: WordPopupProps) {
   const saved = saving?.status === "saved";
+  const others = lookup?.senses.slice(1) ?? [];
 
   return (
     <aside
@@ -55,11 +73,9 @@ export function WordPopup({
         <Sparkles className="mt-1 size-4 shrink-0 text-amber-500" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-lg font-semibold">{selection.word}</p>
-          {lookup?.senses[0]?.partOfSpeech ? (
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">
-              {lookup.senses[0].partOfSpeech}
-              {lookup.language ? ` · ${lookup.language}` : ""}
-            </p>
+          {/* Only said when it is another language than the book's. */}
+          {lookup?.language && lookup.language !== (baseLanguage(selection.language) ?? "en") ? (
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">{lookup.language}</p>
           ) : null}
         </div>
         <Button
@@ -79,17 +95,28 @@ export function WordPopup({
         {lookup === null ? (
           <p className="text-muted-foreground">Looking it up…</p>
         ) : lookup.senses.length > 0 ? (
-          <ol className="space-y-2.5">
-            {lookup.senses.map((sense, index) => (
-              <li key={index} className="leading-relaxed">
-                <span className="mr-1 font-semibold text-muted-foreground">{index + 1}.</span>
-                {sense.definition}
-                {sense.example ? (
-                  <span className="mt-0.5 block italic text-muted-foreground">“{sense.example}”</span>
-                ) : null}
-              </li>
-            ))}
-          </ol>
+          <div className="space-y-3 leading-relaxed">
+            <section aria-label={selection.place ? "In this sentence" : "First meaning"} className="rounded-md bg-amber-400/15 px-3 py-2">
+              {others.length > 0 ? (
+                <h3 className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  {selection.place ? "Best guess for this sentence" : "First meaning"}
+                </h3>
+              ) : null}
+              <Meaning sense={lookup.senses[0]!} />
+            </section>
+            {others.length > 0 ? (
+              <section>
+                <h3 className="text-xs font-semibold text-muted-foreground">Other meanings</h3>
+                <ul className="mt-1.5 space-y-2.5">
+                  {others.map((sense, index) => (
+                    <li key={index}>
+                      <Meaning sense={sense} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </div>
         ) : (
           <p className="text-muted-foreground">
             No meaning found for this word.{saving ? " You can still save it and talk about it together." : null}

@@ -29,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ColorVisionChoice } from "@/components/appearance/ColorVisionChoice";
 import { CornersChoice } from "@/components/appearance/CornersChoice";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -456,6 +457,10 @@ export default function SettingsPageClient() {
                   <p className="mt-1">Round feels like soft paper, square like crisp card. Saved in this browser.</p>
                 </div>
                 <CornersChoice labelledBy="settings-corners-label" className="w-full shrink-0 sm:w-60" />
+              </div>
+              <div className="space-y-2">
+                <p id="settings-vision-label" className="font-medium text-foreground">Color vision</p>
+                <ColorVisionChoice labelledBy="settings-vision-label" />
               </div>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
