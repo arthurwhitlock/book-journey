@@ -4,9 +4,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { httpAction, internalMutation, type MutationCtx } from "./_generated/server";
 import { getProfileByAuthUserId } from "./lib/authProfile";
-import { scheduleBoardRefresh } from "./lib/queueBoard";
-import { appendToQueue } from "./voiceRoom";
-import { clearExtraReaders, skipForNextCycles, skipTurnOf } from "./queue";
+import { enterQueue, passTurnOn, queueItemOf, queueOf, settleQueue } from "./lib/turns";
+import { skipForNextCycles, skipTurnOf } from "./queue";
 
 /**
  * "Join the queue" from Discord, for people with no BookJourney account.
@@ -35,7 +34,8 @@ import { clearExtraReaders, skipForNextCycles, skipTurnOf } from "./queue";
  * works like leaving the voice channel: the queue entry stays, so what they
  * read stays on record, but they are hidden and skipped. If it was their turn,
  * the turn passes on. Unlike leaving the channel, staying in the channel
- * doesn't put them back; pressing Join the queue again does, at their old place.
+ * doesn't put them back; pressing Join the queue again does, at the end of the queue,
+ * as it does on the site.
  * Answer: { status: "left" | "not_in_queue" | "ended" | "not_found" }
  *
  * "Skip me" (POST /bot/queue/skip, body { sessionId, discordUserId }) lets the
@@ -152,17 +152,9 @@ async function profileForDiscord(
 
 /** Their place among the people still to read, 1 for the one reading now. */
 async function placeInQueue(ctx: MutationCtx, sessionId: Id<"sessions">, profileId: Id<"profiles">) {
-  const queue = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-    .order("asc")
-    .collect();
-  const open = queue.filter((item) => (item.status === "reading" || item.status === "waiting") && !item.awaySince);
-  const reading = open.filter((item) => item.status === "reading");
-  const ordered = [...reading, ...open.filter((item) => item.status !== "reading")];
-  const index = ordered.findIndex((item) => item.userId === profileId);
-  const mine = queue.find((item) => item.userId === profileId);
-  return { place: index >= 0 ? index + 1 : ordered.length, reading: mine?.status === "reading" };
+  const open = (await queueOf(ctx, sessionId)).filter((item) => item.status !== "done" && !item.awaySince);
+  const index = open.findIndex((item) => item.userId === profileId);
+  return { place: index >= 0 ? index + 1 : open.length, reading: open[index]?.status === "reading" };
 }
 
 export const joinFromDiscordInternal = internalMutation({
@@ -202,61 +194,9 @@ export const joinFromDiscordInternal = internalMutation({
       });
     }
 
-    const now = Date.now();
-    const existing = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-      .unique();
-    if (existing && existing.status !== "done") {
-      // Pressed again, or back after leaving or skipping upcoming turns: they keep their place.
-      await ctx.db.patch(existing._id, {
-        inVoiceAt: now,
-        awaySince: undefined,
-        leftAt: undefined,
-        isSkipped: false,
-        skipReason: undefined,
-      });
-      // Coming back can leave the queue with nobody reading.
-      await clearExtraReaders(ctx, sessionId);
-    } else if (existing) {
-      // Already had their turn: go to the end of the queue for another.
-      const queue = await ctx.db
-        .query("queueItems")
-        .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-        .order("asc")
-        .collect();
-      const someoneOpen = queue.some((item) => item.status === "reading" || item.status === "waiting");
-      await ctx.db.patch(existing._id, {
-        position: queue[queue.length - 1].position + 1,
-        status: someoneOpen ? "waiting" : "reading",
-        isSkipped: false,
-        skipReason: undefined,
-        inVoiceAt: now,
-        awaySince: undefined,
-        leftAt: undefined,
-      });
-    } else {
-      await appendToQueue(ctx, sessionId, profile._id, "discord");
-      const inserted = await ctx.db
-        .query("queueItems")
-        .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-        .unique();
-      if (inserted) await ctx.db.patch(inserted._id, { inVoiceAt: now });
-    }
-
-    // They are no longer someone in the channel who still has to sign in.
-    const guest = await ctx.db
-      .query("sessionVoiceGuests")
-      .withIndex("by_sessionId_discordUserId", (q) =>
-        q.eq("sessionId", sessionId).eq("discordUserId", args.discordUserId),
-      )
-      .first();
-    if (guest) await ctx.db.delete(guest._id);
-
-    await scheduleBoardRefresh(ctx, sessionId);
-    const { place, reading } = await placeInQueue(ctx, sessionId, profile._id);
     // Someone who had left, skipped upcoming turns, or is back from away is in again, not "already" in.
-    const wasIn = existing && existing.status !== "done" && !existing.leftAt && !existing.awaySince && !existing.isSkipped;
+    const { wasIn } = await enterQueue(ctx, sessionId, profile._id, { via: "discord", inVoice: true });
+    const { place, reading } = await placeInQueue(ctx, sessionId, profile._id);
     return { status: wasIn ? "already" : "joined", place, reading };
   },
 });
@@ -296,41 +236,18 @@ export const leaveFromDiscordInternal = internalMutation({
     const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
     if (!profile) return { status: "not_in_queue" };
 
-    const item = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-      .unique();
+    const item = await queueItemOf(ctx, sessionId, profile._id);
     if (!item || item.status === "done" || item.leftAt) return { status: "not_in_queue" };
 
     const now = Date.now();
-    const wasReading = item.status === "reading";
     await ctx.db.patch(item._id, {
       status: "waiting",
       awaySince: item.awaySince ?? now,
       leftAt: now,
     });
-
-    if (wasReading) {
-      // Pass the turn on to the next person still here, as when a reader leaves the channel.
-      const queue = await ctx.db
-        .query("queueItems")
-        .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
-        .order("asc")
-        .collect();
-      if (!queue.some((q) => q.status === "reading")) {
-        const free = (q: (typeof queue)[number]) => q.status === "waiting" && !q.isSkipped && !q.awaySince;
-        const next = queue.find((q) => free(q) && q.position > item.position) ?? queue.find(free);
-        if (next) {
-          await ctx.db.patch(next._id, { status: "reading" });
-          await ctx.scheduler.runAfter(0, internal.pushNotificationsAction.sendTurnNotification, {
-            userId: next.userId,
-            bookTitle: session.bookTitle,
-            sessionId,
-          });
-        }
-      }
-    }
-    await scheduleBoardRefresh(ctx, sessionId);
+    // Pass the turn on to the next person still here, as when a reader leaves the channel.
+    if (item.status === "reading") await passTurnOn(ctx, session);
+    else await settleQueue(ctx, sessionId);
     return { status: "left" };
   },
 });
@@ -388,10 +305,7 @@ export const skipFromDiscordInternal = internalMutation({
     const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
     if (!profile) return { status: "not_in_queue" };
 
-    const item = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-      .unique();
+    const item = await queueItemOf(ctx, sessionId, profile._id);
     if (!item || item.status === "done" || item.leftAt || item.awaySince) return { status: "not_in_queue" };
     if (item.status !== "reading") return { status: "not_reading" };
 
@@ -440,10 +354,7 @@ export const skipCyclesFromDiscordInternal = internalMutation({
     const profile = account ? await getProfileByAuthUserId(ctx, account.userId) : null;
     if (!profile) return { status: "not_in_queue" };
 
-    const item = await ctx.db
-      .query("queueItems")
-      .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", profile._id))
-      .unique();
+    const item = await queueItemOf(ctx, sessionId, profile._id);
     if (!item || item.status === "done" || item.leftAt || item.awaySince) return { status: "not_in_queue" };
     if (item.isSkipped) return { status: "already_skipping" };
 

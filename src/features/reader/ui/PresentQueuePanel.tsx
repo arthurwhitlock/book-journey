@@ -3,6 +3,7 @@
 import { BookOpen } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { inTurnOrder } from "../../../../convex/lib/turnOrder";
 
 export type PresentQueueEntry = {
   userId: string;
@@ -26,13 +27,7 @@ export function PresentQueuePanel({
   viewerUserId?: string | null;
 }) {
   const current = queue.find((item) => item.status === "reading") ?? null;
-  const waiting = queue
-    .filter((item) => item.status === "waiting" && !item.isAway)
-    .sort((a, b) => a.position - b.position);
-  // Turn order starts after the reader now and wraps to the top of the list.
-  const afterCurrent = current ? waiting.filter((item) => item.position > current.position) : waiting;
-  const beforeCurrent = current ? waiting.filter((item) => item.position < current.position) : [];
-  const upNext = [...afterCurrent, ...beforeCurrent];
+  const upNext = inTurnOrder(queue).filter((item) => item.status === "waiting" && !item.isAway);
   const active = upNext.filter((item) => !item.isSkipped);
   const skipped = upNext.filter((item) => item.isSkipped);
 

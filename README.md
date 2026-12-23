@@ -118,12 +118,12 @@ https://<your-convex-site-domain>/webhooks/discord
 
 When a host who signed in with Discord starts a session, BookJourney asks the
 Aura Discord bot (aurafocus.life) who else is in the host's voice channel
-(`convex/voiceRoom.ts`). People who signed in to BookJourney with that Discord
-account join the session and the queue; the others are listed for the host and
-join the queue once they sign in with Discord and open the session. The bot
-then posts who was added in the voice channel's chat, signed "Provided by
-BookJourney". The host can ask again with **Add from voice** under the queue.
-Without `AURA_BOT_SECRET` nothing is asked.
+(`convex/voiceRoom.ts`). The bot posts the live queue in the voice channel's
+chat. Nobody is added to the queue automatically: people press **Join the
+queue** under that message (no BookJourney account needed) or join on the
+session page. Until they do, they are listed as not in the queue. The host can
+ask again with **Check again** under the queue. Without `AURA_BOT_SECRET`
+nothing is asked.
 
 ---
 

@@ -7,6 +7,8 @@ import { getProfileByAuthUserId, getProfileDisplayName } from "./lib/authProfile
 import { botAuthorized } from "./discordQueue";
 import { advanceTurn, postponeOf, skipTurnOf } from "./queue";
 import { boardRowOf } from "./lib/queueBoard";
+import { nextInTurn } from "./lib/turnOrder";
+import { queueOf } from "./lib/turns";
 import { endSessionNow } from "./sessions";
 
 /**
@@ -59,20 +61,9 @@ const nameOf = (profile: Doc<"profiles"> | null) =>
 
 /** Who reads now and who is next, as names, for the host's private panel. */
 async function turnsOf(ctx: MutationCtx, session: Doc<"sessions">) {
-  const queue = await ctx.db
-    .query("queueItems")
-    .withIndex("by_sessionId_position", (q) => q.eq("sessionId", session._id))
-    .order("asc")
-    .collect();
-  const reading = queue.find((item) => item.status === "reading" && !item.awaySince && !item.leftAt);
-  const next = queue.find(
-    (item) =>
-      item.status === "waiting" &&
-      !item.isSkipped &&
-      !item.awaySince &&
-      !item.leftAt &&
-      (!reading || item.position > reading.position),
-  );
+  const queue = await queueOf(ctx, session._id);
+  const reading = queue.find((item) => item.status === "reading");
+  const next = nextInTurn(queue);
   return { reading, next };
 }
 

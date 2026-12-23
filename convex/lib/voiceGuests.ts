@@ -13,7 +13,7 @@ export async function discordIdOfAuthUser(
   return account?.providerAccountId ?? null;
 }
 
-/** Whether the host's voice channel brought this Discord account into the session. */
+/** Whether this Discord account is in the host's voice channel, which lets it join the session. */
 export async function isVoiceGuest(
   ctx: QueryCtx | MutationCtx,
   sessionId: Id<"sessions">,

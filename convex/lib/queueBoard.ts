@@ -9,6 +9,7 @@ import { discordIdOfAuthUser } from "./voiceGuests";
 import { sessionLookOf } from "./sessionLook";
 import { hasPlus } from "./plus";
 import { liveStreak, STREAK_BADGE_MIN } from "./streaks";
+import { inTurnOrder } from "./turnOrder";
 
 /**
  * The live queue that the Aura bot keeps in a Discord voice channel's chat.
@@ -100,13 +101,9 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
     .withIndex("by_sessionId_position", (q) => q.eq("sessionId", session._id))
     .order("asc")
     .collect();
-  const open = queue.filter(
-    (item) => (item.status === "reading" || item.status === "waiting") && !item.awaySince && !item.leftAt,
-  );
-  const ordered = [
-    ...open.filter((item) => item.status === "reading"),
-    ...open.filter((item) => item.status !== "reading"),
-  ].slice(0, MAX_NAMES);
+  const ordered = inTurnOrder(queue)
+    .filter((item) => item.status !== "done" && !item.awaySince && !item.leftAt)
+    .slice(0, MAX_NAMES);
 
   const entries: QueueBoard["entries"] = [];
   for (const item of ordered) {
@@ -123,23 +120,42 @@ export async function buildBoard(ctx: QueryCtx | MutationCtx, session: Doc<"sess
     });
   }
 
-  // In the room but not queued: voice guests without an account, and people who
-  // pressed Leave the queue but are still in the channel.
-  const notInQueue: QueueBoard["notInQueue"] = [];
+  const notInQueue = (await voicePeopleNotInQueue(ctx, session, queue)).map(({ name, discordId }) => ({ name, discordId }));
+  return { ...base, entries, notInQueue: notInQueue.slice(0, MAX_NAMES) };
+}
+
+/**
+ * People in the voice channel who aren't in the queue: they haven't joined it,
+ * or they left it and stayed in the channel. The host is never listed.
+ */
+export async function voicePeopleNotInQueue(
+  ctx: QueryCtx | MutationCtx,
+  session: Doc<"sessions">,
+  queue: Doc<"queueItems">[],
+): Promise<{ name: string; discordId?: string; avatarUrl?: string }[]> {
   const guests = await ctx.db
     .query("sessionVoiceGuests")
     .withIndex("by_sessionId", (q) => q.eq("sessionId", session._id))
     .collect();
-  for (const guest of guests) {
-    notInQueue.push({ name: guest.name.trim().slice(0, 80) || "Discord member", discordId: guest.discordUserId });
-  }
+  const queued = new Set<string>();
+  const left: { name: string; discordId?: string }[] = [];
   for (const item of queue) {
-    if (item.leftAt && item.inVoiceAt && item.userId !== session.createdBy) {
-      const profile = await ctx.db.get(item.userId);
-      notInQueue.push({ name: nameOf(profile), discordId: await discordIdOf(ctx, profile) });
-    }
+    // Someone who left counts only while they are still in the channel.
+    if (item.leftAt && (!item.inVoiceAt || item.userId === session.createdBy)) continue;
+    const profile = await ctx.db.get(item.userId);
+    const discordId = await discordIdOf(ctx, profile);
+    if (item.leftAt) left.push({ name: nameOf(profile), discordId });
+    else if (discordId) queued.add(discordId);
   }
-  return { ...base, entries, notInQueue: notInQueue.slice(0, MAX_NAMES) };
+  const people = guests
+    .filter((guest) => !queued.has(guest.discordUserId))
+    .map((guest) => ({
+      name: guest.name.trim().slice(0, 80) || "Discord member",
+      discordId: guest.discordUserId,
+      avatarUrl: guest.avatarUrl,
+    }));
+  const listed = new Set(people.map((person) => person.discordId));
+  return [...people, ...left.filter((person) => !person.discordId || !listed.has(person.discordId))];
 }
 
 /** Everyone who joined the queue, with what they read, most first. */

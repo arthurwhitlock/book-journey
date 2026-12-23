@@ -119,6 +119,7 @@ export default defineSchema({
           v.literal("not_in_voice"),
           v.literal("unavailable"),
         ),
+        // Always 0 since people join the queue themselves; pages from before that still read it.
         added: v.number(),
         notOnBookJourney: v.number(),
         at: v.number(),
@@ -210,6 +211,7 @@ export default defineSchema({
     // voice channel doesn't bring them back; only joining again does.
     leftAt: v.optional(v.number()),
     // Where they joined from. The Discord queue message shows "(from website)" for the site.
+    // "voice" is only on entries from when the bot added people by itself.
     joinedVia: v.optional(v.union(v.literal("website"), v.literal("discord"), v.literal("voice"))),
     // Last time this reader's session page said it was open. Only set by pages that send it;
     // in a Discord voice session, a reader who isn't in voice and whose page has gone quiet
@@ -225,9 +227,10 @@ export default defineSchema({
     .index("by_userId", ["userId"]),
 
   /**
-   * People in the host's Discord voice channel who have no BookJourney account
-   * yet, as the Aura bot reported them. They may join the session once they
-   * sign in with that Discord account. Deleted when the session ends.
+   * Everyone but the host in the host's Discord voice channel, as the Aura bot
+   * reported them. They may join the session with that Discord account; until
+   * they do, they are listed as not in the queue. Deleted when they leave the
+   * channel and when the session ends.
    */
   sessionVoiceGuests: defineTable({
     sessionId: v.id("sessions"),

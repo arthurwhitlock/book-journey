@@ -16,14 +16,15 @@ import { userErrorMessage } from "@/lib/errorMessage";
 
 const STATUS_TEXT: Record<string, string> = {
   looking: "Looking at your Discord voice channel…",
-  not_in_voice: "You weren't in a Discord voice channel with the Aura bot. Join one, then add them.",
+  not_in_voice: "You weren't in a Discord voice channel with the Aura bot. Join one, then check again.",
   unavailable: "The Aura bot couldn't see voice channels just now. Try again in a minute.",
 };
 
 /**
- * For hosts who signed in with Discord: the Aura bot adds the people in their
- * voice channel to the queue when the session starts. This shows how that went,
- * who still has to sign in, and lets the host ask again.
+ * For hosts who signed in with Discord: the Aura bot posts the live queue in
+ * their voice channel when the session starts, and people there join it
+ * themselves. This shows how that went, who in the channel hasn't joined, and
+ * lets the host ask again.
  */
 export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
   const voice = useQuery(api.voiceRoom.getVoiceRoomServer, { sessionId });
@@ -49,10 +50,10 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
   const status = voice.status;
   const summary =
     status?.status === "added"
-      ? `Added ${status.added} from your voice channel${status.notOnBookJourney ? `, ${status.notOnBookJourney} not on BookJourney yet` : ""}.`
+      ? "People in your voice channel can join the queue themselves, in Discord or on this page."
       : status
         ? STATUS_TEXT[status.status]
-        : "Add the people in your Discord voice channel to the queue.";
+        : "Show the queue in your Discord voice channel, so people there can join it.";
 
   return (
     <PanelSection className="text-sm">
@@ -63,7 +64,7 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
           {voice.guests.length > 0 ? (
             <div className="space-y-1.5">
               <p className="text-xs font-medium text-muted-foreground">
-                They join the queue once they sign in with Discord and open this session:
+                In the channel, not in the queue:
               </p>
               <ul className="flex flex-wrap gap-2">
                 {voice.guests.map((guest, index) => (
@@ -97,7 +98,7 @@ export function VoiceRoomPanel({ sessionId }: { sessionId: Id<"sessions"> }) {
           }}
         >
           <RefreshCw className="mr-1 size-3" aria-hidden />
-          Add from voice
+          Check again
         </Button>
       </div>
     </PanelSection>
