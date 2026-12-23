@@ -59,7 +59,7 @@ export function SessionLookPanel({ sessionId, themeId }: { sessionId: Id<"sessio
       </div>
       {plus?.active ? (
         <>
-          <p className="text-xs leading-snug text-muted-foreground">
+          <p className="text-xs leading-5 text-muted-foreground">
             Everyone here sees the room you pick, and the Discord message takes its color.
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -85,7 +85,7 @@ export function SessionLookPanel({ sessionId, themeId }: { sessionId: Id<"sessio
           ) : null}
         </>
       ) : (
-        <p className="text-xs leading-snug text-muted-foreground">
+        <p className="text-xs leading-5 text-muted-foreground">
           With Book Journey Plus you can pick the room everyone in your session sees and color its Discord message.{" "}
           <Link href="/plus" className="font-medium text-foreground underline underline-offset-2">
             See Plus

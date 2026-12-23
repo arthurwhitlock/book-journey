@@ -32,7 +32,7 @@ export function StreakNote({ after, onClose }: { after: StreakAfterSession; onCl
       ) : null}
       <div className="min-w-0 flex-1" role="status">
         <p className="font-display text-lg leading-tight font-medium text-foreground">{title}</p>
-        <p className="mt-0.5 text-sm text-muted-foreground">{lines.join(" ")}</p>
+        <p className="mt-1.5 text-sm text-muted-foreground">{lines.join(" ")}</p>
       </div>
       <p className="shrink-0 text-right text-xs leading-5 text-muted-foreground tabular-nums">
         Best {after.best}

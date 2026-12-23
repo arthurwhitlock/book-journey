@@ -413,7 +413,7 @@ export function CreateSessionModal({
             <aside className="hidden flex-col gap-5 border-r border-border bg-muted/60 p-6 md:flex">
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">New session</p>
-                <p aria-hidden="true" className="mt-1 font-display text-2xl font-medium leading-tight">
+                <p aria-hidden="true" className="mt-2 font-display text-2xl font-medium leading-tight">
                   {title.trim() || bookTitle.trim() || "Start a reading"}
                 </p>
               </div>
@@ -602,7 +602,7 @@ export function CreateSessionModal({
                           )}
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-sm font-medium">{room.name}</span>
-                            <span className="block truncate text-xs text-muted-foreground">
+                            <span className="mt-1 block truncate text-xs text-muted-foreground">
                               {busyRoom ? `Live now: ${room.liveSessionTitle ?? "a session"}` : "Free"}
                             </span>
                           </span>

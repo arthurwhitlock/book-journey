@@ -453,14 +453,14 @@ export default function SettingsPageClient() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p id="settings-corners-label" className="font-medium text-foreground">Corners</p>
-                  <p>Round feels like soft paper, square like crisp card. Saved in this browser.</p>
+                  <p className="mt-1">Round feels like soft paper, square like crisp card. Saved in this browser.</p>
                 </div>
                 <CornersChoice labelledBy="settings-corners-label" className="w-full shrink-0 sm:w-60" />
               </div>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="font-medium text-foreground">Tour</p>
-                  <p>A one-minute walk through your shelves and sessions.</p>
+                  <p className="mt-1">A one-minute walk through your shelves and sessions.</p>
                 </div>
                 <Button asChild variant="outline" size="sm" className="w-full sm:w-auto">
                   <Link href={DASHBOARD_TOUR_PATH}>Take the tour</Link>

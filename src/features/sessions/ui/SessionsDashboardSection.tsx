@@ -35,7 +35,7 @@ export function SessionsDashboardSection({
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="font-display text-xl font-medium">My sessions</CardTitle>
-            <CardDescription>Rooms you host, updated live.</CardDescription>
+            <CardDescription className="mt-1.5">Rooms you host, updated live.</CardDescription>
           </div>
           <CreateSessionModal />
         </CardHeader>
@@ -60,7 +60,7 @@ export function SessionsDashboardSection({
         <CardHeader>
           <div>
             <CardTitle className="font-display text-xl font-medium">Joined sessions</CardTitle>
-            <CardDescription>Rooms you joined as a reader.</CardDescription>
+            <CardDescription className="mt-1.5">Rooms you joined as a reader.</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">

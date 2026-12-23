@@ -130,7 +130,7 @@ export const QueueStatusBar = memo(function QueueStatusBar({
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-foreground">{currentReader.name}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="mt-1 truncate text-xs text-muted-foreground">
             {isViewerReading ? "Read the highlighted part, then press Done reading." : "is reading aloud"}
           </p>
         </div>

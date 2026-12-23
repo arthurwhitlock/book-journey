@@ -40,11 +40,11 @@ export function DiscordEventsList() {
         {events.map((event) => (
           <li
             key={event.id}
-            className="flex flex-col gap-3 rounded-lg border border-border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-3 rounded-md border border-border bg-background/40 p-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <div className="min-w-0">
               <p className="truncate font-medium">{event.name}</p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span className="inline-flex items-center gap-1">
                   <CalendarDays className="size-3.5" aria-hidden="true" /> {when(event.startsAt)}
                 </span>
@@ -53,7 +53,7 @@ export function DiscordEventsList() {
                   <Users className="size-3.5" aria-hidden="true" /> {event.interested} interested
                 </span>
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Want to open a session for it?</p>
+              <p className="mt-1.5 text-xs text-muted-foreground">Want to open a session for it?</p>
             </div>
             <div className="flex shrink-0 gap-2">
               <Button type="button" size="sm" onClick={() => setPicked(event)}>

@@ -7,11 +7,11 @@ import { cn } from "@/lib/utils";
  * split by a hairline, so the panel never shows boxes inside boxes.
  */
 export function PanelSection({ className, ...props }: ComponentProps<"section">) {
-  return <section className={cn("px-3 py-3", className)} {...props} />;
+  return <section className={cn("px-3 py-4", className)} {...props} />;
 }
 
 export function PanelSectionHeader({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("mb-2 flex items-center justify-between gap-2", className)} {...props} />;
+  return <div className={cn("mb-3 flex items-center justify-between gap-2", className)} {...props} />;
 }
 
 export function PanelSectionTitle({ className, ...props }: ComponentProps<"h3">) {

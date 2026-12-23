@@ -58,9 +58,20 @@ function PaperButton({
 
 function Heading({ children }: { children: ReactNode }) {
   return (
-    <h3 className="mt-5 mb-1.5 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--paper-soft)]">
+    <h3 className="mt-8 mb-3 text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--paper-soft)]">
       {children}
     </h3>
+  );
+}
+
+/** A list of slips, or the one slip that says there is nothing in it. */
+function Slips({ children }: { children: ReactNode }) {
+  return <ul className="flex flex-col gap-2.5">{children}</ul>;
+}
+
+function EmptySlip({ children }: { children: ReactNode }) {
+  return (
+    <p className="bj-paper-card flex items-center gap-2.5 p-3.5 text-sm text-[var(--paper-soft)]">{children}</p>
   );
 }
 
@@ -75,32 +86,43 @@ function SessionRow({
   onEnter: (id: string) => void;
   onInvite: (id: string) => void;
 }) {
+  const enter = (
+    <PaperButton primary={session.live} className={session.live ? "flex-1" : undefined} onClick={() => onEnter(session.id)}>
+      {sessionActionLabel(session)}
+    </PaperButton>
+  );
   return (
-    <li className="flex items-center gap-2 border-b border-[rgba(43,31,20,0.12)] py-2 last:border-b-0">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "mt-0.5 size-2 shrink-0 self-start rounded-full",
-          session.live ? "bg-[#b0483a]" : "bg-[rgba(43,31,20,0.25)]",
-        )}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-display text-[1.05rem] leading-tight">
-          {showBook ? session.bookTitle : session.title}
-        </span>
-        <span className="flex items-center gap-1 truncate text-xs text-[var(--paper-soft)]">
-          {session.needsPasscode ? <Lock className="size-3 shrink-0" aria-label="Needs a passcode" /> : null}
-          {describeSession(session)}
-        </span>
-      </span>
-      {session.live && session.role !== "open" ? (
-        <PaperButton className="px-2" onClick={() => onInvite(session.id)} aria-label={`Copy the invite link to ${session.title}`} title="Copy invite link">
-          <Copy className="size-3.5" aria-hidden="true" />
-        </PaperButton>
+    <li className="bj-paper-card p-3.5">
+      <div className="flex items-start gap-2.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "mt-[0.45rem] size-2 shrink-0 rounded-full",
+            session.live ? "bg-[#b0483a]" : "bg-[rgba(43,31,20,0.25)]",
+          )}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 font-display text-[1.05rem] leading-snug">
+            {showBook ? session.bookTitle : session.title}
+          </p>
+          <p className="mt-1.5 flex items-start gap-1 text-xs leading-5 text-[var(--paper-soft)]">
+            {session.needsPasscode ? <Lock className="mt-1 size-3 shrink-0" aria-label="Needs a passcode" /> : null}
+            <span className="min-w-0 break-words">{describeSession(session)}</span>
+          </p>
+        </div>
+        {session.live ? null : enter}
+      </div>
+      {session.live ? (
+        <div className="mt-3.5 flex gap-2">
+          {enter}
+          {session.role !== "open" ? (
+            <PaperButton onClick={() => onInvite(session.id)} aria-label={`Copy the invite link to ${session.title}`}>
+              <Copy className="size-3.5" aria-hidden="true" />
+              Copy link
+            </PaperButton>
+          ) : null}
+        </div>
       ) : null}
-      <PaperButton primary={session.live} onClick={() => onEnter(session.id)}>
-        {sessionActionLabel(session)}
-      </PaperButton>
     </li>
   );
 }
@@ -291,15 +313,15 @@ export function SessionNotebook({
         ))}
       </div>
 
-      <div className="flex items-start justify-between gap-2 pt-5 pr-3 pl-14">
+      <div className="flex items-start justify-between gap-2 pt-6 pr-3 pl-14">
         <div className="min-w-0">
           <p className="text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-[var(--paper-soft)]">
             {book ? "This book" : "Reading together"}
           </p>
-          <h2 className="font-display text-2xl leading-tight tracking-tight">
+          <h2 className="mt-2 font-display text-2xl leading-tight tracking-tight">
             {book ? book.title : "Sessions"}
           </h2>
-          {book?.authorName ? <p className="text-sm text-[var(--paper-soft)]">{book.authorName}</p> : null}
+          {book?.authorName ? <p className="mt-1.5 text-sm text-[var(--paper-soft)]">{book.authorName}</p> : null}
         </div>
         <button
           type="button"
@@ -314,7 +336,7 @@ export function SessionNotebook({
       <div className="min-h-0 flex-1 overflow-y-auto pr-4 pb-4 pl-14">
         {book ? (
           <>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
               <PaperButton primary onClick={() => onStartSession(book)}>
                 <Users className="size-4" aria-hidden="true" />
                 Start a session
@@ -344,41 +366,41 @@ export function SessionNotebook({
               />
             </div>
             {!canRead ? (
-              <p className="mt-2 text-xs text-[var(--paper-soft)]">
+              <p className="mt-3 text-xs leading-5 text-[var(--paper-soft)]">
                 Its file isn&apos;t on this device. Add your EPUB or PDF once to read it here; it is never uploaded.
               </p>
             ) : null}
 
             <Heading>Live with this book</Heading>
             {bookLive.length ? (
-              <ul>
+              <Slips>
                 {bookLive.map((session) => (
                   <SessionRow key={session.id} session={session} showBook={false} onEnter={onEnter} onInvite={onInvite} />
                 ))}
-              </ul>
+              </Slips>
             ) : (
-              <p className="text-sm text-[var(--paper-soft)] italic">Nobody is reading it together right now.</p>
+              <EmptySlip>Nobody is reading it together right now.</EmptySlip>
             )}
 
             {bookPast.length ? (
               <>
                 <Heading>Earlier sessions</Heading>
-                <ul>
+                <Slips>
                   {bookPast.map((session) => (
                     <SessionRow key={session.id} session={session} showBook={false} onEnter={onEnter} onInvite={onInvite} />
                   ))}
-                </ul>
+                </Slips>
               </>
             ) : null}
 
             {otherLive.length ? (
               <>
                 <Heading>Other live sessions</Heading>
-                <ul>
+                <Slips>
                   {otherLive.slice(0, 6).map((session) => (
                     <SessionRow key={session.id} session={session} showBook onEnter={onEnter} onInvite={onInvite} />
                   ))}
-                </ul>
+                </Slips>
               </>
             ) : null}
 
@@ -414,11 +436,11 @@ export function SessionNotebook({
                 <div className="flex flex-wrap gap-2">
                   <PaperButton onClick={() => onAskEdit(book)}>
                     <Pencil className="size-4" aria-hidden="true" />
-                    Edit this book
+                    Edit book
                   </PaperButton>
                   <PaperButton danger onClick={() => onAskDelete(book)}>
                     <Trash2 className="size-4" aria-hidden="true" />
-                    Delete this book
+                    Delete book
                   </PaperButton>
                 </div>
               )}
@@ -426,7 +448,7 @@ export function SessionNotebook({
           </>
         ) : (
           <>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-5 flex flex-wrap gap-2">
               <PaperButton primary onClick={onAddBook}>
                 <Plus className="size-4" aria-hidden="true" />
                 Add a book
@@ -436,23 +458,23 @@ export function SessionNotebook({
                 Start a session
               </PaperButton>
             </div>
-            <p className="mt-2 text-xs text-[var(--paper-soft)]">
+            <p className="mt-3 text-xs leading-5 text-[var(--paper-soft)]">
               Take a book off the shelf to start a session with it or read it by yourself.
             </p>
             <Heading>Live now</Heading>
             {loading ? (
-              <p className="text-sm text-[var(--paper-soft)] italic">Looking…</p>
+              <EmptySlip>Looking…</EmptySlip>
             ) : liveSessions.length ? (
-              <ul>
+              <Slips>
                 {liveSessions.map((session) => (
                   <SessionRow key={session.id} session={session} showBook onEnter={onEnter} onInvite={onInvite} />
                 ))}
-              </ul>
+              </Slips>
             ) : (
-              <p className="flex items-center gap-2 text-sm text-[var(--paper-soft)] italic">
-                <DoorOpen className="size-4" aria-hidden="true" />
+              <EmptySlip>
+                <DoorOpen className="size-4 shrink-0" aria-hidden="true" />
                 No live sessions right now.
-              </p>
+              </EmptySlip>
             )}
             <NotebookStreaks />
           </>
