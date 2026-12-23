@@ -1,5 +1,7 @@
 "use client";
 
+import type { ColorVision } from "@/components/appearance/colorVision";
+
 /**
  * Books opened in the reader never leave the reader's device.
  * The last opened file is kept in IndexedDB so a refresh doesn't lose it,
@@ -202,6 +204,8 @@ export type ReaderPrefs = {
   scale: number;
   /** Color behind the part being read. Each reader picks their own. */
   highlight: HighlightColor;
+  /** The same for each kind of color blindness, once the reader has picked one there. */
+  visionHighlights: Partial<Record<ColorVision, HighlightColor>>;
   highlightStrength: HighlightStrength;
   /** Two pages side by side on wide screens. */
   layout: PageLayout;
@@ -215,6 +219,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   theme: "paper",
   scale: 1,
   highlight: "yellow",
+  visionHighlights: {},
   highlightStrength: "medium",
   layout: "single",
   pageAnimation: true,
@@ -232,6 +237,30 @@ export const HIGHLIGHT_COLORS: Record<HighlightColor, { label: string; rgb: stri
   orange: { label: "Orange", rgb: "251,146,60" },
 };
 
+/** What the part is filled with: a picked color, or gray for people who see no colors. */
+export type HighlightInk = HighlightColor | "gray";
+
+/** Yellow on a cream page looks like nothing at all to people who mix up blue and yellow. */
+const VISION_HIGHLIGHT: Partial<Record<ColorVision, HighlightInk>> = { "blue-yellow": "pink", "no-color": "gray" };
+
+export function highlightFor(prefs: ReaderPrefs, vision: ColorVision): HighlightInk {
+  if (vision === "standard") return prefs.highlight;
+  if (vision === "no-color") return "gray";
+  return prefs.visionHighlights[vision] ?? VISION_HIGHLIGHT[vision] ?? prefs.highlight;
+}
+
+/** The settings to change when `color` is picked. */
+export function pickHighlight(prefs: ReaderPrefs, vision: ColorVision, color: HighlightColor): Partial<ReaderPrefs> {
+  return vision === "standard"
+    ? { highlight: color }
+    : { visionHighlights: { ...prefs.visionHighlights, [vision]: color } };
+}
+
+/** The gray is made of the page's own ink, so it is darker than paper and lighter than night. */
+function inkRgb(ink: HighlightInk, theme: ReaderTheme) {
+  return ink !== "gray" ? HIGHLIGHT_COLORS[ink].rgb : theme === "paper" ? "29,27,22" : "255,255,255";
+}
+
 export const HIGHLIGHT_STRENGTHS: Record<HighlightStrength, { label: string }> = {
   light: { label: "Light" },
   medium: { label: "Medium" },
@@ -248,19 +277,28 @@ const HIGHLIGHT_ALPHA: Record<ReaderTheme, Record<HighlightStrength, number>> = 
   contrast: { light: 0.14, medium: 0.26, strong: 0.4 },
 };
 
-/** Fill behind the part's text (EPUB). */
+/**
+ * Fill behind the part's text (EPUB), already mixed with the page's color. The fill reaches a
+ * little past each paragraph, so a see-through one showed a brighter stripe between any two.
+ */
 export function highlightFill(
-  color: HighlightColor,
+  color: HighlightInk,
   strength: HighlightStrength,
   theme: ReaderTheme,
 ) {
-  return `rgba(${HIGHLIGHT_COLORS[color].rgb},${HIGHLIGHT_ALPHA[theme][strength]})`;
+  const alpha = HIGHLIGHT_ALPHA[theme][strength];
+  const page = READER_THEME_COLORS[theme].background;
+  const mixed = inkRgb(color, theme).split(",").map((channel, index) => {
+    const under = Number.parseInt(page.slice(1 + index * 2, 3 + index * 2), 16);
+    return Math.round(Number(channel) * alpha + under * (1 - alpha));
+  });
+  return `rgb(${mixed.join(",")})`;
 }
 
 /** Frame around a page that holds the part (PDF), and the swatch in settings. */
-export function highlightOutline(color: HighlightColor, strength: HighlightStrength) {
+export function highlightOutline(color: HighlightInk, strength: HighlightStrength, theme: ReaderTheme) {
   const alpha = strength === "light" ? 0.45 : strength === "medium" ? 0.7 : 0.95;
-  return `rgba(${HIGHLIGHT_COLORS[color].rgb},${alpha})`;
+  return `rgba(${inkRgb(color, theme)},${alpha})`;
 }
 
 export function loadPrefs(): ReaderPrefs {
@@ -276,10 +314,14 @@ export function loadPrefs(): ReaderPrefs {
       typeof parsed.scale === "number" && parsed.scale >= 0.5 && parsed.scale <= 3
         ? parsed.scale
         : DEFAULT_PREFS.scale;
-    const highlight: HighlightColor =
-      typeof parsed.highlight === "string" && parsed.highlight in HIGHLIGHT_COLORS
-        ? parsed.highlight
-        : DEFAULT_PREFS.highlight;
+    const isHighlight = (value: unknown): value is HighlightColor =>
+      typeof value === "string" && value in HIGHLIGHT_COLORS;
+    const highlight = isHighlight(parsed.highlight) ? parsed.highlight : DEFAULT_PREFS.highlight;
+    const visionHighlights: ReaderPrefs["visionHighlights"] = {};
+    for (const vision of ["red-green", "blue-yellow"] as const) {
+      const picked = parsed.visionHighlights?.[vision];
+      if (isHighlight(picked)) visionHighlights[vision] = picked;
+    }
     const highlightStrength: HighlightStrength =
       typeof parsed.highlightStrength === "string" && parsed.highlightStrength in HIGHLIGHT_STRENGTHS
         ? parsed.highlightStrength
@@ -288,7 +330,7 @@ export function loadPrefs(): ReaderPrefs {
     const pageAnimation =
       typeof parsed.pageAnimation === "boolean" ? parsed.pageAnimation : DEFAULT_PREFS.pageAnimation;
     const sounds = typeof parsed.sounds === "boolean" ? parsed.sounds : DEFAULT_PREFS.sounds;
-    return { theme, scale, highlight, highlightStrength, layout, pageAnimation, sounds };
+    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, pageAnimation, sounds };
   } catch {
     return DEFAULT_PREFS;
   }

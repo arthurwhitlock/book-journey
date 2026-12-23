@@ -45,6 +45,7 @@ import { formatTimeAgo, getInitials } from "@/lib/formatters";
 import type { ParticipantListItem } from "@/features/participants/types";
 import type { QueueItem } from "@/features/queue/types";
 import { userErrorMessage } from "@/lib/errorMessage";
+import { canReadNext } from "../../../../convex/lib/turnOrder";
 
 type QueueListProps = {
   queue: QueueItem[];
@@ -105,11 +106,6 @@ function useHostQueueShortcuts(
   }, [queue, onSkipTurn, onPostpone]);
 }
 
-/** Someone who could take a turn: waiting, not skipped this round, and here. */
-function canReadNext(item: QueueItem) {
-  return item.status === "waiting" && !item.isSkipped && !item.isAway;
-}
-
 function streakTitle(streak: number, shields: number) {
   const base = `Read in ${streak} sessions of this group in a row`;
   if (shields <= 0) return base;
@@ -120,10 +116,6 @@ function joinedViaText(joinedVia: QueueItem["joinedVia"]) {
   if (joinedVia === "website") return "From website";
   if (joinedVia === "discord") return "From Discord";
   return null;
-}
-
-function formatJoinedAgo(joinedAt: number) {
-  return `Queued ${formatTimeAgo(joinedAt)}`;
 }
 
 function SortableQueueItem({
@@ -163,8 +155,9 @@ function SortableQueueItem({
     zIndex: isDragging ? 10 : undefined,
   };
 
+  const waiting = item.status !== "reading" && item.status !== "done";
   const meta = [
-    item.status === "reading" ? "Reading now" : item.status === "done" ? "Done" : formatJoinedAgo(item.joinedAt),
+    item.status === "reading" ? "Reading now" : item.status === "done" ? "Done" : formatTimeAgo(item.joinedAt),
     joinedViaText(item.joinedVia),
   ]
     .filter(Boolean)
@@ -179,7 +172,10 @@ function SortableQueueItem({
         item.status === "reading" ? "bg-primary/10" : "hover:bg-muted/60"
       } ${isDragging ? "bg-card shadow-lg ring-1 ring-border" : ""}`}
     >
-      {canReorder ? (
+      {canReorder && item.status === "reading" ? (
+        // Whoever reads now stays on top; the space keeps the rows in line.
+        <span aria-hidden="true" className="-mx-0.5 w-3.5 shrink-0" />
+      ) : canReorder ? (
         <button
           type="button"
           aria-label={`Drag ${item.name} to reorder`}
@@ -195,9 +191,10 @@ function SortableQueueItem({
         <AvatarImage src={item.image ?? undefined} alt={item.name} />
         <AvatarFallback className="text-[11px]">{getInitials(item.name)}</AvatarFallback>
       </Avatar>
-      <div className="min-w-0 flex-1">
+      {/* In a narrow list the name has a line to itself, and the buttons stand beside the status. */}
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2">
         <p
-          className={`truncate text-sm leading-tight text-foreground ${
+          className={`col-span-2 col-start-1 row-start-1 truncate text-sm leading-tight text-foreground @min-[20rem]/queue:col-span-1 ${
             item.status === "reading" ? "font-semibold" : "font-medium"
           }`}
           title={item.name}
@@ -222,60 +219,65 @@ function SortableQueueItem({
             </span>
           ) : null}
         </p>
-        <p className="mt-1 truncate text-xs leading-tight text-muted-foreground" title={meta}>
+        <p className="col-start-1 row-start-2 mt-1 truncate text-xs leading-tight text-muted-foreground" title={waiting ? `Queued ${meta}` : meta}>
+          {/* A narrow list keeps the room for how long ago it was. */}
+          {waiting ? <span className="hidden @min-[20rem]/queue:inline">Queued </span> : null}
           {item.status === "reading" ? <span className="text-emerald-600 dark:text-emerald-400">{meta}</span> : meta}
         </p>
         {item.isSkipped ? (
-          <p className="mt-1 truncate text-xs leading-tight text-amber-700 dark:text-amber-400">
+          <p className="col-span-2 col-start-1 row-start-3 mt-1 truncate text-xs leading-tight text-amber-700 @min-[20rem]/queue:col-span-1 dark:text-amber-400">
             {item.skipReason ? `Skipped: ${item.skipReason}` : "Skipped for now"}
           </p>
         ) : null}
+        {canManageQueue ? (
+          <div
+            className={`col-start-2 row-start-2 flex items-center @min-[20rem]/queue:row-start-1 ${
+              item.isSkipped ? "@min-[20rem]/queue:row-span-3" : "@min-[20rem]/queue:row-span-2"
+            }`}
+          >
+            {onPostpone && item.status !== "done" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                title={canMoveBack ? "Move back one place (Shift+P)" : "Nobody is waiting after them"}
+                aria-label={`Move ${item.name} back one place`}
+                disabled={!canMoveBack}
+                className="size-7 rounded-md text-muted-foreground hover:text-foreground disabled:opacity-35"
+                onClick={() => onPostpone(item.userId)}
+              >
+                <ListEnd className="size-3.5" />
+              </Button>
+            ) : null}
+            {onSkipTurn && item.status !== "done" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                title="Skip this turn (Shift+S)"
+                aria-label={`Skip ${item.name}'s turn`}
+                className="size-7 rounded-md text-muted-foreground hover:text-foreground"
+                onClick={() => onSkipTurn(item.userId)}
+              >
+                <SkipForward className="size-3.5" />
+              </Button>
+            ) : null}
+            {onRemove ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                title="Remove from queue"
+                aria-label={`Remove ${item.name} from the queue`}
+                className="size-7 rounded-md text-muted-foreground hover:text-destructive"
+                onClick={() => onRemove(item.userId)}
+              >
+                <X className="size-3.5" />
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-
-      {canManageQueue ? (
-        <div className="flex shrink-0 items-center">
-          {onPostpone && item.status !== "done" ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title={canMoveBack ? "Move back one place (Shift+P)" : "Nobody is waiting after them"}
-              aria-label={`Move ${item.name} back one place`}
-              disabled={!canMoveBack}
-              className="size-7 rounded-md text-muted-foreground hover:text-foreground disabled:opacity-35"
-              onClick={() => onPostpone(item.userId)}
-            >
-              <ListEnd className="size-3.5" />
-            </Button>
-          ) : null}
-          {onSkipTurn && item.status !== "done" ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Skip this turn (Shift+S)"
-              aria-label={`Skip ${item.name}'s turn`}
-              className="size-7 rounded-md text-muted-foreground hover:text-foreground"
-              onClick={() => onSkipTurn(item.userId)}
-            >
-              <SkipForward className="size-3.5" />
-            </Button>
-          ) : null}
-          {onRemove ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Remove from queue"
-              aria-label={`Remove ${item.name} from the queue`}
-              className="size-7 rounded-md text-muted-foreground hover:text-destructive"
-              onClick={() => onRemove(item.userId)}
-            >
-              <X className="size-3.5" />
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -337,7 +339,12 @@ export const QueueList = memo(function QueueList({
       return;
     }
 
-    const reordered = arrayMove(visibleQueue, oldIndex, newIndex);
+    const moved = arrayMove(visibleQueue, oldIndex, newIndex);
+    // Whoever reads now stays on top: the turn goes down the list from there.
+    const reordered = [
+      ...moved.filter((item) => item.status === "reading"),
+      ...moved.filter((item) => item.status !== "reading"),
+    ];
     setItems(reordered);
     onReorder?.([
       ...reordered.map((item) => item.userId),
@@ -501,15 +508,14 @@ export const QueueList = memo(function QueueList({
   }
 
   const queueContent = (
-    <div className="-mx-1.5 space-y-0.5">
+    <div className="@container/queue -mx-1.5 space-y-0.5">
       {displayQueue.map((item, index) => (
         <SortableQueueItem
           key={item.userId}
           item={item}
           place={index + 1}
           canManageQueue={canManageQueue}
-          // Whoever reads now stays on top.
-          canReorder={canReorder && item.status !== "reading"}
+          canReorder={canReorder}
           onRemove={onRemove}
           onSkipTurn={onSkipTurn}
           onPostpone={onPostpone}

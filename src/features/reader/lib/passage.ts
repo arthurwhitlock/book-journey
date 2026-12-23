@@ -1,3 +1,4 @@
+import { isBareNumber } from "./chapters";
 import { findPartEnd, LINE_BREAK, type PartBlock, type PartWord, splitWords } from "./readingParts";
 
 /**
@@ -81,6 +82,11 @@ export function findTextBlocks(root: Element | null | undefined): Element[] {
 /** A heading, or a line that belongs to one (a chapter's number and its title). */
 function isHeading(element: Element) {
   return /^h[1-6]$/i.test(element.localName) || Boolean(element.closest("hgroup, header"));
+}
+
+/** A heading, or a paragraph that only holds a chapter's number, as some books make them. */
+export function isChapterTitle(element: Element) {
+  return isHeading(element) || isBareNumber(text(element).replace(/^(chapter|part|book)\s+/i, ""));
 }
 
 /** The poem, chapter or other part of the file that a paragraph belongs to. */
@@ -170,20 +176,45 @@ export function partialWords(passage: FocusPassage, index: number): { from: numb
   return from > 0 || to !== undefined ? { from, to } : null;
 }
 
+/** A paragraph's text, with a line break where the file has one. `rangeOfText` counts its letters. */
+export function flatText(element: Element) {
+  return readElement(element).flat.split(LINE_BREAK).join("\n");
+}
+
+/** Which paragraph a point on the page is in, and the letter of its `flatText`. Between two, the later one. */
+export function pointInText(blocks: readonly Element[], node: Node, offset: number) {
+  const block = blocks.findIndex((element) => element.contains(node));
+  if (block < 0) {
+    const next = blocks.findIndex((element) => node.compareDocumentPosition(element) & 4 /* following */);
+    return { block: next < 0 ? blocks.length : next, letter: 0 };
+  }
+  const { nodes, flat } = readElement(blocks[block]!);
+  const own = nodes.find((item) => item.node === node);
+  if (own) return { block, letter: own.at + offset };
+  const inside = node.childNodes[offset] ?? node;
+  const next = nodes.find((item) => inside.contains(item.node) || inside.compareDocumentPosition(item.node) & 4);
+  return { block, letter: next?.at ?? flat.length };
+}
+
+/** The place of letters `from` up to `to` of `flatText` in the page. */
+export function rangeOfText(element: Element, from: number, to: number): Range | null {
+  const { nodes } = readElement(element);
+  const holding = (offset: number) => nodes.findLast(({ at }) => at <= offset);
+  const startNode = holding(from);
+  const endNode = holding(to - 1);
+  if (to <= from || !startNode || !endNode) return null;
+  const range = element.ownerDocument.createRange();
+  range.setStart(startNode.node, from - startNode.at);
+  range.setEnd(endNode.node, to - endNode.at);
+  return range;
+}
+
 /** The place of words `from` up to `to` (all that follow when left out) in the page. */
 export function rangeOfWords(element: Element, from: number, to?: number): Range | null {
-  const { nodes, words } = readElement(element);
+  const { words } = readElement(element);
   const first = words[from];
   const last = words[(to ?? words.length) - 1];
-  if (!first || !last || last.to <= first.from) return null;
-  const holding = (offset: number) => nodes.findLast(({ at }) => at <= offset);
-  const startNode = holding(first.from);
-  const endNode = holding(last.to - 1);
-  if (!startNode || !endNode) return null;
-  const range = element.ownerDocument.createRange();
-  range.setStart(startNode.node, first.from - startNode.at);
-  range.setEnd(endNode.node, last.to - endNode.at);
-  return range;
+  return first && last ? rangeOfText(element, first.from, last.to) : null;
 }
 
 const CLUTTER_TYPES = /\b(imprint|colophon|copyright-page|halftitlepage)\b/;

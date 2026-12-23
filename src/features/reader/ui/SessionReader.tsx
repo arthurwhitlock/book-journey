@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { canReadNext, nextInTurn } from "../../../../convex/lib/turnOrder";
 import { type FocusPassage, type PassageAnchor, samePassage } from "../lib/passage";
 import { DEFAULT_PART_WORDS } from "../lib/readingParts";
 import type { StoredBook } from "../lib/readerStorage";
@@ -53,6 +54,7 @@ import { PresentQueuePanel } from "./PresentQueuePanel";
 import { RelatedShelfBookButton, ShelfBookList, useShelfBookPicker } from "./ShelfBookPicker";
 import { TurnFocusView } from "./TurnFocusView";
 import type { SelectedWord } from "./types";
+import { HIDES_WHEN_IDLE } from "./useIdleControls";
 import { usePartFullScreen } from "./usePartFullScreen";
 
 type QueueEntry = {
@@ -149,16 +151,8 @@ export function SessionReader({
   const allowPartFullScreen = reading?.allowPartFullScreen ?? true;
 
   const currentReader = queue.find((item) => item.status === "reading") ?? null;
-  const nextReader = useMemo(() => {
-    const waiting = queue
-      .filter((item) => item.status === "waiting" && !item.isSkipped && !item.isAway)
-      .sort((a, b) => a.position - b.position);
-    const after = currentReader ? waiting.find((item) => item.position > currentReader.position) : null;
-    return after ?? waiting[0] ?? null;
-  }, [queue, currentReader]);
-  const waitingCount = queue.filter(
-    (item) => item.status === "waiting" && !item.isSkipped && !item.isAway,
-  ).length;
+  const nextReader = useMemo(() => nextInTurn(queue), [queue]);
+  const waitingCount = queue.filter(canReadNext).length;
   const viewerIsNext = Boolean(viewerUserId && nextReader?.userId === viewerUserId);
   const reducedMotion = Boolean(useReducedMotion());
 
@@ -553,7 +547,7 @@ export function SessionReader({
             "flex min-w-0 items-center gap-2.5 rounded-md border-l-4 px-3 py-1.5",
             viewerIsReading
               ? "border-[#c99700] bg-[#ffd24a] text-black"
-              : "border-primary/50 bg-muted/70 text-foreground",
+              : "border-primary/50 bg-muted/70 text-foreground group-data-[present=true]/reader:border-[#c99700] group-data-[present=true]/reader:bg-[#ffd24a] group-data-[present=true]/reader:text-black",
           )}
           aria-live="polite"
         >
@@ -564,18 +558,18 @@ export function SessionReader({
               currentReader
                 ? viewerIsReading
                   ? "bg-black"
-                  : "bg-primary motion-safe:animate-pulse"
+                  : "bg-primary motion-safe:animate-pulse group-data-[present=true]/reader:bg-black"
                 : "bg-muted-foreground/50",
             )}
           />
           <div className="min-w-0 leading-tight">
             <p
               className={cn(
-                "text-[11px] font-semibold uppercase tracking-wide",
-                viewerIsReading ? "text-black/70" : "text-muted-foreground",
+                "truncate text-[11px] font-semibold uppercase tracking-wide",
+                viewerIsReading ? "text-black/70" : "text-muted-foreground group-data-[present=true]/reader:text-black/70",
               )}
             >
-              {currentReader ? (viewerIsReading ? "Your turn" : "Reading now") : "Waiting to start"}
+              {currentReader ? (viewerIsReading ? `Your turn, ${currentReader.name}` : "Reading now") : "Waiting to start"}
             </p>
             <p className="truncate text-base font-bold">
               {currentReader ? (viewerIsReading ? "Read the highlighted part" : currentReader.name) : "No one is reading yet"}
@@ -585,7 +579,7 @@ export function SessionReader({
             <span
               className={cn(
                 "hidden shrink-0 rounded-sm px-2 py-0.5 text-xs font-medium sm:inline",
-                viewerIsReading ? "bg-black/10" : "bg-background/70",
+                viewerIsReading ? "bg-black/10" : "bg-background/70 group-data-[present=true]/reader:bg-black/10",
               )}
             >
               {partLabel}
@@ -596,11 +590,13 @@ export function SessionReader({
         {nextReader ? (
           <p className="min-w-0 truncate text-xs text-muted-foreground">
             Up next:{" "}
-            <span className="font-semibold text-foreground">{viewerIsNext ? "you" : nextReader.name}</span>
+            {/* The name also for the viewer: people watching a shared screen would read "you" as themselves. */}
+            <span className="font-semibold text-foreground">{nextReader.name}</span>
+            {viewerIsNext ? " (you)" : null}
           </p>
         ) : null}
 
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+        <div className={cn("ml-auto flex flex-wrap items-center justify-end gap-1", HIDES_WHEN_IDLE)}>
           {focus ? (
             <Button
               type="button"
@@ -915,7 +911,7 @@ export function SessionReader({
       compact
       fill
       className={className}
-      currentReaderName={currentReader?.name ?? null}
+      suggestShareView={isHostOrMod && !isSessionEnded && Boolean(currentReader)}
       focus={focus}
       partWords={partWords}
       blurOutside={blurOutside}
@@ -972,7 +968,7 @@ export function SessionReader({
         requiredMs={requiredMs}
         remainingMs={remainingMs}
         reader={currentReader ? { name: currentReader.name, isViewer: viewerIsReading } : null}
-        nextReaderName={nextReader && !viewerIsNext ? nextReader.name : null}
+        nextReaderName={nextReader?.name ?? null}
         viewerIsNext={viewerIsNext}
         stayOpen={stayOpen}
         busy={busy === "finish"}

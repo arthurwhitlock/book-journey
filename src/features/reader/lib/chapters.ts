@@ -5,6 +5,13 @@ import type { RelocatedLocation } from "./epubPlace";
 /** An entry of the book's contents, as far as finding it goes. */
 type Entry = { label: string; href: string };
 
+/** "28" or "XII": a name that is only a number. */
+export const isBareNumber = (label: string) => /^(\d{1,3}|[IVXLC]{1,8})\.?$/.test(label.trim());
+
+/** The name to show on its own, away from the list: "Chapter 28" for a chapter named "28". */
+export const chapterName = (label: string) =>
+  isBareNumber(label) ? `Chapter ${label.trim().replace(/\.$/, "")}` : label.trim();
+
 export const chapterFile = (href?: string) => href?.split("#")[0] ?? "";
 
 /**
@@ -49,6 +56,29 @@ export function chapterScore(label: string, number: number, search: string) {
   const name = plain(label);
   if (name.startsWith(wanted)) return 0.8;
   return name.includes(wanted) ? 0.5 : 0;
+}
+
+/**
+ * The name of the chapter that each paragraph of a file belongs to. `entries` are the ones
+ * that open this file, and `open` is the chapter that was still going on when it starts.
+ */
+export function chaptersOfBlocks(blocks: readonly Element[], entries: readonly Entry[], open: string): string[] {
+  const doc = blocks[0]?.ownerDocument;
+  const headings = entries.map(({ label, href }) => {
+    const id = href.split("#")[1];
+    return { name: chapterName(label), element: id ? (doc?.getElementById(id) ?? null) : null };
+  });
+  let current = open;
+  let next = 0;
+  return blocks.map((block) => {
+    for (; next < headings.length; next += 1) {
+      const { name, element } = headings[next]!;
+      // The heading comes after this paragraph.
+      if (element && !block.contains(element) && block.compareDocumentPosition(element) & 4) break;
+      current = name;
+    }
+    return current;
+  });
 }
 
 /**

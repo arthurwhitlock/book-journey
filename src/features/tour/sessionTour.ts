@@ -26,7 +26,7 @@ export function sessionTour({ isHostOrMod }: { isHostOrMod: boolean }): TourStep
       id: "words",
       target: "session-words",
       title: "Keep the words you meet",
-      body: "Choose a word in the book to see its meaning and hear it. The ones you save are listed here for the whole group.",
+      body: "Click a word in the book to see what it means there and hear it. The ones you save are listed here for the whole group.",
     },
     {
       id: "alerts",

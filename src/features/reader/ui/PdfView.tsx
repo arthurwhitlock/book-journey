@@ -11,7 +11,8 @@ import {
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
 import { playReaderSound } from "../lib/readerSounds";
-import type { ReaderViewProps } from "./types";
+import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
+import { type FoundPlace, MAX_FOUND_PLACES, type ReaderViewProps } from "./types";
 
 type PdfJs = typeof import("pdfjs-dist");
 
@@ -30,6 +31,12 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfJsPromise;
 }
 
+/** A page's text as it is printed, line by line. */
+async function printedText(doc: PDFDocumentProxy, number: number) {
+  const { items } = await (await doc.getPage(number)).getTextContent();
+  return items.map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : "") : "")).join("");
+}
+
 export function PdfView({
   data,
   bookKey,
@@ -44,6 +51,7 @@ export function PdfView({
   blurOutside = false,
   highlight = "yellow",
   highlightStrength = "medium",
+  extraMarks = false,
   layout = "single",
   pageAnimation = true,
   jumpToken,
@@ -77,6 +85,10 @@ export function PdfView({
   const onFocusNormalizedRef = useRef(onFocusNormalized);
   const onFocusTextRef = useRef(onFocusText);
   const lastJumpTokenRef = useRef<number | undefined>(undefined);
+  // Word search: the page gone to, where the reader was before, and the text read so far.
+  const [foundPage, setFoundPage] = useState<number | null>(null);
+  const beforeSearchRef = useRef<number | null>(null);
+  const printedRef = useRef(new Map<number, string>());
 
   useEffect(() => {
     onStatusRef.current = onStatus;
@@ -123,6 +135,9 @@ export function PdfView({
       cancelled = true;
       setDoc(null);
       setIsReady(false);
+      setFoundPage(null);
+      beforeSearchRef.current = null;
+      printedRef.current = new Map();
       lastPageRef.current = null;
       if (loaded) void loaded.destroy();
     };
@@ -189,6 +204,8 @@ export function PdfView({
       });
       tasks.push(task);
       await task.promise;
+      // pdf.js throws when a finished drawing is cancelled after its canvas was let go.
+      tasks.splice(tasks.indexOf(task), 1);
       if (cancelled) return null;
       return { page, offscreen, viewport, canvas };
     }
@@ -331,6 +348,9 @@ export function PdfView({
     if (lastJumpTokenRef.current === jumpToken) return;
     lastJumpTokenRef.current = jumpToken;
     setPageNumber(resolvedStart);
+    // The part comes before a word somebody was looking for.
+    setFoundPage(null);
+    beforeSearchRef.current = null;
   }, [resolvedStart, jumpToken]);
 
   const pageInFocus = (page: number | null) =>
@@ -365,6 +385,37 @@ export function PdfView({
         goToProgress: (progress: number) =>
           setPageNumber(clamp(Math.max(1, Math.round(progress * count)))),
         getVisibleStart: async () => (doc ? { section: 0, start: pageNumber } : null),
+        findWords: async (words: string, signal: AbortSignal) => {
+          const found: { page: number; nth: number; text: string; spot: Spot }[] = [];
+          const texts = printedRef.current;
+          for (let page = 1; doc && page <= count && !signal.aborted; page += 1) {
+            const text = texts.get(page) ?? (await printedText(doc, page));
+            texts.set(page, text);
+            findSpots(text, words).forEach((spot, nth) => found.push({ page, nth, text, spot }));
+          }
+          const shown = { from: leftPage, to: (rightPage ?? leftPage) + 1, size: 1 };
+          const { first, near } = placesAround(found.map(({ page }) => page), shown, MAX_FOUND_PLACES);
+          const places = found.slice(first, first + MAX_FOUND_PLACES).map(({ page, nth, text, spot }) => ({
+            section: 0,
+            block: page,
+            nth,
+            where: `Page ${page}`,
+            ...snippetAt(text, spot),
+            away: pagesAway(page, shown),
+          }));
+          return { places, near, first, total: found.length, estimated: false };
+        },
+        showFound: (place: FoundPlace) => {
+          beforeSearchRef.current ??= pageNumber;
+          setFoundPage(place.block);
+          setPageNumber(clamp(place.block));
+        },
+        leaveFound: (goBack: boolean) => {
+          const before = beforeSearchRef.current;
+          beforeSearchRef.current = null;
+          setFoundPage(null);
+          if (goBack && before !== null) setPageNumber(clamp(before));
+        },
       };
     },
     [doc, pageNumber, leftPage, rightPage, spread],
@@ -392,7 +443,7 @@ export function PdfView({
           { ref: leftCanvasRef, page: leftPage as number | null, focused: leftInFocus },
           { ref: rightCanvasRef, page: rightPage, focused: rightInFocus },
         ].map(({ ref, page, focused }, index) => {
-          const dim = blurOutside && focused === false && !picking;
+          const dim = blurOutside && focused === false && !picking && page !== foundPage;
           return (
             <canvas
               key={index}
@@ -404,7 +455,8 @@ export function PdfView({
               onClick={picking && page !== null ? () => onPick?.({ section: 0, start: page }) : undefined}
               style={{
                 // The page that holds the part gets a frame in the reader's own color.
-                outline: focused ? `4px solid ${highlightOutline(highlight, highlightStrength)}` : undefined,
+                outline: focused ? `4px solid ${highlightOutline(highlight, highlightStrength, theme)}` : undefined,
+                boxShadow: focused && extraMarks ? `0 0 0 7px ${colors.foreground}` : undefined,
                 // One filter per page: cheap. Pages outside the part are hazy.
                 filter: dim ? "blur(6px)" : undefined,
                 opacity: dim ? 0.45 : undefined,

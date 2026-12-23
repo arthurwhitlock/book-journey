@@ -9,14 +9,12 @@ import { useFullscreenElement } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
 
 import { formatDuration } from "../lib/readingPace";
-import { sameRange, screenRect, selectRange, sentenceAround, wordFrom, wordRangeAt } from "../lib/wordSelection";
+import { listenForWords, placeIn, screenRect, sentenceAround, wordFrom, wordRangeAt } from "../lib/wordSelection";
 import type { SelectedWord } from "./types";
 import { useOpenWord, WordTools } from "./WordTools";
 
 const MIN_FONT_PX = 15;
 const MAX_FONT_PX = 64;
-/** A selection that stays this long is meant, and not one still being dragged. */
-const SELECTION_PAUSE_MS = 250;
 /** Keys that turn the book's pages, which lie hidden under this page. */
 const BOOK_KEYS = ["ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End"];
 
@@ -67,53 +65,22 @@ function FitParagraphs({
     }
   }, [current, reducedMotion]);
 
-  // Selecting or right-clicking a word opens its menu, as on the book's own pages.
+  // Clicking or right-clicking a word opens its menu, as on the book's own pages.
   useEffect(() => {
-    let timer: number | undefined;
-    let pointerType = "mouse";
-    // One selection opens its menu once, also when closing the menu moves the focus.
-    let reported: Range | null = null;
-    const paragraphOf = (node: Node | null) => {
-      const paragraph = (node instanceof Element ? node : node?.parentElement)?.closest("p");
+    const paragraphOf = (element: Element | null) => {
+      const paragraph = element?.closest("p");
       return paragraph && textRef.current?.contains(paragraph) ? paragraph : null;
     };
-    const report = (range: Range) => {
-      const paragraph = paragraphOf(range.startContainer);
-      const word = wordFrom(range.toString());
-      if (!paragraph || !word || sameRange(reported, range)) return;
-      reported = range.cloneRange();
-      onWordSelected({ word, context: sentenceAround(paragraph.textContent ?? "", word), rect: screenRect(range) });
-    };
-    const onSelection = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const selection = document.getSelection();
-        if (selection && selection.rangeCount > 0 && !selection.isCollapsed) report(selection.getRangeAt(0));
-      }, SELECTION_PAUSE_MS);
-    };
-    const onPointer = (event: PointerEvent) => {
-      pointerType = event.pointerType;
-      if (event.target instanceof Node && textRef.current?.contains(event.target)) reported = null;
-    };
-    const onContextMenu = (event: MouseEvent) => {
-      // Touch selects the word by itself; Shift gives the browser's own menu.
-      if (pointerType === "touch" || event.shiftKey) return;
-      if (!(event.target instanceof Node) || !paragraphOf(event.target)) return;
-      const range = wordRangeAt(document, event.clientX, event.clientY);
-      if (!range) return;
-      event.preventDefault();
-      selectRange(document, range);
-      report(range);
-    };
-    document.addEventListener("selectionchange", onSelection);
-    document.addEventListener("pointerdown", onPointer, true);
-    document.addEventListener("contextmenu", onContextMenu);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener("selectionchange", onSelection);
-      document.removeEventListener("pointerdown", onPointer, true);
-      document.removeEventListener("contextmenu", onContextMenu);
-    };
+    return listenForWords(document, {
+      accepts: (target) => paragraphOf(target) !== null,
+      onWord: (range) => {
+        const paragraph = paragraphOf(range.startContainer.parentElement);
+        const word = wordFrom(range.toString());
+        if (!paragraph || !word) return;
+        const place = placeIn(paragraph, range, word);
+        onWordSelected({ word, context: sentenceAround(word, place), place, rect: screenRect(range) });
+      },
+    });
   }, [onWordSelected]);
 
   useLayoutEffect(() => {
@@ -175,9 +142,10 @@ function FitParagraphs({
             className="bj-line whitespace-pre-line"
             data-state={current === null ? undefined : index < current ? "read" : index === current ? "current" : undefined}
             aria-current={index === current ? "location" : undefined}
-            onClick={() => {
-              // A word picked for its meaning leaves the place marker where it was.
+            onClick={(event) => {
+              // A click on a word asks what it means; one beside the text moves the place marker.
               if (document.getSelection()?.isCollapsed === false) return;
+              if (wordRangeAt(document, event.clientX, event.clientY)) return;
               setCurrent((prev) => (prev === index ? null : index));
             }}
           >
@@ -307,7 +275,7 @@ export function TurnFocusView({
               !reducedMotion && "bj-ring",
             )}
           >
-            Your turn
+            Your turn{reader ? `, ${reader.name}` : null}
           </span>
         ) : null}
         <h2
@@ -320,7 +288,7 @@ export function TurnFocusView({
         {paragraphs ? (
           <p className="text-sm text-muted-foreground">
             {[partLabel, `${wordCount} ${wordCount === 1 ? "word" : "words"}`].filter(Boolean).join(" · ")}
-            <span className="hidden lg:inline"> · Select or right-click a word for its meaning and sound · Click a paragraph or press ↓ to keep your place</span>
+            <span className="hidden lg:inline"> · Click a word for its meaning and sound · Press ↓ to keep your place</span>
           </p>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
@@ -391,12 +359,11 @@ export function TurnFocusView({
               <>
                 Done reading works in <span className="font-semibold tabular-nums text-foreground">{formatDuration(remainingMs)}</span>
               </>
-            ) : viewerIsNext && !isOwnTurn ? (
-              <span className="font-semibold text-foreground">You read next.</span>
             ) : nextReaderName ? (
               <>
                 {isOwnTurn ? "When you finish, " : null}
-                <span className="font-semibold text-foreground">{nextReaderName}</span> reads next.
+                <span className="font-semibold text-foreground">{nextReaderName}</span>
+                {viewerIsNext ? " (you)" : null} reads next.
               </>
             ) : isOwnTurn ? (
               "Press Done reading when you finish."

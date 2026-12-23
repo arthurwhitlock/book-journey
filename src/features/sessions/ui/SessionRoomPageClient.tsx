@@ -30,6 +30,7 @@ import { SessionHeaderCard } from "./SessionHeaderCard";
 import { SessionRoomSkeleton, SessionStatePage } from "./SessionStatePage";
 import { SessionTopBar } from "./SessionTopBar";
 import { SIDEBAR_SHORTCUT_HINT, SessionSidebarRail } from "./SessionSidebarRail";
+import { SidebarSplitter, useSidebarSize } from "./SidebarSplitter";
 import { WordsList } from "./WordsList";
 import { SessionStreakNote } from "@/features/streaks/ui/SessionStreakNote";
 import { sessionTour } from "@/features/tour/sessionTour";
@@ -49,6 +50,8 @@ type SessionPanel = "queue" | "words" | "people" | "session";
 
 /** Remembers on this device whether the session sidebar was left open or closed. */
 const SIDEBAR_KEY = "bj-session-sidebar";
+/** Four tabs and the close button share the sidebar's narrowest width. */
+const PANEL_TAB = "flex-1 px-1 text-xs @min-[21rem]/panel:px-2 @min-[21rem]/panel:text-sm";
 
 function isTypingIn(target: EventTarget | null) {
   const element = target as HTMLElement | null;
@@ -160,6 +163,8 @@ export function SessionRoomPageClient({
       // ignore
     }
   }
+
+  const sidebarSize = useSidebarSize(isSidebarOpen, setSidebarOpen);
 
   function toggleSidebarFromUi(open: boolean, panel?: SessionPanel) {
     pendingFocus.current = open ? "sidebar" : "rail";
@@ -291,7 +296,8 @@ export function SessionRoomPageClient({
       safeParticipants.filter(
         (participant) =>
           !(queue ?? []).some(
-            (queueItem) => queueItem.userId === participant.userId,
+            // Someone away has left the list, so the host can put them back.
+            (queueItem) => queueItem.userId === participant.userId && !queueItem.isAway,
           ),
       ),
     [safeParticipants, queue],
@@ -873,13 +879,12 @@ export function SessionRoomPageClient({
         {isSessionEnded ? <SessionStreakNote sessionId={sessionIdAsConvex} /> : null}
 
         {/* One screen on wide displays: the book on the left, one sidebar on the right.
-            Closed, the sidebar shrinks to a slim column of the people in the room. */}
+            Closed, the sidebar shrinks to a slim column of the people in the room.
+            The handle between them sets how wide each is. */}
         <div
-          className={
-            isSidebarOpen
-              ? "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:grid-rows-[minmax(0,1fr)]"
-              : "grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_64px] lg:grid-rows-[minmax(0,1fr)]"
-          }
+          ref={sidebarSize.gridRef}
+          style={sidebarSize.gridStyle}
+          className="relative grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--sidebar)] lg:grid-rows-[minmax(0,1fr)]"
         >
           <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto" data-tour="session-book">
             <SessionReader
@@ -894,6 +899,8 @@ export function SessionRoomPageClient({
               authorName={details.session.authorName}
             />
           </div>
+
+          <SidebarSplitter {...sidebarSize.splitter} />
 
           {isSidebarOpen ? null : (
             <SessionSidebarRail
@@ -914,7 +921,7 @@ export function SessionRoomPageClient({
             hidden={!isSidebarOpen}
             className={
               isSidebarOpen
-                ? "flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-card/92 shadow-sm backdrop-blur-sm animate-in fade-in slide-in-from-right-3 duration-300"
+                ? "@container/panel flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-card/92 shadow-sm backdrop-blur-sm animate-in fade-in slide-in-from-right-3 duration-300"
                 : "hidden"
             }
           >
@@ -925,21 +932,21 @@ export function SessionRoomPageClient({
             >
               <div className="m-2 mb-0 flex shrink-0 items-center gap-1">
                 <TabsList className="w-auto min-w-0 flex-1 rounded-md bg-muted p-1">
-                  <TabsTrigger value="queue" className="flex-1">
+                  <TabsTrigger value="queue" className={PANEL_TAB}>
                     Queue
                     {activeQueueCount > 0 ? (
-                      <span className="ml-1 rounded-sm bg-primary/15 px-1.5 text-[11px] tabular-nums">
+                      <span className="ml-1 hidden rounded-sm bg-primary/15 px-1.5 text-[11px] tabular-nums @min-[21rem]/panel:inline">
                         {activeQueueCount}
                       </span>
                     ) : null}
                   </TabsTrigger>
-                  <TabsTrigger value="words" className="flex-1" data-tour="session-words">
+                  <TabsTrigger value="words" className={PANEL_TAB} data-tour="session-words">
                     Words
                   </TabsTrigger>
-                  <TabsTrigger value="people" className="flex-1">
+                  <TabsTrigger value="people" className={PANEL_TAB}>
                     People
                   </TabsTrigger>
-                  <TabsTrigger value="session" className="flex-1">
+                  <TabsTrigger value="session" className={PANEL_TAB}>
                     Session
                   </TabsTrigger>
                 </TabsList>
