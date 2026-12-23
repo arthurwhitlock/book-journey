@@ -272,7 +272,7 @@ export default function DashboardPage() {
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
               BookJourney
             </p>
-            <h1 className="font-display text-4xl font-medium tracking-tight text-foreground">
+            <h1 className="mt-2 font-display text-4xl font-medium tracking-tight text-foreground">
               Welcome, {userName}
             </h1>
           </div>
@@ -341,7 +341,7 @@ export default function DashboardPage() {
         <Separator className="my-6 bg-border" />
 
         {/* Books first, as in Shelf view. Sessions take the full width; the side column holds tips and support. */}
-        <div className="grid gap-5 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <MyBooksList isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)} />
           <SessionsDashboardSection
             isGuest={profile === undefined ? undefined : Boolean(profile?.isGuest)}

@@ -199,7 +199,7 @@ export function AddBookDialog({
               )}
               <span className="min-w-0">
                 <span className="block font-medium">{file ? file.name : "Choose an EPUB or PDF"}</span>
-                <span className="block text-xs text-[var(--paper-soft)]">
+                <span className="mt-1 block text-xs text-[var(--paper-soft)]">
                   {file ? `${file.format.toUpperCase()} · ${(file.size / 1048576).toFixed(1)} MB · tap to change` : "Optional. Title and author are read from an EPUB."}
                 </span>
               </span>

@@ -20,24 +20,17 @@ export function useMyStreaks() {
 export function StreakRows({ streaks, paper }: { streaks: MyStreak[]; paper?: boolean }) {
   const soft = paper ? "text-[var(--paper-soft)]" : "text-muted-foreground";
   return (
-    <ul>
+    <ul className={paper ? "flex flex-col gap-2.5" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}>
       {streaks.map((streak) => (
         <li
           key={streak.group}
-          className={cn(
-            "border-b py-2.5 first:pt-0 last:border-b-0 last:pb-0",
-            paper ? "border-[rgba(43,31,20,0.12)]" : "border-border",
-          )}
+          className={paper ? "bj-paper-card p-3.5" : "rounded-md border border-border bg-background/40 p-4"}
         >
-          <p className={cn("truncate text-xs", soft)} title={streak.name}>
-            {streak.name}
-          </p>
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <p className="font-display text-[1.05rem] leading-snug">
-              {streak.count >= 2 ? <span aria-hidden="true">🔥 </span> : null}
-              {streakHeadline(streak)}
+          <div className="flex items-baseline justify-between gap-3">
+            <p className={cn("min-w-0 truncate text-xs", soft)} title={streak.name}>
+              {streak.name}
             </p>
-            <p className={cn("text-xs tabular-nums", soft)}>
+            <p className={cn("shrink-0 text-xs tabular-nums", soft)}>
               Best {streak.best}
               {streak.shields > 0 ? (
                 <span>
@@ -48,7 +41,11 @@ export function StreakRows({ streaks, paper }: { streaks: MyStreak[]; paper?: bo
               ) : null}
             </p>
           </div>
-          <p className={cn("text-xs leading-5", soft)}>{streakLines(streak).join(" ")}</p>
+          <p className="mt-2 font-display text-[1.05rem] leading-snug">
+            {streak.count >= 2 ? <span aria-hidden="true">🔥 </span> : null}
+            {streakHeadline(streak)}
+          </p>
+          <p className={cn("mt-1.5 text-xs leading-5", soft)}>{streakLines(streak).join(" ")}</p>
         </li>
       ))}
     </ul>

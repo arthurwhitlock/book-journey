@@ -222,11 +222,11 @@ function SortableQueueItem({
             </span>
           ) : null}
         </p>
-        <p className="truncate text-xs leading-tight text-muted-foreground" title={meta}>
+        <p className="mt-1 truncate text-xs leading-tight text-muted-foreground" title={meta}>
           {item.status === "reading" ? <span className="text-emerald-600 dark:text-emerald-400">{meta}</span> : meta}
         </p>
         {item.isSkipped ? (
-          <p className="truncate text-xs leading-tight text-amber-700 dark:text-amber-400">
+          <p className="mt-1 truncate text-xs leading-tight text-amber-700 dark:text-amber-400">
             {item.skipReason ? `Skipped: ${item.skipReason}` : "Skipped for now"}
           </p>
         ) : null}

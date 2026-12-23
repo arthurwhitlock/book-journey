@@ -184,7 +184,7 @@ export function SessionControlsCard({
       <PanelSectionHeader>
         <PanelSectionTitle>Your actions</PanelSectionTitle>
       </PanelSectionHeader>
-      <div className="space-y-3">
+      <div className="space-y-4">
         <JoinSessionButton
           isParticipant={safeIsCurrentUserParticipant}
           isSessionEnded={isSessionEnded}
@@ -236,11 +236,11 @@ export function SessionControlsCard({
         {canUseQueueControls &&
         safeIsCurrentUserParticipant &&
         viewerQueueItem ? (
-          <div className="space-y-2 border-t border-border pt-3">
+          <div className="space-y-2 border-t border-border pt-4">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-foreground">Skip me for now</p>
-                <p className="text-xs text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Stay in the queue, but your turns pass by.
                 </p>
               </div>
@@ -283,10 +283,10 @@ export function SessionControlsCard({
         ) : null}
 
         {isHost && canUseQueueControls ? (
-          <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
             <div>
               <p className="text-sm font-medium text-foreground">Repeat queue</p>
-              <p className="text-xs text-muted-foreground">Start again when everyone has read.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Start again when everyone has read.</p>
             </div>
             <Switch
               size="default"

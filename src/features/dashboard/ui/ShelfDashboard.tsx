@@ -691,7 +691,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         {caption && !selected ? (
           <div className="bj-paper bj-paper-bar px-4 py-2 text-center">
             <p className="font-display text-lg leading-tight">{caption.title}</p>
-            <p className="text-xs text-[var(--paper-soft)]">{caption.hint}</p>
+            <p className="mt-1 text-xs text-[var(--paper-soft)]">{caption.hint}</p>
           </div>
         ) : null}
 
@@ -704,7 +704,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
           >
             <div className="mr-1 min-w-0 max-w-64">
               <p className="truncate font-display text-base leading-tight">{selected.title}</p>
-              <p className="truncate text-xs text-[var(--paper-soft)]">
+              <p className="mt-1 truncate text-xs text-[var(--paper-soft)]">
                 {opened
                   ? pageCount > 1
                     ? `${spread === 0 ? "Page 1" : spread * 2 + 1 <= pageCount ? `Pages ${spread * 2}–${spread * 2 + 1}` : `Page ${spread * 2}`}${loadingRest ? " · the rest is loading" : ` of ${pageCount} · arrow keys turn`}`

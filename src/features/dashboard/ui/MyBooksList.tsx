@@ -85,8 +85,8 @@ function BookRow({ book, className, actions }: { book: MyBook; className?: strin
             <p className="truncate text-sm font-semibold text-foreground" title={book.title}>
               {book.title}
             </p>
-            {book.authorName ? <p className="truncate text-xs text-muted-foreground">by {book.authorName}</p> : null}
-            {fileNote ? <p className="truncate text-xs text-muted-foreground">{fileNote}</p> : null}
+            {book.authorName ? <p className="mt-1 truncate text-xs text-muted-foreground">by {book.authorName}</p> : null}
+            {fileNote ? <p className="mt-1 truncate text-xs text-muted-foreground">{fileNote}</p> : null}
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -114,7 +114,7 @@ function BookRow({ book, className, actions }: { book: MyBook; className?: strin
           </DropdownMenu>
         </div>
 
-        <div className="mt-2 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {canRead ? (
             <Button type="button" size="xs" className="h-7" onClick={() => actions.onRead(book)}>
               <BookOpen aria-hidden="true" />
@@ -133,7 +133,7 @@ function BookRow({ book, className, actions }: { book: MyBook; className?: strin
         </div>
 
         {live.length ? (
-          <div className="mt-2.5 border-t border-border pt-2">
+          <div className="mt-3 border-t border-border pt-3">
             <p className="text-xs font-medium text-foreground">{liveHeading}</p>
             <ul>
               {live.map((session) => (
@@ -175,7 +175,7 @@ function BooksSection({ title, books, emptyText, actions }: { title: string; boo
   const [all, setAll] = useState(false);
   return (
     <section aria-label={title}>
-      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
         {title}
         <Badge variant="secondary" className="rounded-sm px-1.5 py-0 text-xs tabular-nums">
           {books.length}
@@ -267,7 +267,7 @@ export function MyBooksList({ isGuest }: { isGuest: boolean | undefined }) {
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="font-display text-xl font-medium">Books</CardTitle>
-          <CardDescription>Everything on your shelves, newest first.</CardDescription>
+          <CardDescription className="mt-1.5">Everything on your shelves, newest first.</CardDescription>
         </div>
         <div className="flex flex-wrap gap-2" data-tour="add-book">
           <Button type="button" size="sm" onClick={() => setAddOpen(true)}>

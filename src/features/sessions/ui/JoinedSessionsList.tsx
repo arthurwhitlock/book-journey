@@ -198,7 +198,7 @@ export function JoinedSessionsList() {
                 <p className="line-clamp-1 text-sm font-medium text-foreground">
                   {session.hostName ?? "Unknown"}
                 </p>
-                <p className="text-xs text-muted-foreground">Host and room details are inside</p>
+                <p className="mt-1 text-xs text-muted-foreground">Host and room details are inside</p>
               </div>
               <Link
                 href={buildSessionPathFromSessionId(session._id)}

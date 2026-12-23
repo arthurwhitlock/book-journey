@@ -585,9 +585,9 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-foreground">{titleLink}</p>
             {byline ? (
-              <p className="truncate text-xs text-muted-foreground">{byline}</p>
+              <p className="mt-1 truncate text-xs text-muted-foreground">{byline}</p>
             ) : null}
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
               {access}
               <span className="truncate">
                 {[readers, queued].filter(Boolean).join(" · ")}
@@ -616,14 +616,14 @@ function SessionCard({ session, viewMode, now, index, onNewSession }: SessionCar
           />
           {isActive ? <ActiveBadge className="absolute left-2 top-2" /> : null}
           {menu}
-          <CardContent className="flex flex-1 flex-col gap-0.5 p-3">
+          <CardContent className="flex flex-1 flex-col gap-1.5 p-3.5">
             <p className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">
               {titleLink}
             </p>
             {byline ? (
               <p className="truncate text-xs text-muted-foreground">{byline}</p>
             ) : null}
-            <div className="mt-auto pt-2 text-xs text-muted-foreground">
+            <div className="mt-auto space-y-1 pt-2.5 text-xs text-muted-foreground">
               <p className="flex items-start gap-1.5">
                 {access}
                 <span>{[readers, queued].filter(Boolean).join(" · ")}</span>

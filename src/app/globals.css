@@ -56,6 +56,7 @@
   --bj-sheet: 3px;
   --bj-edge: 4px;
   --bj-chip: 2px;
+  --bj-slip: 3px;
   --bj-grain: none;
   --bj-card-grain: none;
   --background: oklch(0.965 0.014 80);
@@ -138,6 +139,7 @@ html[data-corners="round"] {
   --bj-sheet: 1.35rem 1.1rem 1.45rem 1.2rem / 1.15rem 1.4rem 1.15rem 1.35rem;
   --bj-edge: 1.35rem;
   --bj-chip: 0.625rem;
+  --bj-slip: 0.875rem;
   --bj-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='p' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .85' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .2 0 0 0 0 .1 0 0 0 .2 -.03'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23p)'/%3E%3C/svg%3E");
   --bj-card-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='p' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .85' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .15 0 0 0 .13 -.02'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23p)'/%3E%3C/svg%3E");
 }
@@ -445,6 +447,13 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
 }
 .bj-paper-margin {
   background-image: linear-gradient(to right, transparent 2.75rem, var(--paper-margin) 2.75rem, var(--paper-margin) calc(2.75rem + 1px), transparent calc(2.75rem + 1px));
+}
+/* A lighter slip lying on the sheet: one session, one streak, one empty state. */
+.bj-paper-card {
+  border: 1px solid rgba(43, 31, 20, 0.13);
+  border-radius: var(--bj-slip);
+  background: rgba(255, 252, 244, 0.5);
+  box-shadow: 0 1px 2px rgba(43, 31, 20, 0.07);
 }
 .bj-paper-button {
   border: 1px solid rgba(43, 31, 20, 0.28);
