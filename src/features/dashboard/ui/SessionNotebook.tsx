@@ -255,7 +255,8 @@ export function SessionNotebook({
       <button
         type="button"
         onClick={() => onOpenChange(true)}
-        className="bj-paper bj-pop pointer-events-auto fixed top-1/2 left-0 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-r-[3px] px-2 py-4 text-[var(--paper-ink)]"
+        data-tour="sessions"
+        className="bj-paper bj-pop pointer-events-auto fixed top-1/2 left-0 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-r-(--bj-edge) px-2 py-4 text-[var(--paper-ink)]"
         aria-label={`Open the sessions notebook${liveCount ? `, ${liveCount} live` : ""}`}
       >
         <NotebookPen className="size-4" aria-hidden="true" />
@@ -274,10 +275,11 @@ export function SessionNotebook({
   return (
     <aside
       aria-label="Sessions notebook"
+      data-tour="sessions"
       data-book-avoid="left"
       aria-hidden={leaving || undefined}
       className={cn(
-        "bj-paper bj-paper-margin pointer-events-auto fixed bottom-5 left-0 z-20 flex w-[var(--bj-notebook-width)] flex-col rounded-r-[4px]",
+        "bj-paper bj-paper-margin pointer-events-auto fixed bottom-5 left-0 z-20 flex w-[var(--bj-notebook-width)] flex-col rounded-r-(--bj-edge)",
         leaving ? "bj-notebook-leave" : "bj-notebook-enter",
       )}
       style={{ top: "calc(var(--bj-room-top, 4.5rem) + 0.75rem)" }}
@@ -302,7 +304,7 @@ export function SessionNotebook({
         <button
           type="button"
           onClick={() => onOpenChange(false)}
-          className="rounded-[2px] p-1.5 text-[var(--paper-soft)] hover:bg-[rgba(43,31,20,0.08)]"
+          className="rounded-(--bj-chip) p-1.5 text-[var(--paper-soft)] hover:bg-[rgba(43,31,20,0.08)]"
           aria-label="Close the notebook"
         >
           <X className="size-4" aria-hidden="true" />

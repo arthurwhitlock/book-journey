@@ -2,14 +2,15 @@
 
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import Link from "next/link";
-import { BookOpen, Library, LayoutList, LogOut } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { BookOpen, CircleHelp, Library, LayoutList, LogOut } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardFooter,
   CardHeader,
@@ -23,6 +24,9 @@ import { signInLabel } from "@/features/auth/lib/signInLabel";
 import { MyBooksList } from "@/features/dashboard/ui/MyBooksList";
 import { ShelfDashboard } from "@/features/dashboard/ui/ShelfDashboard";
 import { SessionsDashboardSection } from "@/features/sessions/ui/SessionsDashboardSection";
+import { dashboardTour } from "@/features/tour/dashboardTour";
+import { GuidedTour } from "@/features/tour/ui/GuidedTour";
+import { useTour } from "@/features/tour/useTour";
 import { MyStreaksCard } from "@/features/streaks/ui/MyStreaks";
 import { Separator } from "@/components/ui/separator";
 import { useSignOutAction } from "@/features/auth/hooks/useSignOutAction";
@@ -33,6 +37,10 @@ import { userErrorMessage } from "@/lib/errorMessage";
 
 type DashboardLayout = "shelves" | "list";
 const LAYOUT_STORAGE_KEY = "bj-dashboard-layout";
+/** The tour opens by itself only for accounts this new; everyone else has the button. */
+const NEW_READER_MS = 7 * 24 * 60 * 60 * 1000;
+/** Lets the shelves and the bars come in before the tour points at them. */
+const TOUR_DELAY_MS = 1200;
 
 /**
  * The shelves need a wide screen, motion and the 3D room. Phones, reduced
@@ -121,6 +129,23 @@ export default function DashboardPage() {
     void syncProfile();
   }, [isAuthenticated, upsertCurrentUser]);
 
+  const tour = useTour("dashboard");
+  const isGuest = Boolean(profile?.isGuest);
+  const tourSteps = useMemo(() => dashboardTour({ shelves: shelfMode, isGuest }), [shelfMode, isGuest]);
+  const joinedAt = profile?.createdAt;
+  const { seen: tourSeen, start: startTour } = tour;
+  useEffect(() => {
+    if (joinedAt === undefined) return;
+    const asked = new URLSearchParams(window.location.search).has("tour");
+    if (!asked && (tourSeen || Date.now() - joinedAt > NEW_READER_MS)) return;
+    const timer = window.setTimeout(() => {
+      // Asked for once: a refresh later doesn't start it again.
+      if (asked) window.history.replaceState(null, "", window.location.pathname);
+      startTour();
+    }, TOUR_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [joinedAt, tourSeen, startTour]);
+
   async function handleSignOut() {
     setIsSigningOut(true);
 
@@ -183,7 +208,7 @@ export default function DashboardPage() {
                 BookJourney
               </p>
               <h1 className="truncate font-display text-xl font-medium tracking-tight">
-                Welcome back, {userName}
+                Welcome, {userName}
               </h1>
               {profileSyncError ? (
                 <p className="truncate text-xs text-[var(--paper-soft)]" title={profileSyncError}>
@@ -205,9 +230,13 @@ export default function DashboardPage() {
               </Button>
               <ThemePicker />
               <ThemeToggle />
+              <Button type="button" variant="ghost" size="icon" onClick={tour.start} aria-label="Take the tour" title="Take the tour">
+                <CircleHelp className="size-4" aria-hidden="true" />
+              </Button>
               <span className="bj-bar-rule" aria-hidden="true" />
               <Link
                 href="/settings"
+                data-tour="profile"
                 className="bj-tool inline-flex h-8 min-w-0 items-center gap-2 px-2"
               >
                 <Avatar size="sm" className="ring-1 ring-[rgba(43,31,20,0.2)]">
@@ -244,7 +273,7 @@ export default function DashboardPage() {
               BookJourney
             </p>
             <h1 className="font-display text-4xl font-medium tracking-tight text-foreground">
-              Welcome back, {userName}
+              Welcome, {userName}
             </h1>
           </div>
 
@@ -273,6 +302,7 @@ export default function DashboardPage() {
             <ThemeToggle />
             <Link
               href="/settings"
+              data-tour="profile"
               className="inline-flex h-9 min-w-0 items-center gap-2 rounded-md border border-border bg-card/90 px-2 transition-colors hover:bg-card"
               style={{ boxShadow: cardShadow }}
             >
@@ -325,6 +355,12 @@ export default function DashboardPage() {
           >
             <CardHeader className="px-5">
               <CardTitle className="font-display text-lg font-medium">Quick tips</CardTitle>
+              <CardAction>
+                <Button type="button" size="sm" variant="outline" onClick={tour.start}>
+                  <CircleHelp className="size-4" aria-hidden="true" />
+                  Take the tour
+                </Button>
+              </CardAction>
             </CardHeader>
             <CardContent className="px-5">
               <ul className="space-y-2 text-sm leading-6 text-muted-foreground">
@@ -343,6 +379,7 @@ export default function DashboardPage() {
         </>
         )}
       </div>
+      <GuidedTour label="Dashboard tour" steps={tourSteps} open={tour.open} onClose={tour.close} />
     </main>
   );
 }

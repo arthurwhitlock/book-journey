@@ -4,12 +4,14 @@ import { Palette } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 
+import { CornersChoice } from "@/components/appearance/CornersChoice";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { SegmentedChoice } from "@/components/ui/segmented-choice";
 import { useBackgroundTheme } from "./BackgroundProvider";
 import type { RoomQuality } from "./roomQuality";
 
@@ -43,17 +45,19 @@ export function ThemePicker() {
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Room and motion settings"
+          aria-label="Room, corners and motion"
+          title="Room, corners and motion"
+          data-tour="look"
           className="relative size-9 rounded-md border border-border bg-card/80 transition-colors hover:bg-muted"
         >
-          <Palette className="size-4 text-foreground/80" />
+          <Palette className="size-4 opacity-80" />
         </Button>
       </PopoverTrigger>
 
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-72 border border-border bg-popover p-3"
+        className="max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto border border-border bg-popover p-3"
       >
         {can3D ? (
           <>
@@ -63,33 +67,16 @@ export function ThemePicker() {
             >
               View
             </p>
-            <div
-              role="radiogroup"
-              aria-labelledby="bj-view-label"
-              className="mb-1 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
-            >
-              {(
-                [
-                  ["3d", "3D room"],
-                  ["2d", "Flat"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={view === value}
-                  onClick={() => setView(value)}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${
-                    view === value
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <SegmentedChoice
+              className="mb-1"
+              labelledBy="bj-view-label"
+              value={view}
+              onChange={setView}
+              options={[
+                ["3d", "3D room"],
+                ["2d", "Flat"],
+              ]}
+            />
             {failed3D ? (
               <p className="mb-4 text-xs text-muted-foreground">
                 The browser paused the 3D room, so the flat room is showing.{" "}
@@ -118,28 +105,14 @@ export function ThemePicker() {
                 >
                   3D detail
                 </p>
-                <div
-                  role="radiogroup"
-                  aria-labelledby="bj-quality-label"
-                  className="mb-1 grid grid-cols-4 gap-1 rounded-lg bg-muted p-1"
-                >
-                  {QUALITY_OPTIONS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="radio"
-                      aria-checked={quality === value}
-                      onClick={() => setQuality(value)}
-                      className={`rounded-md px-1 py-1.5 text-xs font-medium transition-colors duration-150 ${
-                        quality === value
-                          ? "bg-background text-foreground shadow-sm"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedChoice
+                  className="mb-1"
+                  size="sm"
+                  labelledBy="bj-quality-label"
+                  value={quality}
+                  onChange={setQuality}
+                  options={QUALITY_OPTIONS}
+                />
                 <p className="mb-4 text-xs text-muted-foreground">{qualityNote}</p>
               </>
             ) : null}
@@ -152,33 +125,16 @@ export function ThemePicker() {
         >
           Motion
         </p>
-        <div
-          role="radiogroup"
-          aria-labelledby="bj-motion-label"
-          className="mb-1 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
-        >
-          {(
-            [
-              ["calm", "Calm"],
-              ["lively", "Lively"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={effects === value}
-              onClick={() => setEffects(value)}
-              className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150 ${
-                effects === value
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedChoice
+          className="mb-1"
+          labelledBy="bj-motion-label"
+          value={effects}
+          onChange={setEffects}
+          options={[
+            ["calm", "Calm"],
+            ["lively", "Lively"],
+          ]}
+        />
         <p className="mb-4 text-xs text-muted-foreground">
           {effects === "calm"
             ? "A still room. Uses little GPU and stays sharp on screen share."
@@ -188,6 +144,14 @@ export function ThemePicker() {
                 ? "Dust drifting in the lamp light. Keeps the 3D room drawing, so it uses more GPU."
                 : "Dust drifting in the lamp light. Uses a little more GPU."}
         </p>
+
+        <p
+          id="bj-corners-label"
+          className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+        >
+          Corners
+        </p>
+        <CornersChoice labelledBy="bj-corners-label" className="mb-4" />
 
         <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           Room

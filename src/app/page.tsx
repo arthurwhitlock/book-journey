@@ -5,25 +5,21 @@ import { LandingHowItWorks } from "@/components/landing/LandingHowItWorks";
 import { LandingTopBar } from "@/components/landing/LandingTopBar";
 import { LegalLinks } from "@/components/legal/LegalPage";
 import { LiveSessionsSection } from "@/components/landing/LiveSessionsSection";
-import { Separator } from "@/components/ui/separator";
-import { LoginButton } from "@/features/auth/ui/LoginButton";
 
 export default function Home() {
   return (
     <div className="relative min-h-screen overflow-x-hidden text-foreground">
-      <main className="relative z-10 mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+      <main className="relative z-10 mx-auto w-full max-w-6xl px-3 py-4 sm:px-6 sm:py-6">
         <LandingTopBar />
-        <LandingHero loginButton={<LoginButton />} />
+        <LandingHero />
         <LiveSessionsSection />
-        <LandingFeatures />
         <LandingHowItWorks />
+        <LandingFeatures />
         <LandingFeedback />
 
-        <Separator className="mt-10 animate-in fade-in slide-in-from-bottom-2 [animation-delay:580ms] animation-duration-[700ms] fill-mode-[both] bg-border" />
-
-        <footer className="mt-4 flex animate-in fade-in slide-in-from-bottom-2 [animation-delay:620ms] animation-duration-[700ms] fill-mode-[both] items-center justify-between gap-3 text-xs text-muted-foreground">
-          <p>No bots. No logs. Just the session.</p>
-          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border py-6 text-sm text-muted-foreground">
+          <p>Free to read together.</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <LegalLinks />
             <a
               href="https://github.com/quetrea/book-journey"

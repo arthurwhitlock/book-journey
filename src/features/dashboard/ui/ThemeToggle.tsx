@@ -15,6 +15,7 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       aria-label="Toggle theme"
+      data-tour="look"
       onClick={() => setTheme(isDark ? "light" : "dark")}
       className="relative rounded-full border border-border bg-card transition-all hover:bg-muted"
     >

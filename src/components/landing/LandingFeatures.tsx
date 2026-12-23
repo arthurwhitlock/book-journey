@@ -1,75 +1,47 @@
-import {
-  Clock3,
-  ListOrdered,
-  Smartphone,
-  Trash2,
-} from "lucide-react";
+import { Card } from "@/components/ui/card";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-
-const features = [
+const GROUPS = [
   {
-    title: "Realtime queue",
-    icon: ListOrdered,
-    description:
-      "The speaking order updates live for everyone in the room. You always see who speaks next and when.",
+    title: "In the room",
+    items: [
+      ["Words", "Look up a word where you read it, hear how it sounds, and save it for the whole group."],
+      ["Notifications", "Your browser tells you when it's your turn, even from another tab."],
+      ["Host tools", "Reorder the queue, skip someone who stepped away, or give a friend the same controls."],
+      ["Discord", "Run the queue from a voice channel, for the people who are already there."],
+    ],
   },
   {
-    title: "Elapsed time",
-    icon: Clock3,
-    description:
-      "Session time runs in real time without page refresh. No timing drift while turns are in progress.",
+    title: "On your own",
+    items: [
+      ["Shelves", "Your books stand in a library you can walk up to, or in a plain list."],
+      ["Free books", "Classics from Project Gutenberg, on your shelf with one press."],
+      ["Reader", "Opens EPUB and PDF in the browser, with paper, night and high contrast pages."],
+      ["Streaks", "Read in session after session and watch the count grow."],
+    ],
   },
-  {
-    title: "Mobile-friendly",
-    icon: Smartphone,
-    description:
-      "Queue, status, and summary cards stay readable on phones. Follow the flow with minimal taps.",
-  },
-  {
-    title: "Auto-delete after 7 days",
-    icon: Trash2,
-    description:
-      "Old sessions are automatically cleaned up after 7 days. No stale logs piling up over time.",
-  },
-];
+] as const;
 
 export function LandingFeatures() {
   return (
-    <section id="features" className="mt-10 scroll-mt-16">
-      <div className="grid gap-3 sm:grid-cols-2">
-        {features.map((feature, index) => {
-          const Icon = feature.icon;
-
-          return (
-            <Card
-              key={feature.title}
-              className="group relative animate-in fade-in slide-in-from-bottom-4 border-black/8 bg-white/70 shadow-[0_4px_24px_-6px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.8)] backdrop-blur-2xl fill-mode-[both] transition-all duration-300 hover:-translate-y-1 hover:border-black/12 hover:bg-white/85 hover:shadow-[0_12px_40px_-8px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] dark:border-white/10 dark:bg-white/6 dark:shadow-[0_4px_32px_-8px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.06)] dark:hover:border-white/20 dark:hover:bg-white/10 dark:hover:shadow-[0_16px_48px_-8px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.08)]"
-              style={{
-                animationDelay: `${360 + index * 80}ms`,
-                animationDuration: "600ms",
-              }}
-            >
-              <div className="pointer-events-none absolute inset-px rounded-[calc(var(--radius)-1px)] border border-black/5 opacity-0 transition-opacity duration-300 group-hover:opacity-100 dark:border-white/20" />
-
-              <CardHeader className="pb-2 pt-4">
-                <CardTitle className="flex items-center gap-3 text-sm font-semibold tracking-tight text-slate-800 dark:text-white">
-                  <span className="inline-flex size-9 items-center justify-center rounded-xl border border-black/10 bg-black/5 transition-all duration-300 group-hover:border-black/15 group-hover:bg-black/8 dark:border-white/15 dark:bg-white/10 dark:group-hover:border-white/25 dark:group-hover:bg-white/15">
-                    <Icon className="size-4 text-slate-600 transition-colors group-hover:text-slate-800 dark:text-white/70 dark:group-hover:text-white" />
-                  </span>
-                  {feature.title}
-                </CardTitle>
-              </CardHeader>
-
-              <CardContent className="px-4 pb-5 pt-0">
-                <p className="text-sm leading-6 text-slate-600 dark:text-white/75">
-                  {feature.description}
-                </p>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+    <section id="features" aria-labelledby="features-title" className="mt-16 scroll-mt-8 sm:mt-24">
+      <h2 id="features-title" className="font-display text-3xl font-medium tracking-tight sm:text-4xl">
+        What&apos;s inside
+      </h2>
+      <Card className="mt-6 grid gap-x-12 gap-y-10 bg-card/95 p-6 sm:p-10 md:grid-cols-2">
+        {GROUPS.map((group) => (
+          <div key={group.title}>
+            <h3 className="font-display text-xl font-medium">{group.title}</h3>
+            <dl className="mt-3 divide-y divide-border">
+              {group.items.map(([name, text]) => (
+                <div key={name} className="grid gap-1 py-3.5 sm:grid-cols-[7.5rem_1fr] sm:gap-4">
+                  <dt className="text-sm font-medium text-foreground">{name}</dt>
+                  <dd className="text-sm leading-6 text-muted-foreground">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </Card>
     </section>
   );
 }
