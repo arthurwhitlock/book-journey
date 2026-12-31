@@ -10,6 +10,8 @@ export type SessionListItem = {
   createdAt: number;
   status: "active" | "ended";
   endedAt?: number;
+  /** It was left open with nobody in it, and ended without anyone pressing End session. */
+  endedByItself?: boolean;
   accessType?: "public" | "passcode" | "private";
   isRepeatEnabled?: boolean;
   isPrivate?: boolean;

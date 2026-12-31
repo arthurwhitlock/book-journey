@@ -14,6 +14,7 @@ import {
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { stepPassageAfterTurn } from "./lib/passage";
 import { hasPlus } from "./lib/plus";
+import { markSessionActive } from "./lib/sessionActivity";
 import { liveStreak } from "./lib/streaks";
 import { canReadNext } from "./lib/turnOrder";
 import { endTurnOf, enterQueue, passTurnOn, queueItemOf, queueOf, settleQueue } from "./lib/turns";
@@ -396,6 +397,7 @@ const PAGE_SEEN_WRITE_MS = 20_000;
  * session, readers who aren't in the voice channel count as here while this
  * keeps coming (see voiceRoom.markPresence). A reader who was passed over
  * because their page went quiet is back in turn as soon as it comes again.
+ * From anyone who takes part, it also keeps the session from ending by itself.
  */
 export const seenOnSessionPageServer = mutation({
   args: { sessionId: v.id("sessions") },
@@ -407,6 +409,7 @@ export const seenOnSessionPageServer = mutation({
     if (!session || session.status !== "active") return null;
     const profile = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
     if (!profile) return null;
+    await markSessionActive(ctx, sessionId, [profile._id]);
     const item = await queueItemOf(ctx, sessionId, profile._id);
     if (!item || item.leftAt || item.status === "done") return null;
     const now = Date.now();

@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { SessionNotificationsPopover } from "./SessionNotificationsPopover";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { SESSION_IDLE_TEXT } from "../../../../convex/lib/idleTime";
 import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionTopBarProps = {
@@ -210,7 +211,8 @@ export function SessionTopBar({
                   <AlertDialogTitle>End this session?</AlertDialogTitle>
                   <AlertDialogDescription>
                     This will mark the session as ended and block further
-                    join/queue actions.
+                    join/queue actions. If you forget, it ends by itself after{" "}
+                    {SESSION_IDLE_TEXT} with nobody in it.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

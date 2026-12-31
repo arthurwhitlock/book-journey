@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { scheduleBoardRefresh } from "./queueBoard";
+import { markSessionActive } from "./sessionActivity";
 import { inTurnOrder, nextInTurn } from "./turnOrder";
 
 /** Everyone in the session's queue in turn order, those who are away or done included. */
@@ -36,6 +37,7 @@ const positionAtEnd = (queue: readonly Doc<"queueItems">[]) =>
  */
 export async function settleQueue(ctx: MutationCtx, sessionId: Id<"sessions">): Promise<Doc<"queueItems"> | null> {
   await scheduleBoardRefresh(ctx, sessionId);
+  await markSessionActive(ctx, sessionId);
   const queue = await queueOf(ctx, sessionId);
   const reader = queue.find((item) => item.status === "reading") ?? nextInTurn(queue);
   const starts = reader !== null && reader.status !== "reading";

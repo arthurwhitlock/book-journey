@@ -46,6 +46,8 @@ export default defineSchema({
     createdAt: v.number(),
     status: v.union(v.literal("active"), v.literal("ended")),
     endedAt: v.optional(v.number()),
+    /** Nobody ended it: it was left open with nobody in it (sessions.closeLeftOpenSessions). */
+    endedByItself: v.optional(v.literal(true)),
     /** The reading room this session runs in. Older sessions have none. */
     roomId: v.optional(v.id("rooms")),
     /** The Discord event this session was opened for; its interested people are mentioned in the first queue message. */
@@ -130,6 +132,17 @@ export default defineSchema({
   })
     .index("by_createdBy_createdAt", ["createdBy", "createdAt"])
     .index("by_roomId_status", ["roomId", "status"]),
+
+  /**
+   * When each running session last had people in it, so one that was left open ends by
+   * itself (see lib/sessionActivity.ts). Deleted when the session ends.
+   */
+  sessionActivity: defineTable({
+    sessionId: v.id("sessions"),
+    lastActiveAt: v.number(),
+  })
+    .index("by_sessionId", ["sessionId"])
+    .index("by_lastActiveAt", ["lastActiveAt"]),
 
   /**
    * A person's own library ("My Books"). The book file itself never leaves their

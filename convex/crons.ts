@@ -11,6 +11,12 @@ crons.interval(
 );
 
 crons.interval(
+  "close-left-open-sessions",
+  { minutes: 15 },
+  internal.sessions.closeLeftOpenSessions,
+);
+
+crons.interval(
   "cleanup-inactive-accounts",
   { hours: 24 },
   internal.users.cleanupInactiveAccounts,
