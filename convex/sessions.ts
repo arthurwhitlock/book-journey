@@ -12,6 +12,8 @@ import {
 } from "./lib/authProfile";
 import { grantPasscodeAccess, hasActivePasscodeGrant } from "./lib/passcodeAccess";
 import { assertHost, assertHostOrModerator } from "./lib/permissions";
+import { SESSION_IDLE_MS } from "./lib/idleTime";
+import { deleteSessionActivity, leftOpenSince, markSessionActive } from "./lib/sessionActivity";
 import { deleteSharedBookFile } from "./lib/sharedBook";
 import { RECEIPT_AFTER_MS, scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
@@ -190,6 +192,7 @@ function sanitizeSession(session: {
   createdAt: number;
   status: "active" | "ended";
   endedAt?: number;
+  endedByItself?: true;
   hostPasscode?: string;
   accessType?: SessionAccessType;
   isRepeatEnabled?: boolean;
@@ -340,6 +343,7 @@ export const createSessionServer = mutation({
       role: "host",
       joinedAt: Date.now(),
     });
+    await markSessionActive(ctx, sessionId);
 
     // Hosts who signed in with Discord: the Aura bot posts the live queue in their
     // voice channel, where people can join it (convex/voiceRoom.ts). Does nothing otherwise.
@@ -394,21 +398,24 @@ export const listMySessionsServer = query({
 
 /**
  * Ends a running session: the body of the host's End session, also used by the
- * host controls in Discord. The caller checks that they are the host.
+ * host controls in Discord. The caller checks that they are the host. A session that
+ * was left open ended when the last person was in it: `lastActiveAt`.
  */
-export async function endSessionNow(ctx: MutationCtx, session: Doc<"sessions">) {
+export async function endSessionNow(ctx: MutationCtx, session: Doc<"sessions">, lastActiveAt?: number) {
   const args = { sessionId: session._id };
   // The shared book file is only for the live session.
   await deleteSharedBookFile(ctx, session);
   await ctx.db.patch(args.sessionId, {
     status: "ended",
-    endedAt: Date.now(),
+    endedAt: lastActiveAt ?? Date.now(),
+    ...(lastActiveAt === undefined ? {} : { endedByItself: true as const }),
     sharedBook: session.sharedBook
       ? { ...session.sharedBook, storageId: undefined }
       : undefined,
   });
-  // Voice guests only matter while the session runs.
+  // Voice guests and who was here last only matter while the session runs.
   await deleteVoiceGuests(ctx, args.sessionId);
+  await deleteSessionActivity(ctx, args.sessionId);
   // The Discord queue message thanks everyone who read and loses its buttons; a little
   // later the receipt goes to the server's log channel.
   await scheduleBoardRefresh(ctx, args.sessionId);
@@ -1027,6 +1034,7 @@ export const deleteSessionServer = mutation({
 
     await deleteSharedBookFile(ctx, session);
     await deleteVoiceGuests(ctx, args.sessionId);
+    await deleteSessionActivity(ctx, args.sessionId);
     await ctx.db.delete(args.sessionId);
     return args.sessionId;
   },
@@ -1286,6 +1294,47 @@ export const kickParticipantServer = mutation({
   },
 });
 
+const LEFT_OPEN_BATCH_SIZE = 100;
+
+/**
+ * Ends the sessions that were left open: nobody who takes part in them had the session
+ * page in view, was in the voice channel or changed the queue for SESSION_IDLE_MS.
+ * Each one ends in a run of its own, so one that fails doesn't hold up the others.
+ */
+export const closeLeftOpenSessions = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    // The longest empty ones first.
+    const quiet = await ctx.db
+      .query("sessionActivity")
+      .withIndex("by_lastActiveAt", (q) => q.lte("lastActiveAt", Date.now() - SESSION_IDLE_MS))
+      .take(LEFT_OPEN_BATCH_SIZE);
+    for (const { _id, sessionId } of quiet) {
+      const session = await ctx.db.get(sessionId);
+      if (session?.status !== "active") {
+        await ctx.db.delete(_id);
+      } else if ((await leftOpenSince(ctx, session)) !== null) {
+        await ctx.scheduler.runAfter(0, internal.sessions.closeLeftOpenSession, { sessionId });
+      }
+    }
+    return null;
+  },
+});
+
+/** Ends one of them, unless someone came back in the meantime. */
+export const closeLeftOpenSession = internalMutation({
+  args: { sessionId: v.id("sessions") },
+  returns: v.null(),
+  handler: async (ctx, { sessionId }) => {
+    const session = await ctx.db.get(sessionId);
+    if (!session) return null;
+    const since = await leftOpenSince(ctx, session);
+    if (since !== null) await endSessionNow(ctx, session, since);
+    return null;
+  },
+});
+
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const CLEANUP_BATCH_SIZE = 50;
 
@@ -1354,6 +1403,7 @@ export const cleanupExpiredSessions = internalMutation({
 
       await deleteSharedBookFile(ctx, session);
       await deleteVoiceGuests(ctx, session._id);
+      await deleteSessionActivity(ctx, session._id);
       await ctx.db.delete(session._id);
     }
 

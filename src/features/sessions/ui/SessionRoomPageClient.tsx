@@ -444,7 +444,7 @@ export function SessionRoomPageClient({
         icon={<BookCheck />}
         eyebrow="Session ended"
         title="This session has ended"
-        description="The host ended this reading session, so there's nothing to join now. Ask them for the link to the next one."
+        description="This reading session is over, so there's nothing to join now. Ask the host for the link to the next one."
         actions={[{ label: "Back to home", href: "/", primary: true }]}
       />,
     );
@@ -1019,6 +1019,7 @@ export function SessionRoomPageClient({
                           safeParticipants={safeParticipants}
                           canUseQueueControls={canUseQueueControls}
                           isSessionEnded={isSessionEnded}
+                          endedByItself={details.session.endedByItself === true}
                           showPasscodePrompt={showPasscodePrompt}
                           onPasscodeVerified={() => setIsPasscodeVerified(true)}
                           cardShadow={cardShadow}

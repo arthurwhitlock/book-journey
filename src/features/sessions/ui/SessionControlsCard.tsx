@@ -14,6 +14,7 @@ import type { ParticipantListItem } from "@/features/participants/types";
 import type { QueueItem } from "@/features/queue/types";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { SESSION_IDLE_TEXT } from "../../../../convex/lib/idleTime";
 import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionControlsCardProps = {
@@ -27,6 +28,7 @@ type SessionControlsCardProps = {
   safeParticipants: ParticipantListItem[];
   canUseQueueControls: boolean;
   isSessionEnded: boolean;
+  endedByItself: boolean;
   showPasscodePrompt: boolean;
   onPasscodeVerified: () => void;
   /** No longer used: the panel draws its own frame. */
@@ -44,6 +46,7 @@ export function SessionControlsCard({
   safeParticipants,
   canUseQueueControls,
   isSessionEnded,
+  endedByItself,
   showPasscodePrompt,
   onPasscodeVerified,
 }: SessionControlsCardProps) {
@@ -215,7 +218,10 @@ export function SessionControlsCard({
 
         {isSessionEnded ? (
           <p className="text-xs text-muted-foreground">
-            This session has ended, so the queue is closed. It deletes itself in 7 days.
+            {endedByItself
+              ? `This session ended by itself after ${SESSION_IDLE_TEXT} with nobody in it.`
+              : "This session has ended, so the queue is closed."}{" "}
+            It deletes itself in 7 days.
           </p>
         ) : null}
       </div>

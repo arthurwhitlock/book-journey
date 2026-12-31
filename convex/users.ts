@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteSharedBookFile } from "./lib/sharedBook";
 import { deletePlusOf } from "./lib/plus";
+import { deleteSessionActivity } from "./lib/sessionActivity";
 import { deleteReadAloudOf } from "./readAloud";
 import { deleteStreaksOf } from "./lib/streaks";
 import {
@@ -156,6 +157,7 @@ async function transferHostIfNeeded(
       .withIndex("by_sessionId_position", (q) => q.eq("sessionId", sessionId))
       .collect();
     await Promise.all(queue.map((item) => ctx.db.patch(item._id, { status: "done" })));
+    await deleteSessionActivity(ctx, sessionId);
     await scheduleBoardRefresh(ctx, sessionId);
   }
 }

@@ -19,6 +19,7 @@ import {
 import { assertHost } from "./lib/permissions";
 import { discordIdOfAuthUser } from "./lib/voiceGuests";
 import { botConfig, callBot } from "./lib/auraBot";
+import { markSessionActive } from "./lib/sessionActivity";
 import { passTurnOn, queueOf, settleQueue } from "./lib/turns";
 import { boardRowOf, scheduleBoardRefresh, voicePeopleNotInQueue } from "./lib/queueBoard";
 
@@ -273,6 +274,8 @@ export const applyVoiceRoomInternal = internalMutation({
       }
     }
 
+    // People reading together in voice may not have the session page in view.
+    await markSessionActive(ctx, sessionId, presentProfiles);
     if (await markPresence(ctx, session, presentProfiles, now)) changed = true;
 
     // Only people in the channel now are voice guests.

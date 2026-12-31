@@ -29,6 +29,7 @@ import {
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
+import { SESSION_IDLE_TEXT } from "../../../../convex/lib/idleTime";
 import { userErrorMessage } from "@/lib/errorMessage";
 
 const CLOTH_COLORS = ["#6b2d26", "#2f4a3a", "#28374f", "#7a5a2a", "#4f2f45", "#3d3a33"];
@@ -721,7 +722,11 @@ export function CreateSessionModal({
                   <p role="alert" className="mr-auto text-sm text-destructive">
                     {errorMessage}
                   </p>
-                ) : null}
+                ) : (
+                  <p className="sm:mr-auto text-xs text-muted-foreground">
+                    Ends by itself after {SESSION_IDLE_TEXT} with nobody in it.
+                  </p>
+                )}
                 <DialogClose asChild>
                   <Button type="button" variant="ghost" disabled={isSubmitting}>
                     Cancel
