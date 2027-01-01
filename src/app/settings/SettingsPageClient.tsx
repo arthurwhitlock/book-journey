@@ -429,6 +429,24 @@ export default function SettingsPageClient() {
                       </Button>
                     </>
                   ) : null}
+                  {signInMethods.length && !hasAura ? (
+                    <>
+                      <p>
+                        Connect Aura to put your books on to-dos in the Aura app, and to
+                        sign in with Aura as well.
+                      </p>
+                      <Button
+                        asChild
+                        variant="outline"
+                        className="w-fit gap-2 border-border bg-card text-slate-700 hover:bg-muted hover:text-slate-900 dark:text-white/80 dark:hover:text-white"
+                      >
+                        <Link href="/connect/aura">
+                          <AuraLogo className="size-4 rounded-[3px]" />
+                          Connect Aura
+                        </Link>
+                      </Button>
+                    </>
+                  ) : null}
                 </>
               )}
               {connectionError ? (
@@ -506,7 +524,10 @@ export default function SettingsPageClient() {
                     </p>
                   ) : null}
                   {hasAura ? (
-                    <p>From Aura we only receive your name and profile picture.</p>
+                    <p>
+                      From Aura we only receive your name and profile picture. The Aura app
+                      can show your books to you when you ask it to.
+                    </p>
                   ) : null}
                 </>
               )}

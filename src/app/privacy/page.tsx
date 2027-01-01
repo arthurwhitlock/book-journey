@@ -39,7 +39,7 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mb-8 text-sm text-slate-600 dark:text-white/70">
-          Last updated: December 21, 2026
+          Last updated: January 2, 2027
         </p>
 
         <div className="space-y-8 text-sm leading-relaxed text-slate-700 dark:text-white/70">
@@ -126,6 +126,12 @@ export default function PrivacyPage() {
                   <strong className="text-slate-700 dark:text-white/70">not</strong>{" "}
                   receive your password, email address, plans, tasks or anything
                   else from Aura.
+                </p>
+                <p className="mt-2 text-slate-600 dark:text-white/60">
+                  When you choose a book for a to-do in the Aura app, Aura asks us
+                  for the titles, authors, covers and links of the books in My
+                  Books, to show them to you. Aura keeps only the title and link
+                  of the book you choose. Your book files are never sent.
                 </p>
               </div>
 

@@ -10,9 +10,11 @@ import {
   readGuestLinkToken,
 } from "@/features/auth/lib/guestLinkToken";
 
+const PROVIDER_NAMES = { discord: "Discord", aura: "Aura" } as const;
+
 /**
- * After a guest connects Discord, moves the guest's profile and data onto the
- * Discord account. Runs once per signed-in user while a link token is stored.
+ * After someone connects Discord or Aura, moves their profile and data onto that
+ * account. Runs once per signed-in user while a link token is stored.
  */
 export function useCompleteGuestLink(enabled: boolean) {
   const linkState = useQuery(api.guestLink.getViewerLinkState, enabled ? {} : "skip");
@@ -20,7 +22,7 @@ export function useCompleteGuestLink(enabled: boolean) {
   const attemptedForUserRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!enabled || !linkState?.hasDiscord) {
+    if (!enabled || !(linkState?.hasDiscord || linkState?.hasAura)) {
       return;
     }
 
@@ -46,12 +48,15 @@ export function useCompleteGuestLink(enabled: boolean) {
         clearGuestLinkToken();
 
         if (result.status === "linked") {
-          toast("Discord connected. Your guest profile is now saved to your Discord account.");
+          const name = PROVIDER_NAMES[result.provider];
+          toast(`${name} connected. Your guest profile is now saved to your ${name} account.`);
         } else if (result.status === "linked_account") {
-          toast("Discord connected. You can now sign in with Discord too.");
-        } else if (result.status === "discord_account_in_use") {
+          const name = PROVIDER_NAMES[result.provider];
+          toast(`${name} connected. You can now sign in with ${name} too.`);
+        } else if (result.status === "discord_account_in_use" || result.status === "aura_account_in_use") {
+          const name = result.status === "aura_account_in_use" ? "Aura" : "Discord";
           toast(
-            "This Discord account already has its own BookJourney profile, so you're signed in to that one. Your other account was left as it was.",
+            `This ${name} account already has its own BookJourney profile, so you're signed in to that one. Your other account was left as it was.`,
           );
         }
       })

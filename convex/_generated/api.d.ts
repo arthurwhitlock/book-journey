@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as auraShelf from "../auraShelf.js";
 import type * as auth from "../auth.js";
 import type * as bookImport from "../bookImport.js";
 import type * as books from "../books.js";
@@ -61,6 +62,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  auraShelf: typeof auraShelf;
   auth: typeof auth;
   bookImport: typeof bookImport;
   books: typeof books;

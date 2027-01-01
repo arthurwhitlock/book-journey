@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
 
+import { auraShelf } from "./auraShelf";
 import { auth } from "./auth";
 import { discordQueueBuried } from "./discordBoard";
 import { discordQueueHost } from "./discordHost";
@@ -58,6 +59,13 @@ http.route({
   path: "/bot/queue/buried",
   method: "POST",
   handler: discordQueueBuried,
+});
+
+// A person's books, for a to-do in the Aura app.
+http.route({
+  path: "/aura/shelf",
+  method: "POST",
+  handler: auraShelf,
 });
 
 export default http;
