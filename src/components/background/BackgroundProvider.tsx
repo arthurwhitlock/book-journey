@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTheme } from "next-themes";
+import { usePathname } from "next/navigation";
 
 import { ReadingRoom } from "./ReadingRoom";
 import { RoomScene, type RoomStage } from "./RoomScene";
@@ -293,31 +294,35 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, quality, setQuality, fit, setStage, plusUnlocked, sessionThemeId],
   );
   const activeStage = show3D ? stage : null;
+  // The home page has its own table over the whole window, so no room is drawn behind it.
+  const isCovered = usePathname() === "/";
 
   return (
     <BackgroundContext.Provider value={value}>
-      <ReadingRoom
-        palette={palette}
-        isDark={isDark}
-        lively={effects === "lively"}
-        interactive={Boolean(activeStage)}
-        scene={
-          show3D ? (
-            <RoomScene
-              key={sceneKey}
-              palette={palette}
-              isDark={isDark}
-              lively={effects === "lively"}
-              step={fit.step}
-              settled={fit.settled}
-              strongestCard={quality === "full"}
-              onCost={quality === "auto" ? onRoomCost : undefined}
-              onFail={onSceneFail}
-              stage={activeStage}
-            />
-          ) : undefined
-        }
-      />
+      {isCovered ? null : (
+        <ReadingRoom
+          palette={palette}
+          isDark={isDark}
+          lively={effects === "lively"}
+          interactive={Boolean(activeStage)}
+          scene={
+            show3D ? (
+              <RoomScene
+                key={sceneKey}
+                palette={palette}
+                isDark={isDark}
+                lively={effects === "lively"}
+                step={fit.step}
+                settled={fit.settled}
+                strongestCard={quality === "full"}
+                onCost={quality === "auto" ? onRoomCost : undefined}
+                onFail={onSceneFail}
+                stage={activeStage}
+              />
+            ) : undefined
+          }
+        />
+      )}
       {children}
     </BackgroundContext.Provider>
   );

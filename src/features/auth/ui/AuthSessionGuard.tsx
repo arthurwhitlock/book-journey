@@ -2,7 +2,7 @@
 
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { api } from "../../../../convex/_generated/api";
@@ -17,6 +17,10 @@ export function AuthSessionGuard({ children }: AuthSessionGuardProps) {
   const { signOut } = useAuthActions();
   const touchActivity = useMutation(api.users.touchActivityServer);
   const hasTriggeredSignOutRef = useRef(false);
+  // Someone who was seen signed out here has just made this session, so it can't be a
+  // stale one. Their page stays while it is checked, with what they were doing on it.
+  const [signedInHere, setSignedInHere] = useState(false);
+  if (!signedInHere && !isLoading && !isAuthenticated) setSignedInHere(true);
   const sessionState = useQuery(
     api.users.getSessionState,
     isAuthenticated ? {} : "skip",
@@ -69,7 +73,7 @@ export function AuthSessionGuard({ children }: AuthSessionGuardProps) {
   }
 
   if (isLoading || sessionState === undefined) {
-    return null;
+    return signedInHere ? <>{children}</> : null;
   }
 
   if (!sessionState.valid) {

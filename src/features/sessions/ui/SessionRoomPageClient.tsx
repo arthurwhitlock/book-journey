@@ -1,18 +1,12 @@
 "use client";
 
-import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { BookCheck, SearchX, ShieldCheck, UsersRound } from "lucide-react";
+import { BookCheck, SearchX } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { LoginButton } from "@/features/auth/ui/LoginButton";
 import { ParticipantsList } from "@/features/participants/ui/ParticipantsList";
 import { buildPremidSessionState } from "@/features/presence/buildPremidSessionState";
 import type { PremidSessionState } from "@/features/presence/types";
@@ -25,6 +19,9 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useSessionToasts } from "@/hooks/useSessionToasts";
 import { hexToRgba, useThemeGlow } from "@/hooks/useThemeGlow";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
+import { useTakeSeat } from "@/features/sessions/hooks/useTakeSeat";
+import { Invitation, type InvitationInfo } from "./Invitation";
+import { RoomOpenedNote, useJustOpened } from "./RoomOpenedNote";
 import { SessionControlsCard } from "./SessionControlsCard";
 import { SessionHeaderCard } from "./SessionHeaderCard";
 import { SessionRoomSkeleton, SessionStatePage } from "./SessionStatePage";
@@ -45,6 +42,8 @@ import { userErrorMessage } from "@/lib/errorMessage";
 
 type SessionRoomPageClientProps = {
   sessionId: string;
+  /** What the invitation can say before the visitor has an account. */
+  invitation: InvitationInfo & { hasEnded: boolean };
 };
 
 type SessionPanel = "queue" | "words" | "people" | "session";
@@ -76,19 +75,12 @@ function PremidStateScript({ state }: { state: PremidSessionState }) {
 
 export function SessionRoomPageClient({
   sessionId,
+  invitation,
 }: SessionRoomPageClientProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { isLoading: isAuthLoading, isAuthenticated } = useConvexAuth();
-  const { signIn } = useAuthActions();
 
-  const joinSession = useMutation(api.sessions.joinSessionServer);
-  const verifySessionPasscode = useMutation(
-    api.sessions.verifySessionPasscodeServer,
-  );
-  const requestPrivateJoin = useMutation(
-    api.sessions.requestPrivateSessionJoinServer,
-  );
   const addUserToQueue = useMutation(api.queue.addUserToQueueServer);
   const removeFromQueue = useMutation(api.queue.removeFromQueueServer);
   const reorderQueue = useMutation(api.queue.reorderQueueServer);
@@ -115,9 +107,6 @@ export function SessionRoomPageClient({
 
   // Detect if viewer was kicked (was participant, now isn't)
   const wasParticipant = useRef(false);
-  const previousJoinRequestStatus = useRef<
-    "pending" | "approved" | "rejected" | null
-  >(null);
   useEffect(() => {
     if (isCurrentUserParticipant === undefined) return;
     if (wasParticipant.current && !isCurrentUserParticipant) {
@@ -129,11 +118,6 @@ export function SessionRoomPageClient({
 
   const [isPasscodeVerified, setIsPasscodeVerified] = useState(false);
   const [previewUnlocked, setPreviewUnlocked] = useState(false);
-  const [entryPasscode, setEntryPasscode] = useState("");
-  const [entryErrorMessage, setEntryErrorMessage] = useState<string | null>(
-    null,
-  );
-  const [isEntrySubmitting, setIsEntrySubmitting] = useState(false);
   const [isParticipantsExpanded, setIsParticipantsExpanded] = useState(true);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [activePanel, setActivePanel] = useState<SessionPanel>("queue");
@@ -162,7 +146,7 @@ export function SessionRoomPageClient({
     }
   }
 
-  const sidebarSize = useSidebarSize(isSidebarOpen, setSidebarOpen);
+  const { gridRef, gridStyle, splitter } = useSidebarSize(isSidebarOpen, setSidebarOpen);
 
   function toggleSidebarFromUi(open: boolean, panel?: SessionPanel) {
     pendingFocus.current = open ? "sidebar" : "rail";
@@ -213,15 +197,9 @@ export function SessionRoomPageClient({
     tour.start();
   }
 
-  const [isJoiningAsGuest, setIsJoiningAsGuest] = useState(false);
-  const [guestJoinError, setGuestJoinError] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
-  const { cardShadow, sectionShadow, orb, isDark } = useThemeGlow();
-  const shellStyle = {
-    boxShadow: sectionShadow,
-    backgroundColor: isDark ? hexToRgba(orb, 0.16) : "rgba(255,255,255,0.24)",
-  };
+  const { cardShadow, orb, isDark } = useThemeGlow();
   const shellBackdropStyle = {
     background: isDark
       ? `radial-gradient(70% 56% at 50% 0%, ${hexToRgba(orb, 0.34)}, transparent 72%), linear-gradient(145deg, rgba(15,23,42,0.78), ${hexToRgba(orb, 0.18)} 45%, rgba(15,23,42,0.22))`
@@ -231,10 +209,7 @@ export function SessionRoomPageClient({
   useEffect(() => {
     setIsPasscodeVerified(false);
     setPreviewUnlocked(false);
-    setEntryPasscode("");
-    setEntryErrorMessage(null);
     setActivePanel("queue");
-    previousJoinRequestStatus.current = null;
   }, [sessionId]);
 
   useEffect(() => {
@@ -254,30 +229,19 @@ export function SessionRoomPageClient({
     setIsPasscodeVerified(false);
   }, [sessionDetails]);
 
-  useEffect(() => {
-    if (!sessionDetails) {
-      return;
-    }
-
-    if (sessionDetails.accessType !== "private") {
-      previousJoinRequestStatus.current =
-        sessionDetails.viewerJoinRequestStatus;
-      return;
-    }
-
-    const previousStatus = previousJoinRequestStatus.current;
-    const currentStatus = sessionDetails.viewerJoinRequestStatus;
-
-    if (previousStatus === "pending" && currentStatus === "approved") {
-      toast.success("Host approved your request. You can join now.");
-    }
-
-    if (previousStatus === "pending" && currentStatus === "rejected") {
-      toast.error("Host rejected your request.");
-    }
-
-    previousJoinRequestStatus.current = currentStatus;
-  }, [sessionDetails]);
+  // A passcode already given here counts as an open door.
+  const doorAccess =
+    sessionDetails?.accessType === "passcode" && sessionDetails.hasPasscodeAccess
+      ? "public"
+      : (sessionDetails?.accessType ?? invitation.access);
+  const seat = useTakeSeat({
+    sessionId: sessionIdAsConvex,
+    access: doorAccess,
+    knock: sessionDetails?.viewerJoinRequestStatus ?? null,
+    isSeated: isCurrentUserParticipant === true,
+  });
+  const viewer = useQuery(api.users.getCurrentUser, isAuthenticated ? {} : "skip");
+  const { note: openedNote, close: closeOpenedNote } = useJustOpened(sessionId);
 
   const isDataLoading =
     isAuthenticated &&
@@ -336,81 +300,50 @@ export function SessionRoomPageClient({
     );
   }
 
+  function renderInvitation(onLookIn?: () => void) {
+    return renderWithPremid(
+      <Invitation
+        sessionId={sessionId}
+        info={
+          sessionDetails
+            ? {
+                access: doorAccess,
+                bookTitle: sessionDetails.session.bookTitle,
+                authorName: sessionDetails.session.authorName,
+                bookCoverUrl: sessionDetails.session.bookCoverUrl,
+                hostName: sessionDetails.hostName,
+                seated: safeParticipants.length || invitation.seated,
+              }
+            : invitation
+        }
+        knock={sessionDetails?.viewerJoinRequestStatus ?? null}
+        signedInName={viewer ? viewer.displayName?.trim() || viewer.name : null}
+        isSitting={seat.isSitting}
+        error={seat.error}
+        onSit={(wish) => void seat.sit(wish)}
+        onLookIn={onLookIn}
+      />,
+    );
+  }
+
   if (isAuthLoading || isDataLoading) {
-    return renderWithPremid(<SessionRoomSkeleton />);
+    // Someone on their way from the invitation keeps it until the room is ready.
+    return seat.hasAsked ? renderInvitation() : renderWithPremid(<SessionRoomSkeleton />);
   }
 
   if (!isAuthenticated) {
+    if (!invitation.hasEnded) return renderInvitation();
     return renderWithPremid(
-      <main className="relative min-h-screen overflow-hidden">
-        <div
-          className="pointer-events-none absolute inset-0 -z-20"
-          style={shellBackdropStyle}
-        />
-        <div className="relative z-10 mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
-          <section
-            className="rounded-md border border-border bg-card/70 p-4 sm:p-5"
-            style={shellStyle}
-          >
-            <div className="mx-auto flex min-h-[70vh] w-full max-w-md flex-col justify-center gap-5">
-              <div>
-                <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                  Enter session
-                </h1>
-                <p className="mt-1 text-sm text-slate-600 dark:text-white/75">
-                  Sign in or continue as guest to open the room.
-                </p>
-              </div>
-
-              <div className="w-full rounded-md border border-border bg-card p-6 text-center">
-                <p className="mb-1 text-sm font-medium text-foreground">
-                  Sign in with Discord
-                </p>
-                <p className="mb-4 text-xs text-muted-foreground">
-                  Use a persistent Discord profile and identity.
-                </p>
-                <LoginButton />
-              </div>
-
-              <div className="flex w-full items-center gap-3">
-                <div className="h-px flex-1 bg-border" />
-                <span className="text-xs text-muted-foreground">or</span>
-                <div className="h-px flex-1 bg-border" />
-              </div>
-
-              <div className="w-full rounded-md border border-border bg-card p-6">
-                <p className="mb-1 text-sm font-medium text-foreground">
-                  Join as Guest
-                </p>
-                <p className="mb-4 text-xs text-muted-foreground">
-                  A temporary name and avatar will be created for this session.
-                </p>
-                <div className="space-y-3">
-                  <Button
-                    type="button"
-                    className="w-full"
-                    onClick={() => void handleGuestJoin()}
-                    disabled={isJoiningAsGuest}
-                  >
-                    {isJoiningAsGuest ? "Generating guest..." : "Continue"}
-                  </Button>
-                  {guestJoinError ? (
-                    <p className="text-xs text-red-500">{guestJoinError}</p>
-                  ) : null}
-                </div>
-              </div>
-
-              <Button
-                asChild
-                variant="ghost"
-                className="w-fit px-0 text-slate-600 hover:text-slate-900 dark:text-white/75 dark:hover:text-white"
-              >
-                <Link href="/">Back to home</Link>
-              </Button>
-            </div>
-          </section>
-        </div>
-      </main>,
+      <SessionStatePage
+        icon={<BookCheck />}
+        eyebrow="Session ended"
+        title="This session has ended"
+        description="This reading session is over, so there's nothing to join now. Ask the host for the link to the next one, or sign in if you were in it."
+        actions={[
+          { label: "Open your own room", href: "/#books", primary: true },
+          { label: "Sign in", href: "/auth" },
+        ]}
+      />,
     );
   }
 
@@ -452,83 +385,8 @@ export function SessionRoomPageClient({
 
   const details = sessionDetails;
 
-  async function handleGuestJoin() {
-    setIsJoiningAsGuest(true);
-    setGuestJoinError(null);
-    try {
-      await signIn("anonymous");
-    } catch (error) {
-      setGuestJoinError(
-        userErrorMessage(error, "Failed to sign in as guest."),
-      );
-    } finally {
-      setIsJoiningAsGuest(false);
-    }
-  }
-
-  async function handleJoinFromEntryLayer() {
-    setIsEntrySubmitting(true);
-    setEntryErrorMessage(null);
-    try {
-      await joinSession({ sessionId: sessionIdAsConvex });
-    } catch (error) {
-      setEntryErrorMessage(
-        userErrorMessage(error, "Failed to join session."),
-      );
-    } finally {
-      setIsEntrySubmitting(false);
-    }
-  }
-
-  async function handleJoinWithPasscodeFromEntryLayer() {
-    const passcode = entryPasscode.trim();
-    if (!passcode) {
-      setEntryErrorMessage("Passcode is required.");
-      return;
-    }
-
-    setIsEntrySubmitting(true);
-    setEntryErrorMessage(null);
-    try {
-      const result = await verifySessionPasscode({
-        sessionId: sessionIdAsConvex,
-        passcode,
-      });
-      if (!result.verified) {
-        setEntryErrorMessage("Invalid passcode.");
-        return;
-      }
-      await joinSession({ sessionId: sessionIdAsConvex });
-    } catch (error) {
-      setEntryErrorMessage(
-        userErrorMessage(error, "Failed to verify passcode."),
-      );
-    } finally {
-      setIsEntrySubmitting(false);
-    }
-  }
-
-  async function handleRequestPrivateAccessFromEntryLayer() {
-    setIsEntrySubmitting(true);
-    setEntryErrorMessage(null);
-    try {
-      await requestPrivateJoin({ sessionId: sessionIdAsConvex });
-      toast.success("Access request sent to host.");
-    } catch (error) {
-      setEntryErrorMessage(
-        userErrorMessage(error, "Failed to send join request."),
-      );
-    } finally {
-      setIsEntrySubmitting(false);
-    }
-  }
-
   const isSessionEnded = details.session.status === "ended";
-  const currentReader = safeQueue.find((item) => item.status === "reading");
   const isHostOrMod = details.isHost || details.isModerator;
-  const isPublicSession = details.accessType === "public";
-  const isPasscodeSession = details.accessType === "passcode";
-  const isPrivateSession = details.accessType === "private";
   const shouldShowEntryLayer =
     !isSessionEnded && !safeIsCurrentUserParticipant && !previewUnlocked;
   const showPasscodePrompt = Boolean(
@@ -541,36 +399,12 @@ export function SessionRoomPageClient({
     !isSessionEnded &&
       (!details.isPasscodeProtected || isHostOrMod || isPasscodeVerified),
   );
-  const accessLabel = isPublicSession
-    ? "Public"
-    : isPasscodeSession
-      ? "Passcode"
-      : "Private";
-  const sessionTitle = details.session.title ?? details.session.bookTitle;
-  const hostLabel = details.hostName ?? "Unknown host";
   const activeQueueCount = safeQueue.filter(
     (item) => item.status !== "done",
   ).length;
   const baseTransition = prefersReducedMotion
     ? { duration: 0 }
     : { duration: 0.56, ease: [0.22, 1, 0.36, 1] as const };
-  const containerVariants = prefersReducedMotion
-    ? {
-        hidden: { opacity: 1 },
-        show: { opacity: 1 },
-      }
-    : {
-        hidden: { opacity: 0, y: 18 },
-        show: {
-          opacity: 1,
-          y: 0,
-          transition: {
-            ...baseTransition,
-            staggerChildren: 0.08,
-            delayChildren: 0.04,
-          },
-        },
-      };
   const itemVariants = prefersReducedMotion
     ? {
         hidden: { opacity: 1 },
@@ -611,232 +445,7 @@ export function SessionRoomPageClient({
   };
 
   if (shouldShowEntryLayer) {
-    return renderWithPremid(
-      <main className="relative min-h-screen overflow-hidden">
-        <div
-          className="pointer-events-none absolute inset-0 -z-20"
-          style={shellBackdropStyle}
-        />
-        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-          <section
-            className="rounded-md border border-border bg-card/70 p-4 sm:p-5"
-            style={shellStyle}
-          >
-            <motion.div
-              className="mx-auto grid min-h-[70vh] items-center gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]"
-              variants={containerVariants}
-              initial="hidden"
-              animate="show"
-            >
-              <motion.div className="space-y-4" variants={itemVariants}>
-                <motion.div
-                  className="flex flex-wrap items-center gap-2"
-                  variants={itemVariants}
-                >
-                  <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                    <ShieldCheck className="size-3.5 text-indigo-500" />
-                    {accessLabel}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-3 py-1 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                    <UsersRound className="size-3.5 text-indigo-500" />
-                    {safeParticipants.length} member
-                    {safeParticipants.length === 1 ? "" : "s"}
-                  </span>
-                </motion.div>
-
-                <motion.div variants={itemVariants}>
-                  <h1 className="font-display text-3xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-                    {sessionTitle}
-                  </h1>
-                  <p className="mt-2 max-w-xl text-sm text-slate-600 dark:text-white/75">
-                    {isPublicSession
-                      ? "Public session: you can preview or join immediately."
-                      : isPasscodeSession
-                        ? "This room uses a passcode before entry."
-                        : "Private session: join requests wait for host approval."}
-                  </p>
-                </motion.div>
-
-                <motion.div
-                  className="grid gap-3 sm:grid-cols-3"
-                  variants={itemVariants}
-                >
-                  <motion.div
-                    className="rounded-md border border-border bg-card px-4 py-3"
-                    variants={itemVariants}
-                  >
-                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                      Host
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-foreground">
-                      {hostLabel}
-                    </p>
-                  </motion.div>
-                  <motion.div
-                    className="rounded-md border border-border bg-card px-4 py-3"
-                    variants={itemVariants}
-                  >
-                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                      Queue
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-foreground">
-                      {activeQueueCount} active
-                    </p>
-                  </motion.div>
-                  <motion.div
-                    className="rounded-md border border-border bg-card px-4 py-3"
-                    variants={itemVariants}
-                  >
-                    <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                      Status
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-foreground">
-                      {currentReader
-                        ? `${currentReader.name} reading`
-                        : "Ready to start"}
-                    </p>
-                  </motion.div>
-                </motion.div>
-              </motion.div>
-
-              <motion.div className="relative" variants={itemVariants}>
-                <motion.div
-                  className="pointer-events-none absolute inset-x-[10%] top-6 -z-10 h-40 rounded-full"
-                  style={{
-                    background: `radial-gradient(circle, ${hexToRgba(orb, isDark ? 0.22 : 0.18)} 0%, transparent 72%)`,
-                  }}
-                  variants={glowVariants}
-                  initial="initial"
-                  animate="animate"
-                />
-                <Card
-                  className="w-full border-border bg-card"
-                  style={{ boxShadow: cardShadow }}
-                >
-                  <CardHeader className="space-y-2">
-                    <CardTitle className="text-xl">Enter room</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      {isPublicSession
-                        ? "Choose whether to join now or preview first."
-                        : isPasscodeSession
-                          ? "Verify the session passcode to continue."
-                          : "Request access or enter once the host approves you."}
-                    </p>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {isPublicSession ? (
-                      <div className="flex flex-col gap-2 sm:flex-row">
-                        <Button
-                          type="button"
-                          onClick={() => {
-                            void handleJoinFromEntryLayer();
-                          }}
-                          disabled={isEntrySubmitting}
-                          className="w-full sm:w-auto"
-                        >
-                          {isEntrySubmitting ? "Joining..." : "Join session"}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            setPreviewUnlocked(true);
-                          }}
-                          disabled={isEntrySubmitting}
-                          className="w-full sm:w-auto"
-                        >
-                          Preview session
-                        </Button>
-                      </div>
-                    ) : null}
-
-                    {isPasscodeSession ? (
-                      <div className="space-y-3">
-                        <Input
-                          value={entryPasscode}
-                          onChange={(event) =>
-                            setEntryPasscode(event.target.value)
-                          }
-                          placeholder="Enter session passcode"
-                          type="password"
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              void handleJoinWithPasscodeFromEntryLayer();
-                            }
-                          }}
-                        />
-                        <Button
-                          type="button"
-                          onClick={() => {
-                            void handleJoinWithPasscodeFromEntryLayer();
-                          }}
-                          disabled={isEntrySubmitting}
-                          className="w-full sm:w-auto"
-                        >
-                          {isEntrySubmitting
-                            ? "Checking..."
-                            : "Verify and join"}
-                        </Button>
-                      </div>
-                    ) : null}
-
-                    {isPrivateSession ? (
-                      <div className="space-y-3">
-                        {details.viewerJoinRequestStatus === "approved" ? (
-                          <Button
-                            type="button"
-                            onClick={() => {
-                              void handleJoinFromEntryLayer();
-                            }}
-                            disabled={isEntrySubmitting}
-                            className="w-full sm:w-auto"
-                          >
-                            {isEntrySubmitting ? "Joining..." : "Join session"}
-                          </Button>
-                        ) : details.viewerJoinRequestStatus === "pending" ? (
-                          <p className="text-sm text-muted-foreground">
-                            Your request is pending host approval.
-                          </p>
-                        ) : (
-                          <Button
-                            type="button"
-                            onClick={() => {
-                              void handleRequestPrivateAccessFromEntryLayer();
-                            }}
-                            disabled={isEntrySubmitting}
-                            className="w-full sm:w-auto"
-                          >
-                            {isEntrySubmitting
-                              ? "Sending..."
-                              : "Request access"}
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-
-                    {entryErrorMessage ? (
-                      <p className="text-xs text-red-500">
-                        {entryErrorMessage}
-                      </p>
-                    ) : null}
-                    {isPrivateSession &&
-                    details.viewerJoinRequestStatus === "rejected" ? (
-                      <p className="text-xs text-muted-foreground">
-                        Host rejected your previous request. You can send a new
-                        one.
-                      </p>
-                    ) : null}
-                    <Button asChild variant="ghost">
-                      <Link href="/dashboard">Back to dashboard</Link>
-                    </Button>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            </motion.div>
-          </section>
-        </div>
-      </main>,
-    );
+    return renderInvitation(details.accessType === "public" ? () => setPreviewUnlocked(true) : undefined);
   }
 
   return renderWithPremid(
@@ -870,7 +479,9 @@ export function SessionRoomPageClient({
           />
         </motion.div>
 
-        {!tour.seen && !tour.open && !isSessionEnded ? (
+        {openedNote && details.isHost && !isSessionEnded ? (
+          <RoomOpenedNote sessionId={sessionId} passcode={openedNote.passcode} onClose={closeOpenedNote} />
+        ) : !tour.seen && !tour.open && !isSessionEnded ? (
           <TourInvite onStart={showTour} onDismiss={tour.dismiss} />
         ) : null}
 
@@ -880,8 +491,8 @@ export function SessionRoomPageClient({
             Closed, the sidebar shrinks to a slim column of the people in the room.
             The handle between them sets how wide each is. */}
         <div
-          ref={sidebarSize.gridRef}
-          style={sidebarSize.gridStyle}
+          ref={gridRef}
+          style={gridStyle}
           className="relative grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--sidebar)] lg:grid-rows-[minmax(0,1fr)]"
         >
           <div className="h-[82dvh] min-h-0 min-w-0 lg:h-auto" data-tour="session-book">
@@ -898,7 +509,7 @@ export function SessionRoomPageClient({
             />
           </div>
 
-          <SidebarSplitter {...sidebarSize.splitter} />
+          <SidebarSplitter {...splitter} />
 
           {isSidebarOpen ? null : (
             <SessionSidebarRail

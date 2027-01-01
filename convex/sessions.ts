@@ -587,6 +587,8 @@ export const setSessionLookServer = mutation({
 export const joinSessionServer = mutation({
   args: {
     sessionId: v.id("sessions"),
+    /** They want to listen first, so they get no place in the queue. They can ask for one any time. */
+    listenFirst: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const viewer = await upsertViewerProfile(ctx);
@@ -621,7 +623,7 @@ export const joinSessionServer = mutation({
     }
 
     // Auto-queue: non-host participants are automatically added to queue
-    if (role !== "host" && session.status === "active") {
+    if (role !== "host" && session.status === "active" && !args.listenFirst) {
       const queued = await queueItemOf(ctx, args.sessionId, viewer._id);
       if (!queued) await enterQueue(ctx, args.sessionId, viewer._id, {});
     }
@@ -895,9 +897,10 @@ export const getSessionMetadataPublic = query({
     return {
       bookTitle: session.bookTitle,
       authorName: session.authorName,
+      bookCoverUrl: session.bookCoverUrl,
       title: session.title,
       status: session.status,
-      hostName: host?.name,
+      hostName: getProfileDisplayName(host),
       memberCount: participants.length,
       accessType,
       isPasscodeProtected: accessType === "passcode" && Boolean(session.hostPasscode),

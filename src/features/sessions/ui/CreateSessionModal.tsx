@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
+import { buildRandomPasscode } from "@/features/sessions/lib/passcode";
 import {
   bookSeedKey,
   collectPastBooks,
@@ -86,16 +87,6 @@ function normalizeOptional(value: string) {
 }
 
 type SessionAccessType = "public" | "passcode" | "private";
-const PASSCODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-function buildRandomPasscode(length = 6) {
-  let result = "";
-  for (let index = 0; index < length; index += 1) {
-    const randomIndex = Math.floor(Math.random() * PASSCODE_CHARS.length);
-    result += PASSCODE_CHARS[randomIndex];
-  }
-  return result;
-}
 
 export function CreateSessionModal({
   open: openProp,
