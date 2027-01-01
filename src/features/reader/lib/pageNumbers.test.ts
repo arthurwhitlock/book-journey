@@ -3,12 +3,13 @@ import { describe, expect, test } from "vitest";
 
 import { letterAt, type MeasuredBook, pagesOf, placeOfLetter } from "./measureBook";
 import {
+  closedBy,
   evenPages,
   firstChapter,
-  fullPageLetters,
   marksIn,
   pageAt,
   pageLabelOf,
+  paragraphsOnPages,
   printedPages,
   printedPageScale,
   startOfPage,
@@ -41,6 +42,15 @@ describe("a printed book's own page marks", () => {
       { label: "3", at: 403 },
       { label: "4", at: end },
     ]);
+  });
+
+  test("leave a closing quote after them on the page before", () => {
+    const { doc, blocks, begins, end } = file(`<p>${TEXT}${mark("5")}”</p><p>${TEXT}</p><p>${TEXT}${mark("6")}” he said.</p>`);
+    expect(marksIn(doc, blocks, begins, end)).toEqual([
+      { label: "5", at: begins[1] },
+      { label: "6", at: begins[2]! + 200 },
+    ]);
+    expect(closedBy(doc.querySelector(".pagenum")!)).toBe(blocks[0]);
   });
 
   test("are told apart from links to pages, footnotes and boxes named after a page", () => {
@@ -118,17 +128,21 @@ describe("one printed page at a time", () => {
     145_000,
   )!;
 
-  test("sizes the letters so a full page fits the screen, and never too small to read", () => {
-    const letters = fullPageLetters(pages);
-    expect(letters).toBe(1450);
-    const desktop = printedPageScale(600, 640, letters);
-    const phone = printedPageScale(340, 560, letters);
+  test("know which paragraphs stand on each page, whole or in part", () => {
+    const book = { source: "printed" as const, last: 3, starts: [0, 500, 900].map((at, index) => ({ label: String(index + 1), at })) };
+    expect(paragraphsOnPages(book, [0, 200, 600, 900, 1100])).toEqual([[200, 300], [100, 300]]);
+  });
+
+  test("sizes the letters so nearly every page fits the screen, and never too small to read", () => {
+    const shapes = Array.from({ length: 100 }, (_, index) => (index % 3 ? [700, 600] : Array.from({ length: 24 }, () => 40)));
+    const desktop = printedPageScale(600, 760, shapes);
+    const phone = printedPageScale(340, 560, shapes);
     expect(desktop).toBeGreaterThan(phone);
     expect(phone * 16).toBeGreaterThanOrEqual(11);
-    // The text a page holds at that size takes less room than the screen has.
-    const size = phone * 16;
-    const lines = Math.ceil((letters * size * 0.45) / 340);
-    expect(lines * size * 1.5).toBeLessThan(560);
+    // A page of talk has few letters but many lines, and still fits.
+    expect(24 * desktop * 16 * 1.5).toBeLessThan(760);
+    // Wide letters need a smaller size.
+    expect(printedPageScale(600, 760, shapes.map(() => [1400]), 0.52)).toBeLessThan(printedPageScale(600, 760, shapes.map(() => [1400]), 0.43));
   });
 });
 

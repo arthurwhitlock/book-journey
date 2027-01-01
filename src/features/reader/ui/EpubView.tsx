@@ -3,12 +3,12 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
-import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, PAGE_START_ATTR, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
+import { BOOK_LAYOUT_CSS, fitChapter, PAGE_END_ATTR, PAGE_MARKS, PAGE_START_ATTR, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
 import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
 import { chapterFile, chapterName, chapterOnPage, chaptersOfBlocks } from "../lib/chapters";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import { letterAt, measureBook, type MeasuredBook, pagesOf, placeOfLetter } from "../lib/measureBook";
-import { type BookPages, fullPageLetters, pageAt, type PageStart, printedPageScale, startOfPage } from "../lib/pageNumbers";
+import { type BookPages, pageAt, type PageStart, paragraphsOnPages, printedPageScale, startOfPage } from "../lib/pageNumbers";
 import {
   blockText,
   findTextBlocks,
@@ -226,11 +226,27 @@ const PRINTED_PAGES_CSS = `
   height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
   font-size: 0 !important; line-height: 0 !important; text-indent: 0 !important; overflow: hidden !important;
 }
+[${PAGE_START_ATTR}="before"] { display: inline !important; break-before: auto !important; }
+[${PAGE_END_ATTR}] { break-after: column !important; }
 body { line-height: 1.5 !important; }
 `;
 
 /** What the text size is a factor of, in px. */
 const BASE_LETTER = 16 * 1.12;
+
+const BOOK_FONT = "Georgia, 'Iowan Old Style', 'Times New Roman', serif";
+
+let bookLetterWidth: number | undefined;
+/** How wide the letters of the book's font run on this device, as a part of their size. */
+function letterWidth() {
+  if (bookLetterWidth) return bookLetterWidth;
+  const SAMPLE = "It is a truth universally acknowledged, that a single man in possession of a good fortune";
+  const pen = document.createElement("canvas").getContext("2d");
+  if (!pen) return undefined;
+  pen.font = `100px ${BOOK_FONT}`;
+  bookLetterWidth = pen.measureText(SAMPLE).width / SAMPLE.length / 100 || undefined;
+  return bookLetterWidth;
+}
 
 /**
  * The page colours and text size as one stylesheet. Each chapter gets a single style element that is
@@ -248,7 +264,7 @@ html, body { background: ${colors.background} !important; color: ${colors.foregr
 body {
   font-size: ${Math.round(scale * 112)}% !important;
   line-height: 1.65 !important;
-  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  font-family: ${BOOK_FONT};
   padding: 0 0.5em !important;
 }
 p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption, small, em, strong, b, i {
@@ -456,13 +472,23 @@ export function EpubView({
   const printedRef = useRef(printedPages);
   /** True while screens start where printed pages do: asked for, and the file knows them. */
   const printing = () => printedRef.current && pagesRef.current?.source === "printed";
+  const shapesRef = useRef<{ pages: BookPages; shapes: number[][] } | null>(null);
+  /** The paragraphs on each printed page, worked out once for a book. */
+  const shapesOf = (pages: BookPages) => {
+    if (shapesRef.current?.pages !== pages) {
+      const paragraphs = (measuredRef.current?.begins ?? []).flatMap((starts) => starts.slice(0, -1));
+      shapesRef.current = { pages, shapes: paragraphsOnPages(pages, paragraphs) };
+    }
+    return shapesRef.current.shapes;
+  };
   /** The reader's text size, or in printed pages that size times the one at which a page fits. */
   const textScale = () => {
     const pages = pagesRef.current;
     if (!pages || !printing()) return scaleRef.current;
     const { width, height } = sizeRef.current;
-    const pageWidth = layoutRef.current === "spread" && width >= SPREAD_MIN_WIDTH ? width / 2 - 40 : width - 30;
-    return scaleRef.current * printedPageScale(pageWidth, height, fullPageLetters(pages)) * (16 / BASE_LETTER);
+    // epub.js leaves a twelfth of the width empty, at the sides or between two pages.
+    const pageWidth = (layoutRef.current === "spread" && width >= SPREAD_MIN_WIDTH ? width / 2 : width) - width / 12;
+    return scaleRef.current * printedPageScale(pageWidth, height, shapesOf(pages), letterWidth()) * (16 / BASE_LETTER);
   };
   const layoutRef = useRef(layout);
   const motionRef = useRef({ pageAnimation, reducedMotion });

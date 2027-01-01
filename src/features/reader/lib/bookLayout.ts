@@ -10,7 +10,7 @@
  * paragraph numbers and saved places stay the same.
  */
 
-import { pageMarks } from "./pageNumbers";
+import { closedBy, pageMarks } from "./pageNumbers";
 
 /** The text size, set on every chapter by the reader's page styles. */
 export const TEXT_SCALE_VAR = "--bj-text-scale";
@@ -25,6 +25,8 @@ export const PAGE_MARKS = `[${LOOSE_ATTR}="mark"]`;
 
 /** Where a printed page starts; the reader can turn its own pages there too. */
 export const PAGE_START_ATTR = "data-bj-page";
+/** A paragraph that closes a printed page; the mark in it turns no page of its own. */
+export const PAGE_END_ATTR = "data-bj-page-end";
 
 /** Goes with the reader's page styles; acts on what `fitBookLayout` marked. */
 export const BOOK_LAYOUT_CSS = `
@@ -317,7 +319,9 @@ function markPageStarts(doc: Document) {
   let last: Element | null = null;
   for (const { element } of pageMarks(doc)) {
     if (last?.contains(element)) continue;
-    element.setAttribute(PAGE_START_ATTR, "");
+    const paragraph = closedBy(element);
+    element.setAttribute(PAGE_START_ATTR, paragraph ? "before" : "");
+    paragraph?.setAttribute(PAGE_END_ATTR, "");
     last = element;
   }
 }

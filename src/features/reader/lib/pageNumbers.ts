@@ -70,7 +70,9 @@ export function marksIn(
   const marks: PageMark[] = [];
   const add = (element: Element, label: string) => {
     const point = pointInText(blocks, element, 0);
-    marks.push({ label, at: point.block < blocks.length ? begins[point.block]! + point.letter : end });
+    // The mark's own paragraph is over, so the page starts with the next one.
+    const at = closedBy(element) ? (begins[point.block + 1] ?? end) : begins[point.block]! + point.letter;
+    marks.push({ label, at: point.block < blocks.length ? at : end });
   };
   if (listed) {
     for (const [id, label] of listed) {
@@ -81,6 +83,23 @@ export function marksIn(
   }
   for (const { element, label } of pageMarks(doc)) add(element, label);
   return marks;
+}
+
+const PARAGRAPH = "p, li, dd, dt, blockquote, h1, h2, h3, h4, h5, h6";
+const CLOSERS = /^[\s”’"'»)\].,;:!?…]+$/;
+
+/**
+ * The paragraph a page mark stands at the end of, when only its closing quote or full stop
+ * comes after the mark. That belongs to the page before, not alone at the top of a new one.
+ */
+export function closedBy(mark: Element): Element | null {
+  const paragraph = mark.closest(PARAGRAPH);
+  if (!paragraph) return null;
+  const rest = mark.ownerDocument.createRange();
+  rest.setStartAfter(mark);
+  rest.setEnd(paragraph, paragraph.childNodes.length);
+  const text = rest.toString();
+  return text.trim() && CLOSERS.test(text) ? paragraph : null;
 }
 
 /** The elements that stand for a printed page number, in reading order. */
@@ -162,26 +181,46 @@ function rising(marks: readonly PageMark[]): PageMark[] {
   return run.reverse();
 }
 
-/** How many letters a well filled page of the printing holds; most pages hold no more. */
-export function fullPageLetters({ starts }: BookPages): number {
-  const sizes = starts
-    .slice(1)
-    .map(({ at }, index) => at - starts[index]!.at)
-    .sort((a, b) => a - b);
-  return sizes[Math.floor(sizes.length * 0.9)] ?? LETTERS_PER_PAGE;
+/** The letters of each page, one number for each paragraph or part of one on it. */
+export function paragraphsOnPages({ starts }: BookPages, paragraphs: readonly number[]): number[][] {
+  let next = 0;
+  return starts.slice(0, -1).map(({ at }, page) => {
+    const end = starts[page + 1]!.at;
+    const parts: number[] = [];
+    while (next < paragraphs.length && paragraphs[next]! <= at) next += 1;
+    let from = at;
+    for (; next < paragraphs.length && paragraphs[next]! < end; next += 1) {
+      if (paragraphs[next]! > from) parts.push(paragraphs[next]! - from);
+      from = paragraphs[next]!;
+    }
+    parts.push(end - from);
+    return parts;
+  });
 }
 
 /**
- * The text size at which a full printed page fills a screen of this size, as a factor of
- * 16 px letters. It assumes the reader's own line height and a book's usual letter width.
+ * The biggest text size at which nearly every printed page fits on a screen of this size, as a
+ * factor of 16 px letters, at the reader's own line height. `letterWidth` is how wide the book's
+ * letters run on average, as a part of their size.
  */
-export function printedPageScale(width: number, height: number, letters: number): number {
-  const LETTER_WIDTH = 0.45;
+export function printedPageScale(width: number, height: number, pages: readonly (readonly number[])[], letterWidth = 0.45): number {
   const LINE_HEIGHT = 1.5;
-  // Short lines at the end of paragraphs leave part of the page empty.
-  const FILLED = 0.8;
-  const size = Math.sqrt((width * height * FILLED) / (letters * LETTER_WIDTH * LINE_HEIGHT));
-  return Math.min(24, Math.max(11, size)) / 16;
+  // The small gap books leave between paragraphs, in lines.
+  const GAP = 0.2;
+  const NEARLY_EVERY = 0.97;
+  const SMALLEST = 11;
+  const fits = (size: number) => {
+    // A word that doesn't fit goes to the next line and leaves its room empty.
+    const inLine = width / (size * letterWidth) - 3;
+    const lines = Math.floor(height / (size * LINE_HEIGHT));
+    const fitting = pages.filter(
+      (parts) => parts.reduce((sum, letters) => sum + Math.ceil(letters / inLine) + GAP, 0) <= lines,
+    );
+    return fitting.length >= pages.length * NEARLY_EVERY;
+  };
+  let size = 24;
+  while (size > SMALLEST && !fits(size)) size -= 0.25;
+  return size / 16;
 }
 
 /** `count` pages of the same length, from the letter where the first chapter starts to the end. */
