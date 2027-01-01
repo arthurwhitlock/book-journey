@@ -54,6 +54,8 @@ const listening = new WeakSet<Document>();
 const SELECTION_POLL_MS = 300;
 
 const OPEN_TIMEOUT_MS = 30000;
+/** How often a new size waits for the first page to be there, 150 ms each time. */
+const FIRST_PAGE_WAITS = 40;
 /** How many empty pages in a row a turn skips over. */
 const MAX_BLANK_SKIPS = 3;
 
@@ -399,7 +401,7 @@ export function EpubView({
   const inRoom = Boolean(roomPages);
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
-  /** True once the first page is on screen. */
+  /** True once epub.js has said which page is on screen, so it can come back to it. */
   const shownRef = useRef(false);
   const bookRef = useRef<Book | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -802,6 +804,7 @@ export function EpubView({
         });
 
         rendition.on("relocated", (location: RelocatedLocation) => {
+          shownRef.current = true;
           // A turn that lands on an empty page (the back of a chapter's last page) goes on.
           const lastTurn = lastTurnRef.current;
           if (
@@ -931,7 +934,6 @@ export function EpubView({
           return;
         }
         if (saved) place.layOutAgain((target) => rendition?.display(target));
-        shownRef.current = true;
         setIsReady(true);
 
         // Percentages need a pass over the whole book; do it when the browser is idle.
@@ -1235,15 +1237,18 @@ export function EpubView({
     const host = hostRef.current;
     if (!host) return;
     let timeout: number | undefined;
+    let waited = 0;
     const reflowSoon = () => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
-        // epub.js throws away the page it is still opening when its size changes, and then
-        // never shows one. The bars above the page can change just then, so wait for it.
-        if (renditionRef.current && !shownRef.current) {
+        // epub.js throws away its page when the size changes, and only draws it again once it
+        // knows where it was. The bars above can change while the first page opens: wait for it.
+        if (renditionRef.current && !shownRef.current && waited < FIRST_PAGE_WAITS) {
+          waited += 1;
           reflowSoon();
           return;
         }
+        waited = 0;
         const rendition = renditionRef.current;
         const { width, height } = innerSize(host);
         if (!rendition || width <= 0 || height <= 0) return;
@@ -1255,7 +1260,10 @@ export function EpubView({
         const resizable = rendition as unknown as {
           resize: (width: number, height: number, place?: string) => void;
         };
-        placeRef.current?.layOutAgain((place) => resizable.resize(width, height, place));
+        placeRef.current?.layOutAgain((place) => {
+          resizable.resize(width, height, place);
+          return place ? undefined : rendition.display();
+        });
       }, 150);
     };
     const observer = new ResizeObserver(reflowSoon);
