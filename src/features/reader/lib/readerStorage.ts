@@ -24,6 +24,7 @@ const DB_NAME = "bookjourney-reader";
 const STORE = "books";
 const LAST_KEY = "last";
 const POSITION_PREFIX = "bj-reader-pos:";
+const COPY_PAGES_PREFIX = "bj-reader-pages:";
 const PREFS_KEY = "bj-reader-prefs";
 
 export function bookKeyFor(file: { name: string; size: number; lastModified: number }) {
@@ -188,6 +189,25 @@ export function savePosition(key: string, value: string) {
     localStorage.setItem(POSITION_PREFIX + key, value);
   } catch {
     // ignore quota / privacy mode errors
+  }
+}
+
+/** How many pages the reader's own printed copy of a book has, when they said so. */
+export function loadCopyPages(key: string): number | null {
+  try {
+    const pages = Number(localStorage.getItem(COPY_PAGES_PREFIX + key));
+    return Number.isInteger(pages) && pages > 0 ? pages : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCopyPages(key: string, pages: number | null) {
+  try {
+    if (pages) localStorage.setItem(COPY_PAGES_PREFIX + key, String(pages));
+    else localStorage.removeItem(COPY_PAGES_PREFIX + key);
+  } catch {
+    // ignore
   }
 }
 

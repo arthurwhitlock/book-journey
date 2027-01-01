@@ -11,6 +11,7 @@ import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLin
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { saveLibraryFile } from "../lib/readerStorage";
+import { fetchFreeBook } from "../lib/freeBook";
 import { downloadBook } from "../lib/roomBook";
 import { findOwnCopy, loadOrDownloadLibraryFile } from "../lib/serverBookFile";
 import type { BookReaderHandle } from "./BookReader";
@@ -19,13 +20,17 @@ import { SoloBook } from "./SoloBook";
 /**
  * The reader on its own page. `?session=` opens that session's book to read alone;
  * `?book=` opens a book from My Books with the file kept on this device.
+ * `?free=` opens a Free book by its Project Gutenberg number, and `&page=` turns to a page.
  */
 export function SoloReader() {
   const params = useSearchParams();
   const sessionId = params.get("session");
   const bookId = params.get("book");
+  const freeId = params.get("free");
+  const page = Number(params.get("page")) || undefined;
   if (sessionId) return <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />;
-  if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} />;
+  if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} startPage={page} />;
+  if (freeId && /^\d{1,6}$/.test(freeId)) return <FreeBookReader key={freeId} gutenbergId={freeId} startPage={page} />;
   return <SoloBook reopensLastBook />;
 }
 
@@ -33,7 +38,7 @@ export function SoloReader() {
  * A book from My Books. Its file lives on this device; the first file opened here for
  * it is kept with the book, so next time it opens by itself.
  */
-function LibraryBookReader({ bookId }: { bookId: string }) {
+function LibraryBookReader({ bookId, startPage }: { bookId: string; startPage?: number }) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   const convex = useConvex();
   const books = useQuery(api.books.listMyBooksServer, isAuthenticated ? {} : "skip");
@@ -96,6 +101,7 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
     <SoloBook
       readerRef={readerRef}
       onBookChange={keepOpenedFile}
+      startPage={startPage}
       emptyTitle={
         state === "opening" ? "Opening the book…" : title ? `Read “${title}”` : "Open a book from My Books"
       }
@@ -103,6 +109,54 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
         state === "opening"
           ? "One moment."
           : "Its file isn't on this device yet. Open your PDF or EPUB of it once, and it stays with the book here. It is never uploaded."
+      }
+    />
+  );
+}
+
+/** A Free book, read without putting it on a shelf first. Its place is kept on this device. */
+function FreeBookReader({ gutenbergId, startPage }: { gutenbergId: string; startPage?: number }) {
+  const readerRef = useRef<BookReaderHandle | null>(null);
+  const [state, setState] = useState<"opening" | "open" | "error">("opening");
+  const open = useCallback(() => {
+    fetchFreeBook(gutenbergId).then(
+      (book) => {
+        // A file opened while this one was on its way stays open.
+        if (!readerRef.current?.getOpenBook()) readerRef.current?.openBook(book);
+        setState("open");
+      },
+      () => setState("error"),
+    );
+  }, [gutenbergId]);
+  useEffect(open, [open]);
+  return (
+    <SoloBook
+      readerRef={readerRef}
+      startPage={startPage}
+      emptyTitle={
+        state === "opening" ? "Opening the book…" : state === "error" ? "This book couldn't be fetched" : undefined
+      }
+      emptyDescription={
+        state === "opening"
+          ? "It comes from Project Gutenberg."
+          : state === "error"
+            ? "Project Gutenberg didn't answer. Try again in a moment, or open your own PDF or EPUB."
+            : undefined
+      }
+      emptyAction={
+        state === "error" ? (
+          <Button
+            type="button"
+            size="lg"
+            onClick={() => {
+              setState("opening");
+              open();
+            }}
+          >
+            <RotateCcw aria-hidden="true" />
+            Try again
+          </Button>
+        ) : null
       }
     />
   );

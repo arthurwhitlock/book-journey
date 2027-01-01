@@ -43,6 +43,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Switch } from "@/components/ui/switch";
 import { OverlayContainerContext } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
+import type { PagesInfo } from "../lib/measureBook";
 import type { RoomPages } from "../lib/roomPages";
 import {
   bookKeyFor,
@@ -56,6 +57,7 @@ import {
   highlightFill,
   highlightFor,
   highlightOutline,
+  loadCopyPages,
   loadLastBook,
   loadPrefs,
   MAX_BOOK_BYTES,
@@ -64,6 +66,7 @@ import {
   READER_THEME_COLORS,
   type ReaderPrefs,
   type ReaderTheme,
+  saveCopyPages,
   saveLastBook,
   savePrefs,
   type StoredBook,
@@ -75,6 +78,7 @@ import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
 import { BookSearch, FoundBar } from "./BookSearch";
 import { ChapterPicker } from "./ChapterPicker";
+import { PageNumbersSetting } from "./PageNumbersSetting";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { useBookSearch } from "./useBookSearch";
@@ -173,6 +177,8 @@ export type BookReaderProps = {
   sidePanelCount?: number;
   /** Reading alone: offer read aloud (Book Journey Plus) for EPUBs. */
   readAloud?: boolean;
+  /** EPUB: turn to this page once, when the book's pages are known. */
+  startPage?: number;
   /** One more button in the top bar, before screen share view. */
   toolbarAction?: ReactNode;
   /** The pages of the room's book, for someone without its file. They change as the room reads on. */
@@ -225,6 +231,7 @@ export function BookReader({
   sidePanelLabel = "Queue",
   sidePanelCount,
   readAloud = false,
+  startPage,
   toolbarAction,
   roomPages,
 }: BookReaderProps) {
@@ -261,6 +268,18 @@ export function BookReader({
   const search = useBookSearch(viewRef, jumpToken);
   const { open: searchOpen, setOpen: setSearchOpen, reset: resetSearch } = search;
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
+  const [pages, setPages] = useState<PagesInfo | null>(null);
+  const [copyPages, setCopyPages] = useState<number | null>(null);
+  const openKey = book?.key;
+  useEffect(() => {
+    setCopyPages(openKey ? loadCopyPages(openKey) : null);
+  }, [openKey]);
+  const startPageRef = useRef(startPage);
+  useEffect(() => {
+    if (!pages || !startPageRef.current) return;
+    viewRef.current?.goToPage?.(startPageRef.current);
+    startPageRef.current = undefined;
+  }, [pages]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
   const soundSwitchId = useId();
@@ -888,6 +907,20 @@ export function BookReader({
           {layoutButtons}
           <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
         </div>
+        {pages ? (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Page numbers</p>
+            <PageNumbersSetting
+              key={book.key}
+              pages={pages}
+              copyPages={copyPages}
+              onCopyPages={(count) => {
+                setCopyPages(count);
+                saveCopyPages(book.key, count);
+              }}
+            />
+          </div>
+        ) : null}
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
           {highlightControls}
@@ -1149,6 +1182,8 @@ export function BookReader({
             onFocusNormalized={onFocusNormalized}
             onWordSelected={selectWord}
             onChapters={setChapters}
+            copyPages={copyPages}
+            onPages={setPages}
             onFocusText={onFocusText}
             picking={picking}
             onPick={onPick}

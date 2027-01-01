@@ -7,6 +7,8 @@ import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, stylesheetReader, TEXT_SCALE_V
 import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
 import { chapterFile, chapterName, chapterOnPage, chaptersOfBlocks } from "../lib/chapters";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
+import { letterAt, measureBook, type MeasuredBook, pagesOf, placeOfLetter } from "../lib/measureBook";
+import { type BookPages, pageAt, type PageStart, startOfPage } from "../lib/pageNumbers";
 import {
   blockText,
   findTextBlocks,
@@ -158,6 +160,9 @@ const PART_OUTSIDE_HIGHLIGHT = "bj-part-outside";
 
 /** The word the reader searched for, at the place they went to. */
 const FOUND_HIGHLIGHT = "bj-found";
+
+/** With less text than this a book is made of pictures, and letters don't say where you are in it. */
+const MIN_LETTERS = 1000;
 
 /** About what a page holds, for a file too short to tell. */
 const USUAL_PAGE_LETTERS = 1500;
@@ -386,6 +391,8 @@ export function EpubView({
   onFocusNormalized,
   onWordSelected,
   onChapters,
+  copyPages = null,
+  onPages,
   onFocusText,
   picking = false,
   onPick,
@@ -406,6 +413,15 @@ export function EpubView({
   const onFocusNormalizedRef = useRef(onFocusNormalized);
   const onWordSelectedRef = useRef(onWordSelected);
   const onChaptersRef = useRef(onChapters);
+  const onPagesRef = useRef(onPages);
+  // The book's text in letters, and the pages it is counted in. Both are empty until it is read.
+  const measuredRef = useRef<MeasuredBook | null>(null);
+  const pagesRef = useRef<BookPages | null>(null);
+  const copyPagesRef = useRef(copyPages);
+  /** The page asked for last, while the spot it starts at is still on the screen. */
+  const wantedPageRef = useRef<PageStart | null>(null);
+  /** The printed numbers at the foot of the page, left and right. */
+  const [folio, setFolio] = useState<{ left: string; right: string | null } | null>(null);
   /** The chapter picked last, while its heading is still on the page. */
   const wantedChapterRef = useRef<string | null>(null);
   const onFocusTextRef = useRef(onFocusText);
@@ -456,8 +472,9 @@ export function EpubView({
     onFocusNormalizedRef.current = onFocusNormalized;
     onWordSelectedRef.current = onWordSelected;
     onChaptersRef.current = onChapters;
+    onPagesRef.current = onPages;
     onFocusTextRef.current = onFocusText;
-  }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters, onFocusText]);
+  }, [onStatus, onError, onFocusNormalized, onWordSelected, onChapters, onPages, onFocusText]);
 
   /** Hands up the word in a range, with its sentence and where it is on screen. */
   function reportWord(range: Range) {
@@ -610,6 +627,19 @@ export function EpubView({
     void placeRef.current?.goTo(href);
   }
 
+  /** Turns to a letter of the book, counted from its start. */
+  function jumpToLetter(at: number) {
+    const place = measuredRef.current ? placeOfLetter(measuredRef.current, at) : null;
+    if (!place) return;
+    jumpTo(place.section, (contents) => {
+      const block = blocksOf(contents.document)[place.block];
+      const spot = block ? rangeOfText(block, place.letter, place.letter + 1) : null;
+      if (!block || !spot) return block ? startOf(contents, block) : null;
+      spot.collapse(true);
+      return contents.cfiFromRange(spot);
+    });
+  }
+
   function clearFound() {
     foundRef.current = null;
     beforeSearchRef.current = null;
@@ -751,6 +781,11 @@ export function EpubView({
     let toc: (TocItem & { depth: number })[] = [];
     blockListsRef.current = new Map();
     tocRef.current = [];
+    measuredRef.current = null;
+    pagesRef.current = null;
+    wantedPageRef.current = null;
+    setFolio(null);
+    onPagesRef.current?.(null);
 
     void (async () => {
       try {
@@ -827,10 +862,34 @@ export function EpubView({
               ? chapterOnPage(book, rendition, location, toc, wantedChapterRef.current)
               : undefined;
           if (chapter?.href !== wantedChapterRef.current) wantedChapterRef.current = null;
+          const parts = [chapterName(chapter?.label ?? "") || "Reading"];
+          const spots = measuredRef.current ? spotsOn(location) : null;
+          if (measuredRef.current && spots) {
+            const measured = measuredRef.current;
+            const pages = pagesRef.current;
+            const from = letterAt(measured, spots.start);
+            const to = Math.max(from, letterAt(measured, spots.end));
+            const wanted = wantedPageRef.current;
+            if (wanted && (wanted.at < from || wanted.at > to)) wantedPageRef.current = null;
+            const page = pages ? (wantedPageRef.current ?? pageAt(pages, from)) : null;
+            const facing = pages ? pageAt(pages, Math.max(from, to - 1)) : null;
+            // epub.js shows two pages only when they fit.
+            const two = layoutRef.current === "spread" && sizeRef.current.width >= SPREAD_MIN_WIDTH;
+            setFolio(page || facing ? { left: page?.label ?? "", right: two ? (facing?.label ?? "") : null } : null);
+            const number = Number(page?.label);
+            if (pages && page) parts.push(number ? `Page ${number} of ${pages.last}` : `Page ${page.label}`);
+            onStatusRef.current({
+              label: parts.join(" · "),
+              page: number || undefined,
+              pageCount: pages?.last,
+              progress: location.atEnd ? 1 : from / measured.length,
+              chapterHref: chapter?.href,
+            });
+            return;
+          }
           const percentage = book?.locations?.length()
             ? book.locations.percentageFromCfi(location.start.cfi)
             : undefined;
-          const parts = [chapterName(chapter?.label ?? "") || "Reading"];
           if (typeof percentage === "number") parts.push(`${Math.round(percentage * 100)}%`);
           onStatusRef.current({
             label: parts.join(" · "),
@@ -931,14 +990,27 @@ export function EpubView({
         if (saved) place.layOutAgain((target) => rendition?.display(target));
         setIsReady(true);
 
-        // Percentages need a pass over the whole book; do it when the browser is idle.
+        // Page numbers need a pass over the whole book; do it once the first page is there.
         if (inRoom) return;
         window.setTimeout(() => {
           if (cancelled || !book) return;
-          void book.locations.generate(1600).then(() => {
-            if (!cancelled) void rendition?.reportLocation();
-          });
-        }, 600);
+          const open = book;
+          void measureBook(open, toc, chapterBlocks, () => cancelled)
+            .catch(() => null)
+            .then(async (measured) => {
+              if (cancelled) return;
+              if (measured && measured.length >= MIN_LETTERS) {
+                measuredRef.current = measured;
+                pagesRef.current = pagesOf(measured, copyPagesRef.current);
+                onPagesRef.current?.({ printed: measured.printed?.last ?? null, estimate: measured.estimate });
+              } else {
+                // A book of pictures: epub.js divides it up by itself.
+                await open.locations.generate(1600);
+              }
+              if (!cancelled) void rendition?.reportLocation();
+            })
+            .catch(() => {});
+        }, 300);
       } catch {
         if (!cancelled) onErrorRef.current("This EPUB couldn't be opened. The file may be damaged or DRM protected.");
       }
@@ -963,6 +1035,16 @@ export function EpubView({
     };
     // applyFocus only reads refs
   }, [data, bookKey, inRoom]);
+
+  // The reader said how many pages their own copy has: count in those from now on.
+  useEffect(() => {
+    if (copyPagesRef.current === copyPages) return;
+    copyPagesRef.current = copyPages;
+    wantedPageRef.current = null;
+    if (!measuredRef.current) return;
+    pagesRef.current = pagesOf(measuredRef.current, copyPages);
+    void renditionRef.current?.reportLocation();
+  }, [copyPages]);
 
   useEffect(() => {
     if (themeRef.current === theme && scaleRef.current === scale) return;
@@ -1015,8 +1097,12 @@ export function EpubView({
   async function pageOnScreen() {
     const rendition = renditionRef.current;
     if (!rendition) return null;
-    const location = (await Promise.resolve(rendition.currentLocation() as unknown)) as RelocatedLocation | null;
-    if (!location?.start?.cfi) return null;
+    return spotsOn((await Promise.resolve(rendition.currentLocation() as unknown)) as RelocatedLocation | null);
+  }
+
+  function spotsOn(location: RelocatedLocation | null) {
+    const rendition = renditionRef.current;
+    if (!rendition || !location?.start?.cfi) return null;
     const drawn = [rendition.getContents() as unknown as Contents | Contents[]].flat();
     const pointAt = (cfi: string, index: number | undefined, end: boolean) => {
       const contents = drawn.find((item) => item?.sectionIndex === index) ?? drawn[0];
@@ -1264,7 +1350,19 @@ export function EpubView({
         wantedChapterRef.current = href;
         void placeRef.current?.goTo(href);
       },
+      goToPage: (page: number) => {
+        const pages = pagesRef.current;
+        const at = pages ? startOfPage(pages, page) : null;
+        if (!pages || at === null) return;
+        wantedPageRef.current = pageAt(pages, at);
+        jumpToLetter(at);
+      },
       goToProgress: (progress: number) => {
+        const measured = measuredRef.current;
+        if (measured) {
+          jumpToLetter(Math.min(measured.length - 1, Math.max(0, Math.round(progress * measured.length))));
+          return;
+        }
         const book = bookRef.current;
         if (!book?.locations?.length()) return;
         const cfi = book.locations.cfiFromPercentage(Math.min(1, Math.max(0, progress)));
@@ -1333,8 +1431,21 @@ export function EpubView({
           Opening EPUB…
         </p>
       ) : null}
+      {/* The book's own page number, at the foot of the page as in print. */}
+      {folio ? (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 bottom-1.5 z-10 mx-auto grid font-serif text-[0.8125rem] leading-4 tabular-nums opacity-65 ${
+            folio.right === null ? "" : "grid-cols-2"
+          } text-center`}
+          style={{ color: colors.foreground }}
+        >
+          <span>{folio.left}</span>
+          {folio.right === null ? null : <span>{folio.right}</span>}
+        </div>
+      ) : null}
       {/* Absolutely placed, so the frame's size never depends on the book's content. */}
-      <div className="absolute inset-0 overflow-hidden">
+      <div className={`absolute inset-x-0 top-0 overflow-hidden ${inRoom ? "bottom-0" : "bottom-5"}`}>
         <div
           ref={hostRef}
           className={
