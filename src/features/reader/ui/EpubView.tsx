@@ -399,6 +399,8 @@ export function EpubView({
   const inRoom = Boolean(roomPages);
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
+  /** True once the first page is on screen. */
+  const shownRef = useRef(false);
   const bookRef = useRef<Book | null>(null);
   const [isReady, setIsReady] = useState(false);
   const onStatusRef = useRef(onStatus);
@@ -929,6 +931,7 @@ export function EpubView({
           return;
         }
         if (saved) place.layOutAgain((target) => rendition?.display(target));
+        shownRef.current = true;
         setIsReady(true);
 
         // Percentages need a pass over the whole book; do it when the browser is idle.
@@ -953,6 +956,7 @@ export function EpubView({
       pendingJumpRef.current = null;
       foundRef.current = null;
       beforeSearchRef.current = null;
+      shownRef.current = false;
       setIsReady(false);
       try {
         rendition?.destroy();
@@ -1231,9 +1235,15 @@ export function EpubView({
     const host = hostRef.current;
     if (!host) return;
     let timeout: number | undefined;
-    const observer = new ResizeObserver(() => {
+    const reflowSoon = () => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
+        // epub.js throws away the page it is still opening when its size changes, and then
+        // never shows one. The bars above the page can change just then, so wait for it.
+        if (renditionRef.current && !shownRef.current) {
+          reflowSoon();
+          return;
+        }
         const rendition = renditionRef.current;
         const { width, height } = innerSize(host);
         if (!rendition || width <= 0 || height <= 0) return;
@@ -1247,7 +1257,8 @@ export function EpubView({
         };
         placeRef.current?.layOutAgain((place) => resizable.resize(width, height, place));
       }, 150);
-    });
+    };
+    const observer = new ResizeObserver(reflowSoon);
     observer.observe(host);
     return () => {
       observer.disconnect();
