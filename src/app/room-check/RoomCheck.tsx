@@ -113,7 +113,9 @@ function Side({ who }: { who: Who }) {
   return (
     <ConvexProvider client={client}>
       <p style={{ padding: 4 }}>{who}</p>
+      <div style={{ height: 800 }}>
       <SessionReader
+        className="h-full"
         sessionId={backend.sessionId}
         viewerUserId={backend.people[who].profileId}
         isHostOrMod={who === "host"}
@@ -121,6 +123,7 @@ function Side({ who }: { who: Who }) {
         isSessionEnded={false}
         queue={queue}
       />
+      </div>
     </ConvexProvider>
   );
 }
