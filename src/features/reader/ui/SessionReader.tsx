@@ -74,6 +74,10 @@ type SessionReaderProps = {
   className?: string;
 };
 
+/** How long the host's first page is waited for before the room's first part is set there. */
+const START_TRIES = 40;
+const START_GAP_MS = 250;
+
 function errorText(error: unknown, fallback: string) {
   if (error instanceof ConvexError && typeof error.data === "string") return error.data;
   if (error instanceof Error && error.message) {
@@ -140,6 +144,10 @@ export function SessionReader({
   // The book the host's device already tried to share, so it is shared once.
   const autoSharedRef = useRef<string | null>(null);
   const passage = reading?.passage ?? null;
+  const hasPartRef = useRef(false);
+  useEffect(() => {
+    hasPartRef.current = bookMatches && passage !== null;
+  }, [bookMatches, passage]);
   const focus: FocusPassage | null =
     bookMatches && passage
       ? {
@@ -398,9 +406,15 @@ export function SessionReader({
       setBusy(null);
     }
     if (!shared || (bookMatches && passage)) return;
-    // Start the first part where the host is looking.
-    const anchor = await readerRef.current?.getVisibleStart?.();
-    if (anchor) {
+    // Start the first part where the host is looking. Sharing can be done before the host's
+    // own first page is drawn, so give that a moment; a start picked meanwhile stays.
+    let anchor: PassageAnchor | null = null;
+    for (let tries = 0; !anchor && tries < START_TRIES; tries += 1) {
+      if (tries > 0) await new Promise((resolve) => setTimeout(resolve, START_GAP_MS));
+      if (readerRef.current?.getOpenBook() !== book) return;
+      anchor = (await readerRef.current.getVisibleStart?.().catch(() => null)) ?? null;
+    }
+    if (anchor && !hasPartRef.current) {
       await setPassage({
         sessionId,
         section: anchor.section,

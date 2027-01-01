@@ -95,6 +95,13 @@ export function RoomEpubView({
     if (told.text) tell.onFocusText?.(...told.text);
   }, []);
 
+  // The part's text of the pages on screen is the old part's until the new pages are there.
+  const shownSheet = sheets.find(({ id }) => id === shownId);
+  const showsPart = !shownSheet || holds(shownSheet.pages, focus);
+  useEffect(() => {
+    if (!showsPart) tellRef.current.onFocusText?.(null);
+  }, [showsPart]);
+
   const colors = READER_THEME_COLORS[props.theme];
   return (
     <div className="relative size-full overflow-hidden" style={{ background: colors.background }}>
