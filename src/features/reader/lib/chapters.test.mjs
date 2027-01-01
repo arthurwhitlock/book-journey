@@ -47,3 +47,10 @@ test("a chapter that is only a number is named as a chapter", () => {
   assert.equal(isBareNumber("28 Days"), false);
   assert.equal(chapterName(""), "");
 });
+
+test("a picture's words in front of a chapter's number are left out of its name", () => {
+  assert.equal(chapterName("delighted to see their dear friend again. CHAPTER XVII."), "CHAPTER XVII");
+  assert.equal(chapterName("XVII."), "Chapter XVII");
+  assert.equal(chapterName("The Long Chapter One"), "The Long Chapter One");
+  assert.equal(chapterName("Chapter 3. The Pool of Tears"), "Chapter 3. The Pool of Tears");
+});

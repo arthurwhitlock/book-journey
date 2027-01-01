@@ -9,8 +9,14 @@ type Entry = { label: string; href: string };
 export const isBareNumber = (label: string) => /^(\d{1,3}|[IVXLC]{1,8})\.?$/.test(label.trim());
 
 /** The name to show on its own, away from the list: "Chapter 28" for a chapter named "28". */
-export const chapterName = (label: string) =>
-  isBareNumber(label) ? `Chapter ${label.trim().replace(/\.$/, "")}` : label.trim();
+export function chapterName(label: string) {
+  const name = label.trim();
+  if (isBareNumber(name)) return `Chapter ${name.replace(/\.$/, "")}`;
+  // Scanned books put the words of the picture over a chapter in front of its number:
+  // "Delighted to see their dear friend again. CHAPTER XVII."
+  const number = /[.!?”"’)]\s+((?:chapter|letter|book|part)\s+(?:\d{1,3}|[ivxlc]{1,8}))\.?$/i.exec(name);
+  return number ? number[1]! : name;
+}
 
 export const chapterFile = (href?: string) => href?.split("#")[0] ?? "";
 

@@ -43,6 +43,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Switch } from "@/components/ui/switch";
 import { OverlayContainerContext } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
+import type { PagesInfo } from "../lib/measureBook";
 import type { RoomPages } from "../lib/roomPages";
 import {
   bookKeyFor,
@@ -56,6 +57,7 @@ import {
   highlightFill,
   highlightFor,
   highlightOutline,
+  loadCopyPages,
   loadLastBook,
   loadPrefs,
   MAX_BOOK_BYTES,
@@ -64,6 +66,7 @@ import {
   READER_THEME_COLORS,
   type ReaderPrefs,
   type ReaderTheme,
+  saveCopyPages,
   saveLastBook,
   savePrefs,
   type StoredBook,
@@ -75,6 +78,7 @@ import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
 import { BookSearch, FoundBar } from "./BookSearch";
 import { ChapterPicker } from "./ChapterPicker";
+import { PageNumbersSetting } from "./PageNumbersSetting";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { useBookSearch } from "./useBookSearch";
@@ -126,6 +130,8 @@ export type BookReaderProps = {
   compact?: boolean;
   /** Fill the parent's height instead of using a fixed page height. The parent must set one. */
   fill?: boolean;
+  /** The page is only for reading, so the arrow keys turn pages before anything is clicked. */
+  onlyReading?: boolean;
   className?: string;
   /** The part being read in a session; outside it the page can be blurred. */
   focus?: FocusPassage | null;
@@ -173,6 +179,10 @@ export type BookReaderProps = {
   sidePanelCount?: number;
   /** Reading alone: offer read aloud (Book Journey Plus) for EPUBs. */
   readAloud?: boolean;
+  /** EPUB: turn to this page once, when the book's pages are known. */
+  startPage?: number;
+  /** Open in printed pages this time, whatever the reader's own setting is. */
+  startInPrintedPages?: boolean;
   /** One more button in the top bar, before screen share view. */
   toolbarAction?: ReactNode;
   /** The pages of the room's book, for someone without its file. They change as the room reads on. */
@@ -198,6 +208,7 @@ function usePrefersReducedMotion() {
 export function BookReader({
   compact = false,
   fill = false,
+  onlyReading = false,
   className,
   focus,
   partWords,
@@ -225,6 +236,8 @@ export function BookReader({
   sidePanelLabel = "Queue",
   sidePanelCount,
   readAloud = false,
+  startPage,
+  startInPrintedPages = false,
   toolbarAction,
   roomPages,
 }: BookReaderProps) {
@@ -261,6 +274,18 @@ export function BookReader({
   const search = useBookSearch(viewRef, jumpToken);
   const { open: searchOpen, setOpen: setSearchOpen, reset: resetSearch } = search;
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
+  const [pages, setPages] = useState<PagesInfo | null>(null);
+  const [copyPages, setCopyPages] = useState<number | null>(null);
+  const openKey = book?.key;
+  useEffect(() => {
+    setCopyPages(openKey ? loadCopyPages(openKey) : null);
+  }, [openKey]);
+  const startPageRef = useRef(startPage);
+  useEffect(() => {
+    if (!pages || !startPageRef.current) return;
+    viewRef.current?.goToPage?.(startPageRef.current);
+    startPageRef.current = undefined;
+  }, [pages]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
   const soundSwitchId = useId();
@@ -352,9 +377,10 @@ export function BookReader({
   }, [settingsOpen, searchOpen, setSearchOpen]);
 
   useEffect(() => {
-    setPrefs(loadPrefs());
+    const own = loadPrefs();
+    setPrefs(startInPrintedPages ? { ...own, printedPages: true } : own);
     void loadLastBook().then((stored) => setLastBook(stored));
-  }, []);
+  }, [startInPrintedPages]);
 
   const [colorVision] = useRootSetting(COLOR_VISION);
   const highlight = highlightFor(prefs, colorVision);
@@ -539,13 +565,15 @@ export function BookReader({
     [presenting, wordOpen],
   );
 
-  // While presenting, keys work wherever focus is.
+  // While presenting, keys work wherever focus is; on the reading page also while it is nowhere.
   useEffect(() => {
-    if (!presenting) return;
-    const onKey = (event: KeyboardEvent) => handleKeys(event);
+    if (!presenting && !onlyReading) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (presenting || event.target === document.body) handleKeys(event);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [presenting, handleKeys]);
+  }, [presenting, onlyReading, handleKeys]);
 
   useEffect(() => {
     if (status.page) setPageInput(String(status.page));
@@ -888,6 +916,22 @@ export function BookReader({
           {layoutButtons}
           <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
         </div>
+        {pages ? (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Page numbers</p>
+            <PageNumbersSetting
+              key={book.key}
+              pages={pages}
+              printedPages={prefs.printedPages}
+              onPrintedPages={(on) => changePref({ printedPages: on })}
+              copyPages={copyPages}
+              onCopyPages={(count) => {
+                setCopyPages(count);
+                saveCopyPages(book.key, count);
+              }}
+            />
+          </div>
+        ) : null}
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
           {highlightControls}
@@ -1149,6 +1193,9 @@ export function BookReader({
             onFocusNormalized={onFocusNormalized}
             onWordSelected={selectWord}
             onChapters={setChapters}
+            copyPages={copyPages}
+            printedPages={prefs.printedPages}
+            onPages={setPages}
             onFocusText={onFocusText}
             picking={picking}
             onPick={onPick}

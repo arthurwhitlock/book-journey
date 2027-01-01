@@ -24,6 +24,7 @@ const DB_NAME = "bookjourney-reader";
 const STORE = "books";
 const LAST_KEY = "last";
 const POSITION_PREFIX = "bj-reader-pos:";
+const COPY_PAGES_PREFIX = "bj-reader-pages:";
 const PREFS_KEY = "bj-reader-prefs";
 
 export function bookKeyFor(file: { name: string; size: number; lastModified: number }) {
@@ -191,6 +192,25 @@ export function savePosition(key: string, value: string) {
   }
 }
 
+/** How many pages the reader's own printed copy of a book has, when they said so. */
+export function loadCopyPages(key: string): number | null {
+  try {
+    const pages = Number(localStorage.getItem(COPY_PAGES_PREFIX + key));
+    return Number.isInteger(pages) && pages > 0 ? pages : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCopyPages(key: string, pages: number | null) {
+  try {
+    if (pages) localStorage.setItem(COPY_PAGES_PREFIX + key, String(pages));
+    else localStorage.removeItem(COPY_PAGES_PREFIX + key);
+  } catch {
+    // ignore
+  }
+}
+
 export type ReaderTheme = "paper" | "night" | "contrast";
 
 export type HighlightColor = "yellow" | "green" | "blue" | "pink" | "orange";
@@ -209,6 +229,8 @@ export type ReaderPrefs = {
   highlightStrength: HighlightStrength;
   /** Two pages side by side on wide screens. */
   layout: PageLayout;
+  /** Where the file knows its printed pages: start each screen where a printed page starts. */
+  printedPages: boolean;
   /** Slide the page when it turns. */
   pageAnimation: boolean;
   /** Short sounds when a page turns or a setting changes. */
@@ -222,6 +244,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   visionHighlights: {},
   highlightStrength: "medium",
   layout: "single",
+  printedPages: false,
   pageAnimation: true,
   sounds: true,
 };
@@ -329,8 +352,9 @@ export function loadPrefs(): ReaderPrefs {
     const layout: PageLayout = parsed.layout === "spread" ? "spread" : "single";
     const pageAnimation =
       typeof parsed.pageAnimation === "boolean" ? parsed.pageAnimation : DEFAULT_PREFS.pageAnimation;
+    const printedPages = parsed.printedPages === true;
     const sounds = typeof parsed.sounds === "boolean" ? parsed.sounds : DEFAULT_PREFS.sounds;
-    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, pageAnimation, sounds };
+    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, printedPages, pageAnimation, sounds };
   } catch {
     return DEFAULT_PREFS;
   }

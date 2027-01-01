@@ -10,6 +10,8 @@
  * paragraph numbers and saved places stay the same.
  */
 
+import { closedBy, pageMarks } from "./pageNumbers";
+
 /** The text size, set on every chapter by the reader's page styles. */
 export const TEXT_SCALE_VAR = "--bj-text-scale";
 
@@ -20,6 +22,11 @@ const SPACER_ATTR = "data-bj-spacer";
 const HEIGHT_VAR = "--bj-height";
 /** The printed page numbers a chapter kept, now small marks between its words. */
 export const PAGE_MARKS = `[${LOOSE_ATTR}="mark"]`;
+
+/** Where a printed page starts; the reader can turn its own pages there too. */
+export const PAGE_START_ATTR = "data-bj-page";
+/** A paragraph that closes a printed page; the mark in it turns no page of its own. */
+export const PAGE_END_ATTR = "data-bj-page-end";
 
 /** Goes with the reader's page styles; acts on what `fitBookLayout` marked. */
 export const BOOK_LAYOUT_CSS = `
@@ -308,6 +315,17 @@ export function stylesheetReader(): StylesheetReader {
   };
 }
 
+function markPageStarts(doc: Document) {
+  let last: Element | null = null;
+  for (const { element } of pageMarks(doc)) {
+    if (last?.contains(element)) continue;
+    const paragraph = closedBy(element);
+    element.setAttribute(PAGE_START_ATTR, paragraph ? "before" : "");
+    paragraph?.setAttribute(PAGE_END_ATTR, "");
+    last = element;
+  }
+}
+
 /**
  * A chapter's source with its layout made to follow the text size. Its stylesheets, which
  * epub.js hands over as addresses inside this page, are put into the chapter itself.
@@ -344,6 +362,7 @@ export async function fitChapter(source: string, readStylesheet: StylesheetReade
       sheet.replaceWith(style);
     });
     fitBookLayout(doc, rules);
+    markPageStarts(doc);
     // A page drops a line break that opens a <pre>, once each time it is read.
     for (const pre of Array.from(doc.querySelectorAll("pre"))) {
       const first = pre.firstChild;

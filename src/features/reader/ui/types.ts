@@ -2,6 +2,7 @@ import type { RefObject } from "react";
 
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import type { RoomPages } from "../lib/roomPages";
+import type { PagesInfo } from "../lib/measureBook";
 import type { WordPlace } from "../lib/wordRole";
 import type { HighlightInk, HighlightStrength, PageLayout, ReaderTheme } from "../lib/readerStorage";
 
@@ -124,6 +125,12 @@ export type ReaderViewProps = {
   onFocusNormalized?: (passage: FocusPassage) => void;
   /** A word was clicked or right-clicked; null when the reader moved on from it. */
   onWordSelected?: (selection: SelectedWord | null) => void;
+  /** EPUB: how many pages this reader's printed copy has, when they said so. */
+  copyPages?: number | null;
+  /** EPUB: start each screen where a printed page starts, and size the text so that page fits. */
+  printedPages?: boolean;
+  /** EPUB: what is known about the book's pages, once its text is measured. */
+  onPages?: (pages: PagesInfo | null) => void;
   /** EPUB: the table of contents, once the book has one. */
   onChapters?: (chapters: ReaderChapter[]) => void;
   /** While true, a click or tap on a paragraph (EPUB) or page (PDF) picks where reading starts. */

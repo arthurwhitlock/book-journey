@@ -101,6 +101,7 @@ export function SoloBook({
       >
         <div className={cn("min-w-0", hostView && "h-[82dvh] min-h-0 lg:h-auto")}>
           <BookReader
+            onlyReading
             {...props}
             emptyTitle={props.emptyTitle ?? (hostView ? "Open a book to see it in host view" : undefined)}
             readAloud={!hostView}
