@@ -14,6 +14,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   BookOpen,
@@ -177,6 +178,19 @@ export type BookReaderProps = {
   toolbarAction?: ReactNode;
   /** The pages of the room's book, for someone without its file. They change as the room reads on. */
   roomPages?: RoomPages | null;
+  /** Lay the book on a room's table: only the page is here, and its tools are in a sheet of the room's. */
+  table?: BookTable;
+};
+
+export type BookTable = {
+  /** Where the book's tools go, while their sheet is out. */
+  tools: HTMLElement | null;
+  /** More tools for the same sheet, such as picking where reading starts. */
+  moreTools?: ReactNode;
+  /** Small buttons beside the page number. */
+  pageFoot?: ReactNode;
+  /** A tool sent the reader back to the page, so its sheet can go away. */
+  onLeaveTools: () => void;
 };
 
 const SIDE_PANEL_KEY = "bj-present-side-panel";
@@ -227,6 +241,7 @@ export function BookReader({
   readAloud = false,
   toolbarAction,
   roomPages,
+  table,
 }: BookReaderProps) {
   const inputId = useId();
   const statusId = useId();
@@ -246,6 +261,7 @@ export function BookReader({
   useEffect(() => {
     setPresentRoot(presenting ? rootRef.current : null);
   }, [presenting]);
+  const onTable = Boolean(table) && !presenting;
   const controlsIdle = useIdleControls(presenting, rootRef);
   const { seen: shareTipSeen, dismiss: dismissShareTip } = useTour("share-view");
   // After the room's own tour, so the two never point at things at the same time.
@@ -260,6 +276,14 @@ export function BookReader({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const search = useBookSearch(viewRef, jumpToken);
   const { open: searchOpen, setOpen: setSearchOpen, reset: resetSearch } = search;
+  const leaveToolsRef = useRef(table?.onLeaveTools);
+  useEffect(() => {
+    leaveToolsRef.current = table?.onLeaveTools;
+  }, [table?.onLeaveTools]);
+  const hasFound = search.shown !== null;
+  useEffect(() => {
+    if (hasFound) leaveToolsRef.current?.();
+  }, [hasFound]);
   const [chapters, setChapters] = useState<ReaderChapter[]>([]);
   const reducedMotion = usePrefersReducedMotion();
   const animationSwitchId = useId();
@@ -377,7 +401,7 @@ export function BookReader({
   const changePref = useCallback(
     (patch: Partial<ReaderPrefs>) => {
       updatePrefs(patch);
-      if (soundsOn) playReaderSound(patch.layout ? "layout" : "toggle");
+      if (soundsOn) playReaderSound(patch.layout || patch.tableLayout ? "layout" : "toggle");
     },
     [updatePrefs, soundsOn],
   );
@@ -579,10 +603,14 @@ export function BookReader({
     return (
       <section
         aria-label="Book reader"
+        data-paper={table ? "" : undefined}
+        data-on-table={table ? "empty" : undefined}
         className={cn(
-          "bj-surface rounded-md border-2 border-dashed p-4 transition-colors duration-200 sm:p-5",
+          table
+            ? "h-full overflow-y-auto transition-colors duration-200"
+            : "bj-surface rounded-md border-2 border-dashed p-4 transition-colors duration-200 sm:p-5",
           isDragging ? "border-primary bg-primary/10" : "border-border",
-          fill && "flex h-full min-h-0 flex-col items-center justify-center text-center",
+          fill && !table && "flex h-full min-h-0 flex-col items-center justify-center text-center",
           className,
         )}
         onDragOver={(event) => {
@@ -597,10 +625,10 @@ export function BookReader({
           className={cn(
             "flex flex-col gap-4",
             compact && !fill ? "sm:flex-row sm:items-center sm:justify-between" : "",
-            fill && "max-w-lg items-center",
+            fill && !table && "max-w-lg items-center",
           )}
         >
-          <div className={cn("flex items-start gap-3", fill && "flex-col items-center")}>
+          <div className={cn("flex items-start gap-3", fill && (table ? "flex-col" : "flex-col items-center"))}>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <BookOpen className="size-5" aria-hidden="true" />
             </span>
@@ -614,7 +642,7 @@ export function BookReader({
               </p>
             </div>
           </div>
-          <div className={cn("flex flex-wrap items-center gap-2", fill && "justify-center")}>
+          <div className={cn("flex flex-wrap items-center gap-2", fill && !table && "justify-center")}>
             {emptyAction}
             <Button
               type="button"
@@ -655,7 +683,11 @@ export function BookReader({
             ) : null}
           </div>
         </div>
-        {emptyHint ? <div className="mt-3 text-sm text-muted-foreground">{emptyHint}</div> : null}
+        {emptyHint ? (
+          <div data-own-books="" className="mt-3 text-sm text-muted-foreground">
+            {emptyHint}
+          </div>
+        ) : null}
         {error ? (
           <p role="alert" className="mt-3 text-sm font-medium text-destructive">
             {error}
@@ -794,6 +826,7 @@ export function BookReader({
     if (!chapter) return;
     playReaderSound("turn");
     viewRef.current?.goToChapter?.(chapter.href);
+    table?.onLeaveTools();
   };
   const chapterControls =
     chapters.length > 0 ? (
@@ -805,6 +838,9 @@ export function BookReader({
       />
     ) : null;
 
+  // The book on the table lies open unless this reader wants one page there.
+  const layoutKey = onTable ? "tableLayout" : "layout";
+  const layout = prefs[layoutKey];
   const layoutButtons = (
     <div role="group" aria-label="Pages on screen" className="flex items-center gap-1">
       {LAYOUTS.map(({ value, label, Icon }) => (
@@ -812,12 +848,12 @@ export function BookReader({
           key={value}
           type="button"
           size={presenting ? "default" : "sm"}
-          variant={prefs.layout === value ? "default" : "outline"}
-          aria-pressed={prefs.layout === value}
+          variant={layout === value ? "default" : "outline"}
+          aria-pressed={layout === value}
           onClick={() => {
-            if (prefs.layout !== value) changePref({ layout: value });
+            if (layout !== value) changePref({ [layoutKey]: value });
           }}
-          className={presenting && prefs.layout !== value ? "bg-transparent text-inherit" : undefined}
+          className={presenting && layout !== value ? "bg-transparent text-inherit" : undefined}
         >
           <Icon aria-hidden="true" />
           {label}
@@ -855,6 +891,35 @@ export function BookReader({
     </div>
   );
 
+  const lookControls = (
+    <>
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground">Page colors</p>
+        {themeButtons}
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground">
+          {book.format === "pdf" ? "Zoom" : "Text size"}
+        </p>
+        {scaleButtons}
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground">Pages</p>
+        {layoutButtons}
+        <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
+        {highlightControls}
+      </div>
+      <div className="space-y-1.5">
+        <p id={visionLabelId} className="text-xs font-medium text-muted-foreground">Color vision</p>
+        <ColorVisionChoice labelledBy={visionLabelId} className="max-w-xs" />
+      </div>
+      <div className="space-y-1.5 border-t border-border pt-3">{motionAndSound}</div>
+    </>
+  );
+
   const pageLook = (
     <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
       <PopoverTrigger asChild>
@@ -873,30 +938,7 @@ export function BookReader({
         align="end"
         className="max-h-(--radix-popover-content-available-height) w-auto space-y-3 overflow-y-auto p-3"
       >
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Page colors</p>
-          {themeButtons}
-        </div>
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">
-            {book.format === "pdf" ? "Zoom" : "Text size"}
-          </p>
-          {scaleButtons}
-        </div>
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Pages</p>
-          {layoutButtons}
-          <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
-        </div>
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
-          {highlightControls}
-        </div>
-        <div className="space-y-1.5">
-          <p id={visionLabelId} className="text-xs font-medium text-muted-foreground">Color vision</p>
-          <ColorVisionChoice labelledBy={visionLabelId} className="max-w-xs" />
-        </div>
-        <div className="space-y-1.5 border-t border-border pt-3">{motionAndSound}</div>
+        {lookControls}
       </PopoverContent>
     </Popover>
   );
@@ -905,6 +947,7 @@ export function BookReader({
     <BookSearch
       search={search}
       presenting={presenting}
+      labelled={onTable}
       inRoom={book.inRoom}
       getLanguage={() => viewRef.current?.getLanguage?.()}
       onOpenCard={(selection) => {
@@ -940,7 +983,7 @@ export function BookReader({
       type="button"
       size={presenting ? "default" : "sm"}
       variant={presenting ? "secondary" : "outline"}
-      className={presenting ? undefined : "ml-auto @3xl:ml-0"}
+      className={presenting || onTable ? undefined : "ml-auto @3xl:ml-0"}
       onClick={togglePresent}
       aria-pressed={presenting}
       aria-label={presenting ? "Exit screen share view" : "Screen share view"}
@@ -951,15 +994,148 @@ export function BookReader({
         "Exit screen share view"
       ) : (
         <>
-          <span className="@md:hidden">Share view</span>
+          <span className={onTable ? "hidden" : "@md:hidden"}>Share view</span>
           <span className="hidden @md:inline">Screen share view</span>
         </>
       )}
     </Button>
   );
 
+  const presentWithTip = (
+    <Popover
+      open={tipOpen}
+      onOpenChange={(open) => {
+        if (!open) dismissShareTip();
+      }}
+    >
+      <PopoverAnchor asChild>{presentButton}</PopoverAnchor>
+      <PopoverContent
+        align="end"
+        aria-label="Sharing your screen?"
+        className="w-72 space-y-2 p-3"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        // The book and the sidebar take the focus by themselves; only a press closes the tip.
+        onFocusOutside={(event) => event.preventDefault()}
+      >
+        <p className="text-sm font-semibold">Sharing your screen?</p>
+        <p className="text-sm text-muted-foreground">
+          Screen share view fills the screen with the book and hides your buttons while you don&apos;t use them.
+        </p>
+        <div className="flex gap-2 pt-1">
+          <Button type="button" size="sm" onClick={togglePresent}>
+            Open it
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={dismissShareTip}>
+            Not now
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+
+  const pageForm = (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const page = Number(pageInput);
+        if (Number.isFinite(page)) viewRef.current?.goToPage?.(page);
+      }}
+    >
+      <label htmlFor={`${statusId}-page`} className="text-xs text-muted-foreground">
+        Page
+      </label>
+      <input
+        id={`${statusId}-page`}
+        inputMode="numeric"
+        value={pageInput}
+        onChange={(event) => setPageInput(event.target.value.replace(/[^0-9]/g, ""))}
+        className="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-sm tabular-nums"
+      />
+      <Button type="submit" size="sm" variant="outline">
+        Go
+      </Button>
+    </form>
+  );
+
+  // On the room's table the tools wait in the room's "Book" sheet, in words.
+  const tableTools =
+    onTable && table?.tools
+      ? createPortal(
+          <>
+            {chapterControls}
+            <div className="flex flex-wrap gap-2">
+              {bookSearch}
+              {table.moreTools}
+            </div>
+            {canJump ? (
+              <label className="block text-xs font-medium text-muted-foreground">
+                Jump to a place in the book
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  // Fresh after each jump, so it stands where the book is; it jumps once it is let go.
+                  key={progressPercent}
+                  defaultValue={progressPercent}
+                  onPointerUp={(event) => viewRef.current?.goToProgress?.(Number(event.currentTarget.value) / 100)}
+                  onKeyUp={(event) => viewRef.current?.goToProgress?.(Number(event.currentTarget.value) / 100)}
+                  className="mt-2 block w-full accent-[var(--primary)]"
+                />
+              </label>
+            ) : null}
+            {status.pageCount && !book.inRoom ? pageForm : null}
+            <div className="space-y-4 border-t border-border pt-4">{lookControls}</div>
+            <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+              <Button type="button" size="sm" variant="outline" onClick={togglePresent}>
+                <ScreenShare aria-hidden="true" />
+                Screen share view
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>
+                <FolderOpen aria-hidden="true" />
+                Change book
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={closeBook}>
+                <X aria-hidden="true" />
+                Close book
+              </Button>
+            </div>
+          </>,
+          table.tools,
+        )
+      : null;
+
+  const tableFoot = (
+    <div data-page-foot="" className="flex shrink-0 items-center" style={{ background: colors.background }}>
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="Previous page" title="Previous page" onClick={() => viewRef.current?.prev()}>
+        <ChevronLeft aria-hidden="true" />
+      </Button>
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1">
+        {search.shown ? (
+          <FoundBar
+            search={search}
+            presenting={false}
+            onLeave={() => rootRef.current?.focus({ preventScroll: true })}
+          />
+        ) : (
+          <>
+            <p aria-live="polite" className="truncate px-1 text-[13px] tabular-nums text-muted-foreground">
+              {status.label || "Loading…"}
+            </p>
+            {table?.pageFoot}
+            {suggestShareView ? presentWithTip : null}
+          </>
+        )}
+      </div>
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="Next page" title="Next page" onClick={() => viewRef.current?.next()}>
+        <ChevronRight aria-hidden="true" />
+      </Button>
+    </div>
+  );
+
   return (
     <OverlayContainerContext.Provider value={presentRoot}>
+    {tableTools}
     <section
       ref={rootRef}
       tabIndex={-1}
@@ -967,19 +1143,30 @@ export function BookReader({
       data-present={presenting ? "true" : undefined}
       data-idle={controlsIdle ? "true" : undefined}
       data-reader-theme={prefs.theme}
+      data-on-table={onTable ? book.format : undefined}
+      data-layout={onTable ? layout : undefined}
       className={cn(
         "group/reader relative flex flex-col overflow-hidden outline-none",
         presenting
           ? "fixed inset-0 z-[70] h-dvh w-screen data-[idle=true]:cursor-none"
-          : "bj-surface rounded-md border border-border shadow-sm",
+          : onTable
+            ? "h-full min-h-0"
+            : "bj-surface rounded-md border border-border shadow-sm",
         fill && !presenting && "h-full min-h-0",
         className,
       )}
-      style={presenting ? { background: colors.frame, color: colors.foreground } : undefined}
+      style={
+        presenting
+          ? { background: colors.frame, color: colors.foreground }
+          : onTable
+            ? { background: "transparent" }
+            : undefined
+      }
       onKeyDown={presenting ? undefined : handleKeys}
     >
       {fileInput}
       {/* Top bar */}
+      {onTable ? null : (
       <div
         className={cn(
           "flex shrink-0 flex-wrap items-center border-b",
@@ -1033,35 +1220,7 @@ export function BookReader({
         {!presenting ? (
           <>
             {toolbarAction}
-            <Popover
-              open={tipOpen}
-              onOpenChange={(open) => {
-                if (!open) dismissShareTip();
-              }}
-            >
-              <PopoverAnchor asChild>{presentButton}</PopoverAnchor>
-              <PopoverContent
-                align="end"
-                aria-label="Sharing your screen?"
-                className="w-72 space-y-2 p-3"
-                onOpenAutoFocus={(event) => event.preventDefault()}
-                // The book and the sidebar take the focus by themselves; only a press closes the tip.
-                onFocusOutside={(event) => event.preventDefault()}
-              >
-                <p className="text-sm font-semibold">Sharing your screen?</p>
-                <p className="text-sm text-muted-foreground">
-                  Screen share view fills the screen with the book and hides your buttons while you don&apos;t use them.
-                </p>
-                <div className="flex gap-2 pt-1">
-                  <Button type="button" size="sm" onClick={togglePresent}>
-                    Open it
-                  </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={dismissShareTip}>
-                    Not now
-                  </Button>
-                </div>
-              </PopoverContent>
-            </Popover>
+            {presentWithTip}
             <Button
               type="button"
               size="sm"
@@ -1086,8 +1245,9 @@ export function BookReader({
           </>
         ) : null}
       </div>
+      )}
 
-      {sessionBar ? (
+      {sessionBar && !onTable ? (
         <div
           className={cn("shrink-0 border-b", presenting ? "border-white/15" : "border-border")}
           style={presenting ? { background: colors.frame } : undefined}
@@ -1106,7 +1266,7 @@ export function BookReader({
           "relative min-w-0 flex-1 overflow-hidden",
           presenting || fill ? "min-h-0" : "h-[min(78vh,960px)]",
         )}
-        style={{ background: colors.frame }}
+        style={{ background: onTable ? "transparent" : colors.frame }}
       >
         {pageOverlay ? (
           <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
@@ -1136,9 +1296,10 @@ export function BookReader({
             highlight={highlight}
             extraMarks={extraMarks}
             highlightStrength={prefs.highlightStrength}
-            layout={prefs.layout}
+            layout={layout}
             pageAnimation={prefs.pageAnimation}
             presenting={presenting}
+            frame={onTable ? "transparent" : undefined}
             reducedMotion={reducedMotion}
             onStatus={setStatus}
             onError={handleViewError}
@@ -1192,6 +1353,9 @@ export function BookReader({
 
       {/* Navigation. Kept in the middle: Discord puts the streamer's name over the bottom left
           corner of a shared screen, and its own button over the right one. */}
+      {onTable ? (
+        tableFoot
+      ) : (
       <div
         className={cn("shrink-0 border-t", presenting ? "border-white/15 px-4 py-3" : "border-border px-2 py-1.5")}
         style={presenting ? { background: colors.frame } : undefined}
@@ -1271,28 +1435,7 @@ export function BookReader({
         </div>
 
         {status.pageCount && !presenting && !book.inRoom ? (
-          <form
-            className="hidden items-center gap-1.5 sm:flex"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const page = Number(pageInput);
-              if (Number.isFinite(page)) viewRef.current?.goToPage?.(page);
-            }}
-          >
-            <label htmlFor={`${statusId}-page`} className="text-xs text-muted-foreground">
-              Page
-            </label>
-            <input
-              id={`${statusId}-page`}
-              inputMode="numeric"
-              value={pageInput}
-              onChange={(event) => setPageInput(event.target.value.replace(/[^0-9]/g, ""))}
-              className="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-sm tabular-nums"
-            />
-            <Button type="submit" size="sm" variant="outline">
-              Go
-            </Button>
-          </form>
+          <div className="hidden sm:block">{pageForm}</div>
         ) : null}
 
         <Button
@@ -1307,6 +1450,7 @@ export function BookReader({
         </Button>
       </div>
       </div>
+      )}
 
       {!presenting ? (
         <p className="sr-only">

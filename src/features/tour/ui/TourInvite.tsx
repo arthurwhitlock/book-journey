@@ -7,11 +7,11 @@ export function TourInvite({ onStart, onDismiss }: { onStart: () => void; onDism
   return (
     <aside
       aria-label="New to sessions?"
-      className="bj-paper bj-paper-bar bj-drop flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 py-2 pr-2 pl-4 text-sm"
+      className="bj-paper bj-paper-bar bj-drop flex shrink-0 items-center gap-x-3 gap-y-2 py-2 pr-2 pl-4 text-sm"
     >
       <p className="mr-auto">
         <span className="font-medium">First time in a session?</span>{" "}
-        <span className="text-[var(--paper-soft)]">See how turns work in five short steps.</span>
+        <span className="hidden text-[var(--paper-soft)] sm:inline">See how turns work in five short steps.</span>
       </p>
       <button type="button" data-primary="true" className="bj-paper-button px-3 py-1 text-sm" onClick={onStart}>
         Show me

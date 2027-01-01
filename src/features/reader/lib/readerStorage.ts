@@ -209,6 +209,8 @@ export type ReaderPrefs = {
   highlightStrength: HighlightStrength;
   /** Two pages side by side on wide screens. */
   layout: PageLayout;
+  /** The same for the book on a room's table, which lies open. */
+  tableLayout: PageLayout;
   /** Slide the page when it turns. */
   pageAnimation: boolean;
   /** Short sounds when a page turns or a setting changes. */
@@ -222,6 +224,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   visionHighlights: {},
   highlightStrength: "medium",
   layout: "single",
+  tableLayout: "spread",
   pageAnimation: true,
   sounds: true,
 };
@@ -327,10 +330,11 @@ export function loadPrefs(): ReaderPrefs {
         ? parsed.highlightStrength
         : DEFAULT_PREFS.highlightStrength;
     const layout: PageLayout = parsed.layout === "spread" ? "spread" : "single";
+    const tableLayout: PageLayout = parsed.tableLayout === "single" ? "single" : "spread";
     const pageAnimation =
       typeof parsed.pageAnimation === "boolean" ? parsed.pageAnimation : DEFAULT_PREFS.pageAnimation;
     const sounds = typeof parsed.sounds === "boolean" ? parsed.sounds : DEFAULT_PREFS.sounds;
-    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, pageAnimation, sounds };
+    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, tableLayout, pageAnimation, sounds };
   } catch {
     return DEFAULT_PREFS;
   }

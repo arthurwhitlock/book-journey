@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { handFor } from "./hand";
@@ -12,13 +12,17 @@ export function handClass(name: string, hand?: number, ink?: number) {
 
 /** A library card with someone's name on it. The lit one is whoever is reading. */
 export function NameCard({
+  as = "div",
   name,
   hand,
   ink,
   status,
   on = false,
   children,
+  ...rest
 }: {
+  /** A button where a press on the card opens something. */
+  as?: "div" | "button";
   name: string;
   hand?: number;
   ink?: number;
@@ -26,15 +30,16 @@ export function NameCard({
   on?: boolean;
   /** In place of the written name, such as a field to write it in. */
   children?: ReactNode;
-}) {
+} & Omit<ComponentProps<"button">, "name">) {
+  const Tag = as as "button";
   return (
-    <div className={styles.card} data-on={on}>
+    <Tag {...rest} type={as === "button" ? "button" : undefined} className={styles.card} data-on={on}>
       {children ?? <span className={handClass(name, hand, ink)}>{name}</span>}
       <span className={styles.status}>
         <span>{status}</span>
         {on ? <Wave /> : null}
       </span>
-    </div>
+    </Tag>
   );
 }
 

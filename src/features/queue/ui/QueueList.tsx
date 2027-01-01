@@ -62,6 +62,8 @@ type QueueListProps = {
   onSkipTurn?: (userId: string) => void;
   /** Host or moderator: move this person one place back. */
   onPostpone?: (userId: string) => void;
+  /** False where the page listens for the hosts' keys itself. */
+  shortcuts?: boolean;
 };
 
 /** Hosts can skip with Shift+S and move back with Shift+P. */
@@ -82,7 +84,7 @@ function isTypingIn(target: EventTarget | null) {
  * Shift+S skips and Shift+P moves back the person whose row has focus, or the
  * one reading when no row has focus. Not while typing.
  */
-function useHostQueueShortcuts(
+export function useHostQueueShortcuts(
   queue: QueueItem[],
   onSkipTurn?: (userId: string) => void,
   onPostpone?: (userId: string) => void,
@@ -295,6 +297,7 @@ export const QueueList = memo(function QueueList({
   onAddParticipant,
   onSkipTurn,
   onPostpone,
+  shortcuts = true,
 }: QueueListProps) {
   const hostShortcuts = canManageQueue && (onSkipTurn || onPostpone);
   const dragId = useId();
@@ -318,8 +321,8 @@ export const QueueList = memo(function QueueList({
   const displayQueue = items ?? visibleQueue;
   useHostQueueShortcuts(
     visibleQueue,
-    hostShortcuts ? onSkipTurn : undefined,
-    hostShortcuts ? onPostpone : undefined,
+    hostShortcuts && shortcuts ? onSkipTurn : undefined,
+    hostShortcuts && shortcuts ? onPostpone : undefined,
   );
   const canAddParticipant = Boolean(canManageQueue && onAddParticipant);
   const hasAddableParticipants = addableParticipants.length > 0;

@@ -98,6 +98,8 @@ export type ReaderViewProps = {
   theme: ReaderTheme;
   scale: number;
   presenting: boolean;
+  /** PDF: what shows around the pages. Left out, a color that goes with them. */
+  frame?: string;
   reducedMotion: boolean;
   onStatus: (status: ReaderStatus) => void;
   onError: (message: string) => void;

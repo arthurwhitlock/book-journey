@@ -294,8 +294,10 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     [theme, setThemeId, effects, setEffects, view, setView, can3D, show3D, failed3D, retry3D, quality, setQuality, fit, setStage, plusUnlocked, sessionThemeId],
   );
   const activeStage = show3D ? stage : null;
-  // The home page has its own table over the whole window, so no room is drawn behind it.
-  const isCovered = usePathname() === "/";
+  // The home page and the reading rooms have their own table over the whole window, so no
+  // bookcase is drawn behind them.
+  const pathname = usePathname();
+  const isCovered = pathname === "/" || pathname.startsWith("/s/");
 
   return (
     <BackgroundContext.Provider value={value}>

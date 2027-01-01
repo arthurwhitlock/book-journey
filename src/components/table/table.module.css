@@ -194,6 +194,20 @@
 :global(html.light) .dim {
   filter: brightness(0.86) saturate(0.95);
 }
+/* A room with a look of its own: `--look` is mixed into the wood, not laid over the table, so it
+   is worked out once. */
+.table[data-look] .dim,
+.table[data-look] .lit {
+  background-image: linear-gradient(var(--look) 0 0), url(./img/table-dim.webp);
+  background-blend-mode: color;
+}
+.table[data-look] .lit {
+  background-image: linear-gradient(var(--look) 0 0), url(./img/table-lit.webp);
+}
+:global(html.light) .table[data-look] .dim,
+:global(html.light) .table[data-look] .lit {
+  background-image: linear-gradient(var(--look) 0 0), url(./img/table-day.webp);
+}
 .table::after {
   content: "";
   position: absolute;
