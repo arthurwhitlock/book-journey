@@ -130,6 +130,8 @@ export type BookReaderProps = {
   compact?: boolean;
   /** Fill the parent's height instead of using a fixed page height. The parent must set one. */
   fill?: boolean;
+  /** The page is only for reading, so the arrow keys turn pages before anything is clicked. */
+  onlyReading?: boolean;
   className?: string;
   /** The part being read in a session; outside it the page can be blurred. */
   focus?: FocusPassage | null;
@@ -206,6 +208,7 @@ function usePrefersReducedMotion() {
 export function BookReader({
   compact = false,
   fill = false,
+  onlyReading = false,
   className,
   focus,
   partWords,
@@ -562,13 +565,15 @@ export function BookReader({
     [presenting, wordOpen],
   );
 
-  // While presenting, keys work wherever focus is.
+  // While presenting, keys work wherever focus is; on the reading page also while it is nowhere.
   useEffect(() => {
-    if (!presenting) return;
-    const onKey = (event: KeyboardEvent) => handleKeys(event);
+    if (!presenting && !onlyReading) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (presenting || event.target === document.body) handleKeys(event);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [presenting, handleKeys]);
+  }, [presenting, onlyReading, handleKeys]);
 
   useEffect(() => {
     if (status.page) setPageInput(String(status.page));
