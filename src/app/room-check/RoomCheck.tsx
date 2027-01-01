@@ -2,7 +2,7 @@
 
 import { ConvexProvider, type ConvexReactClient } from "convex/react";
 import { getFunctionName } from "convex/server";
-import { useEffect, useMemo, useState } from "react";
+import { Component, type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { SessionReader } from "@/features/reader/ui/SessionReader";
 import type { Backend, Who } from "./backend";
@@ -44,6 +44,30 @@ function Both() {
       ) : null}
     </div>
   );
+}
+
+/** Gives the reader a file the way its own file chooser does, without one. */
+async function openTestBook(name: string) {
+  const data = await (await fetch(`/room-check/${name}`)).blob();
+  const files = new DataTransfer();
+  files.items.add(new File([data], name, { type: name.endsWith("pdf") ? "application/pdf" : "application/epub+zip" }));
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  input.files = files.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+class ShowError extends Component<{ children: ReactNode }, { error: Error | null; where: string }> {
+  state = { error: null as Error | null, where: "" };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(_: Error, info: { componentStack?: string | null }) {
+    this.setState({ where: info.componentStack ?? "" });
+  }
+  render() {
+    const { error, where } = this.state;
+    return error ? <pre style={{ whiteSpace: "pre-wrap" }}>{`CRASH ${error.stack}\n${where.slice(0, 1500)}`}</pre> : this.props.children;
+  }
 }
 
 function fakeClient(backend: Backend, who: Who) {
@@ -112,7 +136,11 @@ function Side({ who }: { who: Who }) {
   }, [who]);
   return (
     <ConvexProvider client={client}>
-      <p style={{ padding: 4 }}>{who}</p>
+      <p style={{ padding: 4 }}>
+        {who} <button onClick={() => void openTestBook("room-test.epub")}>Test EPUB</button>{" "}
+        <button onClick={() => void openTestBook("room-test.pdf")}>Test PDF</button>
+      </p>
+      <ShowError>
       <div style={{ height: 800 }}>
       <SessionReader
         className="h-full"
@@ -124,6 +152,7 @@ function Side({ who }: { who: Who }) {
         queue={queue}
       />
       </div>
+      </ShowError>
     </ConvexProvider>
   );
 }
