@@ -504,6 +504,8 @@ export default defineSchema({
 
   guestLinkRequests: defineTable({
     guestUserId: v.id("users"),
+    /** The sign-in being connected; Discord when missing. */
+    provider: v.optional(v.union(v.literal("discord"), v.literal("aura"))),
     tokenHash: v.string(),
     createdAt: v.number(),
     expiresAt: v.number(),
