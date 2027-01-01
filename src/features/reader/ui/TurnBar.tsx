@@ -213,6 +213,11 @@ export function TurnBar({
 /** Settings a press shouldn't close, so several can be changed in one go. */
 export const keepOpen = (event: Event) => event.preventDefault();
 
+/** How long one part can be, and the step between lengths. */
+export function partSizes(isPdf: boolean) {
+  return isPdf ? { step: 1, min: 1, max: 20, unit: "page" } : { step: 50, min: 50, max: 600, unit: "word" };
+}
+
 /** How long each reader's part is, and whether the rest of the page is blurred. */
 export function PartItems({
   isPdf,
@@ -231,9 +236,7 @@ export function PartItems({
   onBlur: (on: boolean) => void;
 }) {
   // One step shorter or longer for each reader's part.
-  const { step, min, max, unit } = isPdf
-    ? { step: 1, min: 1, max: 20, unit: "page" }
-    : { step: 50, min: 50, max: 600, unit: "word" };
+  const { step, min, max, unit } = partSizes(isPdf);
   const stepText = isPdf ? "One page" : `${step} words`;
   const change = (by: number) => onSize(Math.min(max, Math.max(min, size + by)));
   return (

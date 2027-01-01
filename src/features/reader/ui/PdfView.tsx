@@ -28,6 +28,7 @@ export function PdfView({
   theme,
   scale,
   presenting,
+  frame,
   reducedMotion,
   onStatus,
   onError,
@@ -429,7 +430,7 @@ export function PdfView({
     <div
       ref={frameRef}
       className="relative flex size-full items-start justify-center overflow-auto"
-      style={{ background: colors.frame }}
+      style={{ background: frame ?? colors.frame }}
     >
       {!doc || !isReady ? (
         <p className="m-auto text-base" style={{ color: colors.foreground }}>

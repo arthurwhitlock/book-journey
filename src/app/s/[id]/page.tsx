@@ -105,5 +105,21 @@ export default async function SessionPage({ params }: SessionPageProps) {
     notFound();
   }
 
-  return <SessionRoomPageClient sessionId={id} />;
+  // As in the link preview, a protected room doesn't say what it reads or who hosts it
+  // to someone who isn't signed in.
+  const hasEnded = data.status === "ended";
+  const invitation =
+    data.accessType === "public"
+      ? {
+          access: data.accessType,
+          hasEnded,
+          bookTitle: data.bookTitle,
+          authorName: data.authorName,
+          bookCoverUrl: data.bookCoverUrl,
+          hostName: data.hostName,
+          seated: data.memberCount,
+        }
+      : { access: data.accessType, hasEnded };
+
+  return <SessionRoomPageClient sessionId={id} invitation={invitation} />;
 }

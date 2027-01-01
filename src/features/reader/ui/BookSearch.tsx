@@ -100,12 +100,15 @@ function TypedMeaning({
 export function BookSearch({
   search,
   presenting,
+  labelled = false,
   inRoom = false,
   getLanguage,
   onOpenCard,
 }: {
   search: BookSearchState;
   presenting: boolean;
+  /** Say in words what the button does, where it isn't in a row of tools. */
+  labelled?: boolean;
   /** Only the pages around the room's part are here, so only they are searched. */
   inRoom?: boolean;
   /** The book's language, when its file names one. */
@@ -166,7 +169,7 @@ export function BookSearch({
           className={presenting ? "text-inherit hover:bg-white/10" : undefined}
         >
           <Search aria-hidden="true" />
-          <span className={presenting ? undefined : "hidden @4xl:inline"}>Find</span>
+          <span className={presenting || labelled ? undefined : "hidden @4xl:inline"}>{labelled ? "Find a word" : "Find"}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent

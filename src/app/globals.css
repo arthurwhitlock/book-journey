@@ -2,7 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+/* Paper on the table stays paper in the evening, so nothing on it turns dark. */
+@custom-variant dark (&:is(.dark *):not(:where([data-paper], [data-paper] *)));
 
 @theme inline {
   --color-background: var(--background);
@@ -59,6 +60,10 @@
   --bj-slip: 3px;
   --bj-grain: none;
   --bj-card-grain: none;
+}
+
+:root,
+[data-paper] {
   --background: oklch(0.965 0.014 80);
   --foreground: oklch(0.24 0.025 55);
   --card: oklch(0.985 0.01 85);
@@ -91,6 +96,11 @@
   --sidebar-accent-foreground: oklch(0.3 0.04 50);
   --sidebar-border: oklch(0.86 0.025 75);
   --sidebar-ring: oklch(0.6 0.12 60);
+}
+
+/* Words on paper are ink, also where the room around it is dark. */
+[data-paper] {
+  color: var(--foreground);
 }
 
 .dark {
@@ -135,7 +145,8 @@
    carry a faint grain. Square keeps the values set in :root above. */
 /* Color vision: green and red read the same to many people, blue and orange don't. The names
    stay, so everything drawn in these colors follows. */
-html[data-color-vision="red-green"] {
+html[data-color-vision="red-green"],
+html[data-color-vision="red-green"] [data-paper] {
   --destructive: oklch(0.55 0.17 45);
   --color-emerald-300: oklch(0.828 0.111 230.318);
   --color-emerald-400: oklch(0.746 0.16 232.661);
@@ -610,48 +621,6 @@ html:not([data-effects="lively"]) .bj-follow-mouse {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--paper-soft);
-}
-
-/* The home page's open book: two pages that sink towards the fold between them. */
-.bj-paper.bj-open-book {
-  background-image:
-    var(--bj-grain),
-    radial-gradient(90% 90% at 0% 0%, rgba(255, 255, 255, 0.45), transparent 60%);
-  background-size: auto, 100% 100%;
-  box-shadow:
-    0 0 0 1px rgba(43, 31, 20, 0.12),
-    0 40px 80px -36px rgba(20, 10, 2, 0.75);
-}
-.bj-open-book-right {
-  border-top: 1px dashed rgba(43, 31, 20, 0.25);
-}
-@media (min-width: 64rem) {
-  .bj-open-book {
-    position: relative;
-  }
-  .bj-open-book::after {
-    content: "";
-    position: absolute;
-    inset: 0 calc(50% - 4rem);
-    pointer-events: none;
-    background: linear-gradient(
-      to right,
-      transparent,
-      rgba(80, 50, 20, 0.07) 30%,
-      rgba(60, 35, 12, 0.24) 49.6%,
-      rgba(43, 25, 8, 0.4) 50%,
-      rgba(60, 35, 12, 0.2) 50.4%,
-      rgba(80, 50, 20, 0.05) 70%,
-      transparent
-    );
-  }
-  .bj-open-book-right {
-    border-top: 0;
-  }
-}
-.bj-paper-button[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: default;
 }
 
 /* ── The guided tour ──

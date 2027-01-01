@@ -5,6 +5,7 @@ import { BookMarked, CloudDownload, HardDrive, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { takeBookToOpen } from "@/features/sessions/lib/justOpened";
 import { cn } from "@/lib/utils";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -93,6 +94,12 @@ export function useShelfBookPicker({
     },
     [convex, onOpen],
   );
+
+  // A room opened from the home page starts with its book on the table.
+  const related = choices?.related;
+  useEffect(() => {
+    if (related && takeBookToOpen(related.id)) void open(related);
+  }, [open, related]);
 
   return { choices, openingId, error, open };
 }

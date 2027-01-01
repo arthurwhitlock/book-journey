@@ -4,12 +4,15 @@ import { useConvex, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   BookCheck,
   BookOpen,
   Check,
   Loader2,
+  LocateFixed,
+  Maximize2,
   MousePointerClick,
   RotateCcw,
   SkipForward,
@@ -45,6 +48,7 @@ import {
   requiredReadingMs,
 } from "../lib/readingPace";
 import { wordKey } from "../lib/wordSelection";
+import { PartSettings } from "./PartSettings";
 import { PresentQueuePanel } from "./PresentQueuePanel";
 import { RelatedShelfBookButton, ShelfBookList, useShelfBookPicker } from "./ShelfBookPicker";
 import { keepOpen, PartItems, PickHint, type TurnAction, TurnBar } from "./TurnBar";
@@ -72,6 +76,17 @@ type SessionReaderProps = {
   bookTitle?: string;
   authorName?: string;
   className?: string;
+  /** Where the room has places for what belongs to the book but isn't on its page. */
+  slots: {
+    /** The one main button, beside the cards. */
+    action: HTMLElement | null;
+    /** The book's tools, in the "Book" sheet. */
+    bookTools: HTMLElement | null;
+    /** How the room reads, in the "Room" sheet. */
+    partSettings: HTMLElement | null;
+  };
+  /** The reader went back to the page, so an open sheet can go away. */
+  onLeaveTools: () => void;
 };
 
 /** How long the host's first page is waited for before the room's first part is set there. */
@@ -102,6 +117,8 @@ export function SessionReader({
   bookTitle,
   authorName,
   className,
+  slots,
+  onLeaveTools,
 }: SessionReaderProps) {
   const reading = useQuery(api.reading.getReadingStateServer, { sessionId });
   const words = useQuery(api.sessionWords.listWordsServer, isParticipant ? { sessionId } : "skip");
@@ -681,6 +698,41 @@ export function SessionReader({
     </>
   );
 
+  const notices = (
+    <>
+      {sharedBook && openedBook && !bookMatches ? (
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs text-foreground"
+        >
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+          The room is reading “{sharedBook.name}”.
+          {canOpenRoomBook ? (
+            <button
+              type="button"
+              className="font-semibold underline underline-offset-2"
+              onClick={() => void openRoomBook()}
+            >
+              Open the room&apos;s book
+            </button>
+          ) : isHostOrMod ? (
+            " Switch the room to this book under Book."
+          ) : (
+            " Open the same file to follow the part."
+          )}
+        </p>
+      ) : null}
+      {/* A PDF's pages come from the host's device, so without the file the room runs out of them. */}
+      {isHostOrMod && !isSessionEnded && openedBook?.inRoom && isPdf ? (
+        <p role="status" className="flex items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs text-foreground">
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+          New pages reach the room from a device that has this PDF. Keep it open on yours, or open it here with Change book.
+        </p>
+      ) : null}
+    </>
+  );
+
+  // In screen share view the cards are out of sight, so the turn stands above the page.
   const sessionBar = (
     <TurnBar
       reader={currentReader ? { name: currentReader.name, isViewer: viewerIsReading } : null}
@@ -707,35 +759,7 @@ export function SessionReader({
           : undefined
       }
     >
-      {sharedBook && openedBook && !bookMatches ? (
-        <p
-          role="status"
-          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 py-1.5 text-xs text-foreground"
-        >
-          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-          The room is reading “{sharedBook.name}”.
-          {canOpenRoomBook ? (
-            <button
-              type="button"
-              className="font-semibold underline underline-offset-2"
-              onClick={() => void openRoomBook()}
-            >
-              Open the room&apos;s book
-            </button>
-          ) : isHostOrMod ? (
-            " Switch the room to this book from the settings menu."
-          ) : (
-            " Open the same file to follow the part."
-          )}
-        </p>
-      ) : null}
-      {/* A PDF's pages come from the host's device, so without the file the room runs out of them. */}
-      {isHostOrMod && !isSessionEnded && openedBook?.inRoom && isPdf ? (
-        <p role="status" className="flex items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 py-1.5 text-xs text-foreground">
-          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-          New pages reach the room from a device that has this PDF. Keep it open on yours, or open it here with Change book.
-        </p>
-      ) : null}
+      {notices}
     </TurnBar>
   );
 
@@ -772,7 +796,7 @@ export function SessionReader({
         ? "Open a PDF or EPUB you have the right to share. The file stays on your device. People in the session see the pages around the part being read, and those are deleted when it ends."
         : "You can still open one of your own and read along.";
   const emptyAction = !canOpenRoomBook ? (
-    <RelatedShelfBookButton picker={shelfPicker} primary />
+    shelfPicker.choices?.related ? <RelatedShelfBookButton picker={shelfPicker} primary /> : null
   ) : (
     <Button
       type="button"
@@ -796,9 +820,108 @@ export function SessionReader({
   );
   const emptyHint = !canOpenRoomBook ? <ShelfBookList picker={shelfPicker} /> : null;
 
+  const changeSetting = (label: string, patch: Omit<Parameters<typeof setSettings>[0], "sessionId">) =>
+    void run(label, () => setSettings({ sessionId, ...patch }), "The setting couldn't change.");
+
+  const mainButton = primaryAction ? (
+    <button
+      type="button"
+      data-turn={viewerIsReading || undefined}
+      disabled={primaryAction.disabled}
+      aria-disabled={primaryAction.locked || undefined}
+      title={primaryAction.locked ? "Read your whole part first" : undefined}
+      onClick={primaryAction.onClick}
+    >
+      {primaryAction.busy ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : null}
+      {primaryAction.label}
+    </button>
+  ) : null;
+
+  const moreTools = (
+    <>
+      {canPick ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy !== null}
+          onClick={() => {
+            setPicking(true);
+            onLeaveTools();
+          }}
+        >
+          <MousePointerClick aria-hidden="true" />
+          Pick where reading starts
+        </Button>
+      ) : null}
+      {canShowTurnView && !showTurnView ? (
+        <Button type="button" size="sm" variant="ghost" onClick={openTurnView}>
+          <Maximize2 aria-hidden="true" />
+          Show the part full screen
+        </Button>
+      ) : null}
+      {canShare && shareLabel ? (
+        <Button type="button" size="sm" disabled={busy !== null} onClick={() => void shareOpenedBook()}>
+          <BookCheck aria-hidden="true" />
+          {busy === "share" ? "Sharing…" : shareLabel}
+        </Button>
+      ) : null}
+    </>
+  );
+
+  const pageFoot = (
+    <>
+      {partLabel ? <span className="hidden text-[13px] text-muted-foreground sm:inline">· part: {partLabel}</span> : null}
+      {focus ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          title="Turn the book to the part being read"
+          onClick={() => setJumpToken((token) => token + 1)}
+        >
+          <LocateFixed aria-hidden="true" />
+          Go to the part
+        </Button>
+      ) : null}
+    </>
+  );
+
   return (
     <>
+    {slots.action && mainButton ? createPortal(mainButton, slots.action) : null}
+    {slots.bookTools && !openedBook
+      ? createPortal(<p>No book is open yet. Once it lies on the table, its chapters and page look are here.</p>, slots.bookTools)
+      : null}
+    {slots.partSettings && showSettings
+      ? createPortal(
+          <PartSettings
+            room={
+              isHostOrMod && sharedBook
+                ? {
+                    isPdf,
+                    size: isPdf ? passageSize : partWords,
+                    blur: Boolean(reading?.focusBlur),
+                    allowFullScreen: allowPartFullScreen,
+                    everyoneFullScreen: showEveryonePartFullScreen,
+                    pace,
+                    disabled: busy !== null,
+                    onSize: changePartSize,
+                    onChange: changeSetting,
+                  }
+                : null
+            }
+            own={
+              hasFocusText
+                ? { isOn: partFullScreenOn, isAllowed: allowPartFullScreen, onChange: changePartFullScreen }
+                : null
+            }
+          />,
+          slots.partSettings,
+        )
+      : null}
     <BookReader
+      table={{ tools: slots.bookTools, moreTools, pageFoot, onLeaveTools }}
       compact
       fill
       className={className}
@@ -811,7 +934,7 @@ export function SessionReader({
       onBookChange={setOpenedBook}
       sessionBar={sessionBar}
       pageOverlay={
-        picking ? <PickHint isPdf={isPdf} onCancel={cancelPick} /> : null
+        picking ? <PickHint isPdf={isPdf} onCancel={cancelPick} /> : notices
       }
       emptyTitle={emptyTitle}
       emptyDescription={emptyDescription}
