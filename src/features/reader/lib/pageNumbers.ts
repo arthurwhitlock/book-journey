@@ -79,6 +79,13 @@ export function marksIn(
     }
     return marks;
   }
+  for (const { element, label } of pageMarks(doc)) add(element, label);
+  return marks;
+}
+
+/** The elements that stand for a printed page number, in reading order. */
+export function pageMarks(doc: Document): { element: Element; label: string }[] {
+  const marks: { element: Element; label: string }[] = [];
   let holder: Element | null = null;
   for (const element of Array.from(doc.querySelectorAll(MARKED))) {
     // <span class="pagenum"><a id="page_2">{2}</a></span> is one mark.
@@ -86,7 +93,7 @@ export function marksIn(
     const label = pageLabelOf(element);
     if (!label) continue;
     holder = element;
-    add(element, label);
+    marks.push({ element, label });
   }
   return marks;
 }
@@ -153,6 +160,28 @@ function rising(marks: readonly PageMark[]): PageMark[] {
   const run: PageMark[] = [];
   for (let index = tails.at(-1) ?? -1; index >= 0; index = before[index]!) run.push(marks[index]!);
   return run.reverse();
+}
+
+/** How many letters a well filled page of the printing holds; most pages hold no more. */
+export function fullPageLetters({ starts }: BookPages): number {
+  const sizes = starts
+    .slice(1)
+    .map(({ at }, index) => at - starts[index]!.at)
+    .sort((a, b) => a - b);
+  return sizes[Math.floor(sizes.length * 0.9)] ?? LETTERS_PER_PAGE;
+}
+
+/**
+ * The text size at which a full printed page fills a screen of this size, as a factor of
+ * 16 px letters. It assumes the reader's own line height and a book's usual letter width.
+ */
+export function printedPageScale(width: number, height: number, letters: number): number {
+  const LETTER_WIDTH = 0.45;
+  const LINE_HEIGHT = 1.5;
+  // Short lines at the end of paragraphs leave part of the page empty.
+  const FILLED = 0.8;
+  const size = Math.sqrt((width * height * FILLED) / (letters * LETTER_WIDTH * LINE_HEIGHT));
+  return Math.min(24, Math.max(11, size)) / 16;
 }
 
 /** `count` pages of the same length, from the letter where the first chapter starts to the end. */

@@ -3,12 +3,12 @@
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { Book, Contents, Rendition } from "epubjs";
 
-import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
+import { BOOK_LAYOUT_CSS, fitChapter, PAGE_MARKS, PAGE_START_ATTR, stylesheetReader, TEXT_SCALE_VAR } from "../lib/bookLayout";
 import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
 import { chapterFile, chapterName, chapterOnPage, chaptersOfBlocks } from "../lib/chapters";
 import { EpubPlace, type RelocatedLocation } from "../lib/epubPlace";
 import { letterAt, measureBook, type MeasuredBook, pagesOf, placeOfLetter } from "../lib/measureBook";
-import { type BookPages, pageAt, type PageStart, startOfPage } from "../lib/pageNumbers";
+import { type BookPages, fullPageLetters, pageAt, type PageStart, printedPageScale, startOfPage } from "../lib/pageNumbers";
 import {
   blockText,
   findTextBlocks,
@@ -219,12 +219,25 @@ function flattenToc(items: TocItem[], depth = 0): (TocItem & { depth: number })[
 
 const PAGE_STYLE_KEY = "bj-theme";
 
+/** Each printed page opens a new screen. The number itself stands at the foot of the page. */
+const PRINTED_PAGES_CSS = `
+[${PAGE_START_ATTR}] {
+  display: block !important; position: static !important; break-before: column !important;
+  height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
+  font-size: 0 !important; line-height: 0 !important; text-indent: 0 !important; overflow: hidden !important;
+}
+body { line-height: 1.5 !important; }
+`;
+
+/** What the text size is a factor of, in px. */
+const BASE_LETTER = 16 * 1.12;
+
 /**
  * The page colours and text size as one stylesheet. Each chapter gets a single style element that is
  * replaced on every change. epub.js themes add one sheet per theme and never remove the
  * old one, so switching back and forth left an earlier theme in charge.
  */
-function pageCss(theme: ReaderTheme, scale: number) {
+function pageCss(theme: ReaderTheme, scale: number, printed: boolean) {
   const colors = READER_THEME_COLORS[theme];
   const selection = theme === "contrast" ? "#ffff00" : "#b4c6ff";
   return `
@@ -247,19 +260,19 @@ p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption
 p, li, blockquote, div { orphans: 1 !important; widows: 1 !important; }
 a, a * { color: ${colors.link} !important; }
 ::selection { background: ${selection}; color: #000; }
-`;
+${printed ? PRINTED_PAGES_CSS : ""}`;
 }
 
-function applyPageCss(contents: Contents, theme: ReaderTheme, scale: number) {
-  contents.addStylesheetCss(pageCss(theme, scale), PAGE_STYLE_KEY);
+function applyPageCss(contents: Contents, theme: ReaderTheme, scale: number, printed: boolean) {
+  contents.addStylesheetCss(pageCss(theme, scale, printed), PAGE_STYLE_KEY);
 }
 
 /**
  * The same stylesheet inside a chapter's own source. epub.js works out where a spot is
  * before it lets us style the chapter, so a style added later moved every page.
  */
-function withPageCss(chapter: string, theme: ReaderTheme, scale: number) {
-  const style = `<style id="epubjs-inserted-css-${PAGE_STYLE_KEY}">${pageCss(theme, scale)}</style>`;
+function withPageCss(chapter: string, theme: ReaderTheme, scale: number, printed: boolean) {
+  const style = `<style id="epubjs-inserted-css-${PAGE_STYLE_KEY}">${pageCss(theme, scale, printed)}</style>`;
   return chapter.replace(/<\/(?:\w+:)?head>/i, (end) => style + end);
 }
 
@@ -392,6 +405,7 @@ export function EpubView({
   onWordSelected,
   onChapters,
   copyPages = null,
+  printedPages = false,
   onPages,
   onFocusText,
   picking = false,
@@ -439,6 +453,17 @@ export function EpubView({
   }, [picking, onPick, onPickCancel]);
   const themeRef = useRef(theme);
   const scaleRef = useRef(scale);
+  const printedRef = useRef(printedPages);
+  /** True while screens start where printed pages do: asked for, and the file knows them. */
+  const printing = () => printedRef.current && pagesRef.current?.source === "printed";
+  /** The reader's text size, or in printed pages that size times the one at which a page fits. */
+  const textScale = () => {
+    const pages = pagesRef.current;
+    if (!pages || !printing()) return scaleRef.current;
+    const { width, height } = sizeRef.current;
+    const pageWidth = layoutRef.current === "spread" && width >= SPREAD_MIN_WIDTH ? width / 2 - 40 : width - 30;
+    return scaleRef.current * printedPageScale(pageWidth, height, fullPageLetters(pages)) * (16 / BASE_LETTER);
+  };
   const layoutRef = useRef(layout);
   const motionRef = useRef({ pageAnimation, reducedMotion });
   const turningRef = useRef(false);
@@ -669,6 +694,7 @@ export function EpubView({
       return;
     }
     playReaderSound("turn");
+    wantedPageRef.current = null;
     const move = () => {
       placeRef.current?.turned();
       lastTurnRef.current = { direction, at: Date.now(), skips: 0 };
@@ -767,8 +793,11 @@ export function EpubView({
     }
     placeRef.current?.layOutAgain((place) => {
       spread();
+      if (printing()) styleDrawn(true);
       return rendition.display(place);
     });
+    // printing and styleDrawn only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, isReady]);
 
   useEffect(() => {
@@ -824,7 +853,7 @@ export function EpubView({
 
         // Number the paragraphs of every chapter as it is drawn, and mark the current part.
         rendition.hooks.content.register((contents: Contents) => {
-          applyPageCss(contents, themeRef.current, scaleRef.current);
+          applyPageCss(contents, themeRef.current, textScale(), printing());
           applyFocus(contents);
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
@@ -869,15 +898,29 @@ export function EpubView({
             const pages = pagesRef.current;
             const from = letterAt(measured, spots.start);
             const to = Math.max(from, letterAt(measured, spots.end));
+            // On the way to a page epub.js also reports the ones before it.
             const wanted = wantedPageRef.current;
-            if (wanted && (wanted.at < from || wanted.at > to)) wantedPageRef.current = null;
-            const page = pages ? (wantedPageRef.current ?? pageAt(pages, from)) : null;
+            const page = !pages ? null : wanted && wanted.at >= from && wanted.at <= to ? wanted : pageAt(pages, from);
             const facing = pages ? pageAt(pages, Math.max(from, to - 1)) : null;
             // epub.js shows two pages only when they fit.
             const two = layoutRef.current === "spread" && sizeRef.current.width >= SPREAD_MIN_WIDTH;
-            setFolio(page || facing ? { left: page?.label ?? "", right: two ? (facing?.label ?? "") : null } : null);
             const number = Number(page?.label);
-            if (pages && page) parts.push(number ? `Page ${number} of ${pages.last}` : `Page ${page.label}`);
+            // A wide screen holds more than one printed page.
+            const until = Number(facing?.label);
+            const several = number > 0 && until > number;
+            setFolio(
+              page || facing
+                ? {
+                    left: several && !two ? `${number}–${until}` : (page?.label ?? ""),
+                    right: two ? (facing?.label ?? "") : null,
+                  }
+                : null,
+            );
+            if (pages && page) {
+              parts.push(
+                !number ? `Page ${page.label}` : `${several ? `Pages ${number}–${until}` : `Page ${number}`} of ${pages.last}`,
+              );
+            }
             onStatusRef.current({
               label: parts.join(" · "),
               page: number || undefined,
@@ -951,7 +994,7 @@ export function EpubView({
           const ownFixedPage = section.properties?.includes("rendition:layout-pre-paginated");
           const chapter =
             fixedPages || ownFixedPage ? section.output : await fitChapter(section.output, readStylesheet);
-          section.output = withPageCss(chapter, themeRef.current, scaleRef.current);
+          section.output = withPageCss(chapter, themeRef.current, textScale(), printing());
         });
 
         // epub.js reads page numbers from that same contents file while it reports the reading
@@ -1002,6 +1045,7 @@ export function EpubView({
               if (measured && measured.length >= MIN_LETTERS) {
                 measuredRef.current = measured;
                 pagesRef.current = pagesOf(measured, copyPagesRef.current);
+                if (printing()) restyle();
                 onPagesRef.current?.({ printed: measured.printed?.last ?? null, estimate: measured.estimate });
               } else {
                 // A book of pictures: epub.js divides it up by itself.
@@ -1042,9 +1086,39 @@ export function EpubView({
     copyPagesRef.current = copyPages;
     wantedPageRef.current = null;
     if (!measuredRef.current) return;
+    const before = printing();
     pagesRef.current = pagesOf(measuredRef.current, copyPages);
+    if (before !== printing()) restyle();
     void renditionRef.current?.reportLocation();
+    // restyle and printing only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [copyPages]);
+
+  useEffect(() => {
+    if (printedRef.current === printedPages) return;
+    printedRef.current = printedPages;
+    if (pagesRef.current?.source === "printed") restyle();
+    // restyle only reads refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printedPages]);
+
+  /** Lays the drawn chapters out again with the styles as they are now, on the same spot. */
+  function restyle() {
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+    placeRef.current?.layOutAgain((place) => {
+      styleDrawn(true);
+      return rendition.display(place);
+    });
+  }
+
+  function styleDrawn(resized: boolean) {
+    for (const contents of renditionRef.current?.getContents() as unknown as Contents[]) {
+      applyPageCss(contents, themeRef.current, textScale(), printing());
+      // The chapter got longer or shorter; epub.js would notice a moment too late.
+      if (resized) (contents as unknown as { resizeCheck: () => void }).resizeCheck();
+    }
+  }
 
   useEffect(() => {
     if (themeRef.current === theme && scaleRef.current === scale) return;
@@ -1053,21 +1127,13 @@ export function EpubView({
     scaleRef.current = scale;
     const rendition = renditionRef.current;
     if (!rendition) return;
-    const apply = () => {
-      for (const contents of rendition.getContents() as unknown as Contents[]) {
-        applyPageCss(contents, theme, scale);
-        // The chapter got longer or shorter; epub.js would notice a moment too late.
-        if (resized) (contents as unknown as { resizeCheck: () => void }).resizeCheck();
-      }
-    };
     if (!resized || !isReady) {
-      apply();
+      styleDrawn(resized);
       return;
     }
-    placeRef.current?.layOutAgain((place) => {
-      apply();
-      return rendition.display(place);
-    });
+    restyle();
+    // restyle and styleDrawn only read refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme, scale, isReady]);
 
   // A chapter's paragraphs, read from the file itself (same on every device). Pages about
@@ -1331,7 +1397,10 @@ export function EpubView({
         const resizable = rendition as unknown as {
           resize: (width: number, height: number, place?: string) => void;
         };
-        placeRef.current?.layOutAgain((place) => resizable.resize(width, height, place));
+        placeRef.current?.layOutAgain((place) => {
+          if (printing()) styleDrawn(false);
+          return resizable.resize(width, height, place);
+        });
       }, 150);
     });
     observer.observe(host);
@@ -1348,6 +1417,7 @@ export function EpubView({
       prev: () => turn(-1),
       goToChapter: (href: string) => {
         wantedChapterRef.current = href;
+        wantedPageRef.current = null;
         void placeRef.current?.goTo(href);
       },
       goToPage: (page: number) => {
@@ -1359,6 +1429,7 @@ export function EpubView({
       },
       goToProgress: (progress: number) => {
         const measured = measuredRef.current;
+        wantedPageRef.current = null;
         if (measured) {
           jumpToLetter(Math.min(measured.length - 1, Math.max(0, Math.round(progress * measured.length))));
           return;
@@ -1454,7 +1525,10 @@ export function EpubView({
                 layout === "spread"
                 ? "mx-auto h-full w-full max-w-[1800px] overflow-hidden px-6 py-4 sm:px-10"
                 : "mx-auto h-full w-full max-w-4xl overflow-hidden px-6 py-4"
-              : "h-full w-full overflow-hidden px-3 py-2 sm:px-6"
+              : `mx-auto h-full w-full overflow-hidden px-3 py-2 sm:px-6 ${
+                  // A printed page is taller than it is wide.
+                  !folio || !printedPages ? "" : layout === "spread" ? "max-w-[76rem]" : "max-w-[40rem]"
+                }`
           }
         />
       </div>

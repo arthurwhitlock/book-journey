@@ -14,23 +14,29 @@ import { saveLibraryFile } from "../lib/readerStorage";
 import { fetchFreeBook } from "../lib/freeBook";
 import { downloadBook } from "../lib/roomBook";
 import { findOwnCopy, loadOrDownloadLibraryFile } from "../lib/serverBookFile";
-import type { BookReaderHandle } from "./BookReader";
+import type { BookReaderHandle, BookReaderProps } from "./BookReader";
 import { SoloBook } from "./SoloBook";
+
+type StartAt = Pick<BookReaderProps, "startPage" | "startInPrintedPages">;
 
 /**
  * The reader on its own page. `?session=` opens that session's book to read alone;
  * `?book=` opens a book from My Books with the file kept on this device.
- * `?free=` opens a Free book by its Project Gutenberg number, and `&page=` turns to a page.
+ * `?free=` opens a Free book by its Project Gutenberg number, `&page=` turns to a page,
+ * and `&pages=printed` shows one printed page at a time.
  */
 export function SoloReader() {
   const params = useSearchParams();
   const sessionId = params.get("session");
   const bookId = params.get("book");
   const freeId = params.get("free");
-  const page = Number(params.get("page")) || undefined;
+  const start = {
+    startPage: Number(params.get("page")) || undefined,
+    startInPrintedPages: params.get("pages") === "printed",
+  };
   if (sessionId) return <SessionBookReader key={sessionId} sessionId={sessionId as Id<"sessions">} />;
-  if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} startPage={page} />;
-  if (freeId && /^\d{1,6}$/.test(freeId)) return <FreeBookReader key={freeId} gutenbergId={freeId} startPage={page} />;
+  if (bookId) return <LibraryBookReader key={bookId} bookId={bookId} {...start} />;
+  if (freeId && /^\d{1,6}$/.test(freeId)) return <FreeBookReader key={freeId} gutenbergId={freeId} {...start} />;
   return <SoloBook reopensLastBook />;
 }
 
@@ -38,7 +44,7 @@ export function SoloReader() {
  * A book from My Books. Its file lives on this device; the first file opened here for
  * it is kept with the book, so next time it opens by itself.
  */
-function LibraryBookReader({ bookId, startPage }: { bookId: string; startPage?: number }) {
+function LibraryBookReader({ bookId, ...start }: { bookId: string } & StartAt) {
   const { isAuthenticated, isLoading: authLoading } = useConvexAuth();
   const convex = useConvex();
   const books = useQuery(api.books.listMyBooksServer, isAuthenticated ? {} : "skip");
@@ -101,7 +107,7 @@ function LibraryBookReader({ bookId, startPage }: { bookId: string; startPage?: 
     <SoloBook
       readerRef={readerRef}
       onBookChange={keepOpenedFile}
-      startPage={startPage}
+      {...start}
       emptyTitle={
         state === "opening" ? "Opening the book…" : title ? `Read “${title}”` : "Open a book from My Books"
       }
@@ -115,7 +121,7 @@ function LibraryBookReader({ bookId, startPage }: { bookId: string; startPage?: 
 }
 
 /** A Free book, read without putting it on a shelf first. Its place is kept on this device. */
-function FreeBookReader({ gutenbergId, startPage }: { gutenbergId: string; startPage?: number }) {
+function FreeBookReader({ gutenbergId, ...start }: { gutenbergId: string } & StartAt) {
   const readerRef = useRef<BookReaderHandle | null>(null);
   const [state, setState] = useState<"opening" | "open" | "error">("opening");
   const open = useCallback(() => {
@@ -132,7 +138,7 @@ function FreeBookReader({ gutenbergId, startPage }: { gutenbergId: string; start
   return (
     <SoloBook
       readerRef={readerRef}
-      startPage={startPage}
+      {...start}
       emptyTitle={
         state === "opening" ? "Opening the book…" : state === "error" ? "This book couldn't be fetched" : undefined
       }

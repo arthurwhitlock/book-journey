@@ -229,6 +229,8 @@ export type ReaderPrefs = {
   highlightStrength: HighlightStrength;
   /** Two pages side by side on wide screens. */
   layout: PageLayout;
+  /** Where the file knows its printed pages: start each screen where a printed page starts. */
+  printedPages: boolean;
   /** Slide the page when it turns. */
   pageAnimation: boolean;
   /** Short sounds when a page turns or a setting changes. */
@@ -242,6 +244,7 @@ export const DEFAULT_PREFS: ReaderPrefs = {
   visionHighlights: {},
   highlightStrength: "medium",
   layout: "single",
+  printedPages: false,
   pageAnimation: true,
   sounds: true,
 };
@@ -349,8 +352,9 @@ export function loadPrefs(): ReaderPrefs {
     const layout: PageLayout = parsed.layout === "spread" ? "spread" : "single";
     const pageAnimation =
       typeof parsed.pageAnimation === "boolean" ? parsed.pageAnimation : DEFAULT_PREFS.pageAnimation;
+    const printedPages = parsed.printedPages === true;
     const sounds = typeof parsed.sounds === "boolean" ? parsed.sounds : DEFAULT_PREFS.sounds;
-    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, pageAnimation, sounds };
+    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, printedPages, pageAnimation, sounds };
   } catch {
     return DEFAULT_PREFS;
   }

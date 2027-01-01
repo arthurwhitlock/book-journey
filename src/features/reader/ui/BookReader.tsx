@@ -179,6 +179,8 @@ export type BookReaderProps = {
   readAloud?: boolean;
   /** EPUB: turn to this page once, when the book's pages are known. */
   startPage?: number;
+  /** Open in printed pages this time, whatever the reader's own setting is. */
+  startInPrintedPages?: boolean;
   /** One more button in the top bar, before screen share view. */
   toolbarAction?: ReactNode;
   /** The pages of the room's book, for someone without its file. They change as the room reads on. */
@@ -232,6 +234,7 @@ export function BookReader({
   sidePanelCount,
   readAloud = false,
   startPage,
+  startInPrintedPages = false,
   toolbarAction,
   roomPages,
 }: BookReaderProps) {
@@ -371,9 +374,10 @@ export function BookReader({
   }, [settingsOpen, searchOpen, setSearchOpen]);
 
   useEffect(() => {
-    setPrefs(loadPrefs());
+    const own = loadPrefs();
+    setPrefs(startInPrintedPages ? { ...own, printedPages: true } : own);
     void loadLastBook().then((stored) => setLastBook(stored));
-  }, []);
+  }, [startInPrintedPages]);
 
   const [colorVision] = useRootSetting(COLOR_VISION);
   const highlight = highlightFor(prefs, colorVision);
@@ -913,6 +917,8 @@ export function BookReader({
             <PageNumbersSetting
               key={book.key}
               pages={pages}
+              printedPages={prefs.printedPages}
+              onPrintedPages={(on) => changePref({ printedPages: on })}
               copyPages={copyPages}
               onCopyPages={(count) => {
                 setCopyPages(count);
@@ -1183,6 +1189,7 @@ export function BookReader({
             onWordSelected={selectWord}
             onChapters={setChapters}
             copyPages={copyPages}
+            printedPages={prefs.printedPages}
             onPages={setPages}
             onFocusText={onFocusText}
             picking={picking}

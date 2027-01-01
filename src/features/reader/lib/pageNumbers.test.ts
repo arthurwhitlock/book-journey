@@ -2,7 +2,17 @@
 import { describe, expect, test } from "vitest";
 
 import { letterAt, type MeasuredBook, pagesOf, placeOfLetter } from "./measureBook";
-import { evenPages, firstChapter, marksIn, pageAt, pageLabelOf, printedPages, startOfPage } from "./pageNumbers";
+import {
+  evenPages,
+  firstChapter,
+  fullPageLetters,
+  marksIn,
+  pageAt,
+  pageLabelOf,
+  printedPages,
+  printedPageScale,
+  startOfPage,
+} from "./pageNumbers";
 import { findTextBlocks, flatText } from "./passage";
 
 const TEXT = "word ".repeat(40);
@@ -98,6 +108,27 @@ describe("pages without marks", () => {
     expect(firstChapter(["Cover", "Preface", "List of Illustrations", "Chapter I.", "Chapter II."])).toBe(3);
     expect(firstChapter(["Introduction", "I", "II"])).toBe(1);
     expect(firstChapter(["In the Beginning", "Later"])).toBe(-1);
+  });
+});
+
+describe("one printed page at a time", () => {
+  const pages = printedPages(
+    Array.from({ length: 100 }, (_, index) => ({ label: String(index + 1), at: index * 1450 })),
+    [],
+    145_000,
+  )!;
+
+  test("sizes the letters so a full page fits the screen, and never too small to read", () => {
+    const letters = fullPageLetters(pages);
+    expect(letters).toBe(1450);
+    const desktop = printedPageScale(600, 640, letters);
+    const phone = printedPageScale(340, 560, letters);
+    expect(desktop).toBeGreaterThan(phone);
+    expect(phone * 16).toBeGreaterThanOrEqual(11);
+    // The text a page holds at that size takes less room than the screen has.
+    const size = phone * 16;
+    const lines = Math.ceil((letters * size * 0.45) / 340);
+    expect(lines * size * 1.5).toBeLessThan(560);
   });
 });
 

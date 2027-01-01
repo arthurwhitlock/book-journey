@@ -127,6 +127,8 @@ export type ReaderViewProps = {
   onWordSelected?: (selection: SelectedWord | null) => void;
   /** EPUB: how many pages this reader's printed copy has, when they said so. */
   copyPages?: number | null;
+  /** EPUB: start each screen where a printed page starts, and size the text so that page fits. */
+  printedPages?: boolean;
   /** EPUB: what is known about the book's pages, once its text is measured. */
   onPages?: (pages: PagesInfo | null) => void;
   /** EPUB: the table of contents, once the book has one. */

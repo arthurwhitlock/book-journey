@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { PagesInfo } from "../lib/measureBook";
+import { Switch } from "@/components/ui/switch";
 import { MAX_COPY_PAGES } from "../lib/pageNumbers";
 
 /**
@@ -12,14 +13,20 @@ import { MAX_COPY_PAGES } from "../lib/pageNumbers";
  */
 export function PageNumbersSetting({
   pages,
+  printedPages,
+  onPrintedPages,
   copyPages,
   onCopyPages,
 }: {
   pages: PagesInfo;
+  /** Screens start where the printed pages do. */
+  printedPages: boolean;
+  onPrintedPages: (on: boolean) => void;
   copyPages: number | null;
   onCopyPages: (pages: number | null) => void;
 }) {
   const inputId = useId();
+  const switchId = useId();
   const [typed, setTyped] = useState(copyPages ? String(copyPages) : "");
   const wanted = Number(typed);
   const fits = Number.isInteger(wanted) && wanted > 0 && wanted <= MAX_COPY_PAGES;
@@ -36,6 +43,14 @@ export function PageNumbersSetting({
       }}
     >
       <p className="text-sm">{copyPages ? `Counted like your copy (${copyPages} pages).` : `Counted from ${own}.`}</p>
+      {pages.printed && !copyPages ? (
+        <div className="flex items-center justify-between gap-4">
+          <label htmlFor={switchId} className="text-sm">
+            One printed page at a time
+          </label>
+          <Switch id={switchId} checked={printedPages} onCheckedChange={onPrintedPages} />
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
         <label htmlFor={inputId} className="text-sm">
           My copy has
