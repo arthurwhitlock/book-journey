@@ -32,7 +32,7 @@ import { CreateSessionModal } from "@/features/sessions/ui/CreateSessionModal";
 import { useThemeGlow } from "@/hooks/useThemeGlow";
 import { cn } from "@/lib/utils";
 import { seedOf, useMyBooks } from "../hooks/useMyBooks";
-import { describeSession, fileNoteOf, liveHeadingOf, sessionActionLabel, sharedRoomOf, type MyBook } from "../lib/myBooks";
+import { describeSession, fileNoteOf, liveHeadingOf, sessionActionLabel, freeRoomOf, type MyBook } from "../lib/myBooks";
 import { splitShelves } from "../lib/shelfLayout";
 import { AddBookDialog } from "./AddBookDialog";
 import { EditBookForm } from "./SessionNotebook";
@@ -61,7 +61,7 @@ type RowActions = {
 function BookRow({ book, className, actions }: { book: MyBook; className?: string; actions: RowActions }) {
   const { itemShadow } = useThemeGlow();
   const hasFile = actions.hasFile(book);
-  const canRead = hasFile || Boolean(sharedRoomOf(book));
+  const canRead = hasFile || Boolean(freeRoomOf(book));
   const live = book.sessions.filter((s) => s.live);
   const liveHeading = liveHeadingOf(book);
   const fileNote = fileNoteOf(book, hasFile);

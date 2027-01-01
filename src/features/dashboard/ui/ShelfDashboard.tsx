@@ -23,9 +23,9 @@ import {
   startRoomAmbience,
   stopRoomAmbience,
 } from "../lib/roomSounds";
-import { forgetBookInside, loadBookInside, loadBookRest, titlesMatch, type BookInsideText } from "../lib/bookInside";
+import { forgetBookInside, loadBookInside, loadBookRest, roomBookInside, titlesMatch, type BookInsideText } from "../lib/bookInside";
 import { seedOf, useMyBooks, type BookDetails } from "../hooks/useMyBooks";
-import { fileNoteOf, liveHeadingOf, sharedRoomOf, type MyBook } from "../lib/myBooks";
+import { fileNoteOf, freeRoomOf, liveHeadingOf, sharedRoomOf, type MyBook } from "../lib/myBooks";
 import { ADD_ITEM, BOOK_PREFIX, placeBooks, shelfItemOf } from "../lib/shelfLayout";
 import type { ShelfBookItem, ShelfDetail, ShelfId, ShelfInside, ShelfZoom } from "../three/ShelfStage";
 import { layoutInsidePages } from "../three/shelfTextures";
@@ -221,12 +221,12 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
     const room = sharedRoomOf(selectedBook);
     return room?.format ? { kind: "session", sessionId: room.id, format: room.format, passage: room.passage } : null;
   }, [selectedBook, hasFile]);
-  const canRead = insideSource !== null;
+  // Reading it alone takes the whole book; most rooms only give the pages they are at.
+  const canRead = insideSource?.kind === "local" || Boolean(selectedBook && freeRoomOf(selectedBook));
 
-  const roomFileUrl = useQuery(
-    api.reading.getSharedBookUrlServer,
-    insideSource?.kind === "session" ? { sessionId: insideSource.sessionId as Id<"sessions"> } : "skip",
-  );
+  const roomArgs = insideSource?.kind === "session" ? { sessionId: insideSource.sessionId as Id<"sessions"> } : "skip";
+  const roomFileUrl = useQuery(api.roomBook.getFreeBookUrlServer, roomArgs);
+  const roomPages = useQuery(api.roomBook.getRoomPagesServer, roomArgs);
   const [localUrl, setLocalUrl] = useState<{ id: string; url: string; format: "epub" | "pdf" } | null>(null);
   const localId = insideSource?.kind === "local" ? insideSource.libraryId : null;
   const selectedServerFile = selectedBook ? { file: selectedBook.file, hasServerFile: selectedBook.hasServerFile } : null;
@@ -270,9 +270,18 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
   const [insideText, setInsideText] = useState<{ key: string; text: BookInsideText | null; failed: boolean } | null>(
     null,
   );
-  const insideKey = fileUrl && fileFormat ? `${fileUrl}|${passageKey}` : "";
+  // Without a file, a room's book still has the pages the group is at.
+  const pagesKey = roomPages ? `${roomPages.roomBookId}:${roomPages.from}:${roomPages.to}` : "";
+  const roomPagesRef = useRef(roomPages);
+  roomPagesRef.current = roomPages;
+  const insideKey = fileUrl && fileFormat ? `${fileUrl}|${passageKey}` : pagesKey && `${pagesKey}|${passageKey}`;
   useEffect(() => {
-    if (!insideKey || !fileUrl || !fileFormat) return;
+    if (!insideKey) return;
+    if (!fileUrl || !fileFormat) {
+      const pages = roomPagesRef.current;
+      if (pages) setInsideText({ key: insideKey, text: roomBookInside(pages, passage), failed: false });
+      return;
+    }
     let cancelled = false;
     loadBookInside(fileUrl, fileFormat, passage)
       .then((text) => {
@@ -332,7 +341,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
       ]);
       return { pages: about.pages, first: 0 };
     }
-    if (fileUrl === null) return { pages: [], first: 0, note: ["The book file isn't", "shared right now."] };
+    if (fileUrl === null && roomPages === null) return { pages: [], first: 0, note: ["The book isn't", "shared right now."] };
     const ready = insideText && insideText.key === insideKey ? insideText : null;
     if (!ready) return { pages: [], first: 0, note: ["Opening the book…"] };
     if (ready.failed || !ready.text || ready.text.paragraphs.length === 0) {
@@ -351,7 +360,7 @@ export function ShelfDashboard({ isGuest }: { onUseList?: () => void; isGuest: b
         : ready.text.paragraphs,
     );
     return { pages: laid.pages, first: laid.firstCurrentPage };
-  }, [selectedId, selectedBook, sourceKind, synopsis, insideText, insideKey, fileUrl]);
+  }, [selectedId, selectedBook, sourceKind, synopsis, insideText, insideKey, fileUrl, roomPages]);
 
   const insidePages = useMemo(() => {
     if (!insideLayout) return null;

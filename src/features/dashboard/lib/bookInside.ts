@@ -2,6 +2,8 @@
 
 import type { FocusPassage } from "@/features/reader/lib/passage";
 import { findTextBlocks, isClutterSection } from "@/features/reader/lib/passage";
+import { openPdf as openPdfData } from "@/features/reader/lib/pdfJs";
+import { type RoomPages, roomParagraphs } from "@/features/reader/lib/roomPages";
 
 /**
  * What is written inside a book on the dashboard shelf: the real text of the
@@ -66,6 +68,16 @@ export function loadBookInside(
     cache.set(key, pending);
   }
   return pending;
+}
+
+/** What is written in the pages of a room's book that the viewer can see: the ones around the part. */
+export function roomBookInside(pages: RoomPages["pages"], passage: FocusPassage | null | undefined): BookInsideText {
+  const paragraphs = roomParagraphs(pages).map(({ section, block, text, heading }) => ({
+    text,
+    heading,
+    current: Boolean(passage && section === passage.section && block >= passage.start && block <= passage.end),
+  }));
+  return { paragraphs, where: passage ? "Where the group is reading" : "From the beginning", next: null };
 }
 
 /** Lets go of a book's text once its file link is no longer used. */
@@ -220,23 +232,10 @@ async function loadEpub(url: string, passage: FocusPassage | null | undefined): 
   }
 }
 
-type PdfJs = typeof import("pdfjs-dist");
-let pdfJsPromise: Promise<PdfJs> | null = null;
-function loadPdfJs(): Promise<PdfJs> {
-  if (!pdfJsPromise) {
-    pdfJsPromise = import("pdfjs-dist").then((pdfjs) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      return pdfjs;
-    });
-  }
-  return pdfJsPromise;
-}
-
 type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 
 async function openPdf(url: string): Promise<PdfDoc> {
-  const [pdfjs, data] = await Promise.all([loadPdfJs(), fetchBytes(url)]);
-  return await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  return await openPdfData(await fetchBytes(url));
 }
 
 async function pdfPageParagraphs(

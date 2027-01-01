@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 
 import {
   highlightOutline,
@@ -10,29 +10,14 @@ import {
   savePosition,
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
+import { openPdf } from "../lib/pdfJs";
 import { playReaderSound } from "../lib/readerSounds";
+import { type PdfSource, roomPdf } from "../lib/roomPdf";
 import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
 import { type FoundPlace, MAX_FOUND_PLACES, type ReaderViewProps } from "./types";
 
-type PdfJs = typeof import("pdfjs-dist");
-
-let pdfJsPromise: Promise<PdfJs> | null = null;
-
-function loadPdfJs(): Promise<PdfJs> {
-  if (!pdfJsPromise) {
-    pdfJsPromise = import("pdfjs-dist").then((pdfjs) => {
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-        "pdfjs-dist/build/pdf.worker.min.mjs",
-        import.meta.url,
-      ).toString();
-      return pdfjs;
-    });
-  }
-  return pdfJsPromise;
-}
-
 /** A page's text as it is printed, line by line. */
-async function printedText(doc: PDFDocumentProxy, number: number) {
+async function printedText(doc: PdfSource, number: number) {
   const { items } = await (await doc.getPage(number)).getTextContent();
   return items.map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : "") : "")).join("");
 }
@@ -60,6 +45,8 @@ export function PdfView({
   picking = false,
   onPick,
   onPickCancel,
+  roomPages,
+  onEdge,
 }: ReaderViewProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -67,7 +54,7 @@ export function PdfView({
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
   // Which way the last turn went, so the page slides the right way. 0 = a jump.
   const turnDirectionRef = useRef<-1 | 0 | 1>(0);
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+  const [doc, setDoc] = useState<PdfSource | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [pageText, setPageText] = useState("");
@@ -97,19 +84,29 @@ export function PdfView({
     onFocusTextRef.current = onFocusText;
   }, [onStatus, onError, onFocusNormalized, onFocusText]);
 
+  // A room's book: only the pages around the part are here, and they change as it moves on.
+  const inRoom = Boolean(roomPages);
+  const roomSource = useMemo(
+    () => (roomPages?.pages.format === "pdf" ? roomPdf(roomPages.pages, roomPages.look.pageCount) : null),
+    [roomPages],
+  );
+  useEffect(() => {
+    if (!roomSource?.range) return;
+    const { from, to } = roomSource.range;
+    setDoc(roomSource);
+    printedRef.current = new Map();
+    setPageNumber((page) => Math.min(to, Math.max(from, page)));
+  }, [roomSource]);
+
   // Load the document
   useEffect(() => {
+    if (inRoom) return;
     let cancelled = false;
     let loaded: PDFDocumentProxy | null = null;
 
     void (async () => {
       try {
-        const pdfjs = await loadPdfJs();
-        // pdf.js takes ownership of the buffer it gets, so hand it a copy.
-        const task = pdfjs.getDocument({
-          data: new Uint8Array(data.slice(0)),
-        });
-        loaded = await task.promise;
+        loaded = await openPdf(data);
         if (cancelled) {
           void loaded.destroy();
           return;
@@ -118,7 +115,8 @@ export function PdfView({
         const start =
           Number.isFinite(saved) && saved >= 1 && saved <= loaded.numPages ? saved : 1;
         setPageNumber(start);
-        setDoc(loaded);
+        // pdf.js has all of PdfSource; its own types only take the viewports it made itself.
+        setDoc(loaded as unknown as PdfSource);
       } catch (error) {
         if (!cancelled) {
           const name = error instanceof Error ? error.name : "";
@@ -141,7 +139,7 @@ export function PdfView({
       lastPageRef.current = null;
       if (loaded) void loaded.destroy();
     };
-  }, [data, bookKey]);
+  }, [data, bookKey, inRoom]);
 
   // Track the frame size so the page always fits
   useEffect(() => {
@@ -170,7 +168,7 @@ export function PdfView({
     if (!doc || !leftCanvas || frameSize.width === 0) return;
 
     let cancelled = false;
-    const tasks: RenderTask[] = [];
+    const tasks: { cancel: () => void }[] = [];
     const shown = rightPage ? [leftPage, rightPage] : [leftPage];
 
     async function draw(number: number, canvas: HTMLCanvasElement) {
@@ -278,7 +276,7 @@ export function PdfView({
   // Report status and remember the page
   useEffect(() => {
     if (!doc) return;
-    savePosition(bookKey, String(pageNumber));
+    if (!inRoom) savePosition(bookKey, String(pageNumber));
     const last = rightPage ?? leftPage;
     onStatusRef.current({
       label: rightPage
@@ -288,7 +286,7 @@ export function PdfView({
       pageCount: doc.numPages,
       progress: doc.numPages > 1 ? (last - 1) / (doc.numPages - 1) : 1,
     });
-  }, [doc, pageNumber, leftPage, rightPage, bookKey]);
+  }, [doc, pageNumber, leftPage, rightPage, bookKey, inRoom]);
 
   // A part in a PDF is a range of pages. Keep it inside the book.
   const focusStart = focus?.start;
@@ -367,11 +365,15 @@ export function PdfView({
     controlRef,
     () => {
       const count = doc?.numPages ?? 1;
-      const clamp = (value: number) => Math.min(count, Math.max(1, value));
+      const { from: lowest, to: highest } = doc?.range ?? { from: 1, to: count };
+      const clamp = (value: number) => Math.min(highest, Math.max(lowest, value));
       const step = spread ? 2 : 1;
       const turn = (direction: -1 | 1) => {
         const target = clamp(leftPage + direction * step);
-        if (target === leftPage || (direction === 1 && rightPage === count)) return;
+        if (target === leftPage || (direction === 1 && rightPage !== null && rightPage >= highest)) {
+          onEdge?.();
+          return;
+        }
         turnDirectionRef.current = direction;
         playReaderSound("turn");
         setPageNumber(target);
@@ -379,8 +381,8 @@ export function PdfView({
       return {
         next: () => turn(1),
         prev: () => turn(-1),
-        first: () => setPageNumber(1),
-        last: () => setPageNumber(count),
+        first: () => setPageNumber(lowest),
+        last: () => setPageNumber(highest),
         goToPage: (page: number) => setPageNumber(clamp(Math.round(page))),
         goToProgress: (progress: number) =>
           setPageNumber(clamp(Math.max(1, Math.round(progress * count)))),
@@ -388,7 +390,7 @@ export function PdfView({
         findWords: async (words: string, signal: AbortSignal) => {
           const found: { page: number; nth: number; text: string; spot: Spot }[] = [];
           const texts = printedRef.current;
-          for (let page = 1; doc && page <= count && !signal.aborted; page += 1) {
+          for (let page = lowest; doc && page <= highest && !signal.aborted; page += 1) {
             const text = texts.get(page) ?? (await printedText(doc, page));
             texts.set(page, text);
             findSpots(text, words).forEach((spot, nth) => found.push({ page, nth, text, spot }));
@@ -418,7 +420,7 @@ export function PdfView({
         },
       };
     },
-    [doc, pageNumber, leftPage, rightPage, spread],
+    [doc, pageNumber, leftPage, rightPage, spread, onEdge],
   );
 
   const colors = READER_THEME_COLORS[theme];

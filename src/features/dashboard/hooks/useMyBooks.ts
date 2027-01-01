@@ -16,7 +16,7 @@ import {
 } from "@/features/reader/lib/readerStorage";
 import { buildSessionInviteUrl, buildSoloReadPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import type { BookSeed } from "@/features/sessions/lib/bookSeed";
-import { collectMyBooks, collectSessions, sharedRoomOf, type MyBook } from "../lib/myBooks";
+import { collectMyBooks, collectSessions, freeRoomOf, type MyBook } from "../lib/myBooks";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 
@@ -90,7 +90,7 @@ export function useMyBooks() {
         router.push(`/read?book=${encodeURIComponent(book.libraryId)}${view}`);
         return;
       }
-      const room = sharedRoomOf(book);
+      const room = freeRoomOf(book);
       if (room) {
         router.push(`${buildSoloReadPathFromSessionId(room.id)}${view}`);
         return;

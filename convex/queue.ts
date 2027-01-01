@@ -12,8 +12,8 @@ import {
   upsertViewerProfile,
 } from "./lib/authProfile";
 import { hasActivePasscodeGrant } from "./lib/passcodeAccess";
-import { stepPassageAfterTurn } from "./lib/passage";
 import { hasPlus } from "./lib/plus";
+import { stepPassageAfterTurn } from "./lib/roomBook";
 import { markSessionActive } from "./lib/sessionActivity";
 import { liveStreak } from "./lib/streaks";
 import { canReadNext } from "./lib/turnOrder";

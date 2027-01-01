@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { findPartEnd, LINE_BREAK, sentenceStartFrom, splitWords } from "./readingParts.ts";
+import { findPartEnd, LINE_BREAK, sentenceStartFrom, splitWords } from "../../../../convex/lib/readingParts.ts";
 
 const BR = LINE_BREAK;
 const p = (text, more = {}) => ({ words: splitWords(text), heading: false, group: null, ...more });

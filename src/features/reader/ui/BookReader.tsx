@@ -14,6 +14,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
+import { toast } from "sonner";
 import {
   BookOpen,
   Check,
@@ -42,6 +43,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/compon
 import { Switch } from "@/components/ui/switch";
 import { OverlayContainerContext } from "@/hooks/useFullscreenElement";
 import { cn } from "@/lib/utils";
+import type { RoomPages } from "../lib/roomPages";
 import {
   bookKeyFor,
   clearLastBook,
@@ -85,6 +87,10 @@ const EpubView = dynamic(() => import("./EpubView").then((m) => m.EpubView), {
   ssr: false,
 });
 
+const RoomEpubView = dynamic(() => import("./RoomEpubView").then((m) => m.RoomEpubView), {
+  ssr: false,
+});
+
 const THEMES: ReaderTheme[] = ["paper", "night", "contrast"];
 const HIGHLIGHTS = Object.keys(HIGHLIGHT_COLORS) as HighlightColor[];
 const STRENGTHS = Object.keys(HIGHLIGHT_STRENGTHS) as HighlightStrength[];
@@ -95,13 +101,23 @@ const LAYOUTS: { value: PageLayout; label: string; Icon: typeof FileIcon }[] = [
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.4;
 
-export type OpenedBook = { name: string; size: number; format: "pdf" | "epub" };
+export type OpenedBook = {
+  name: string;
+  size: number;
+  format: "pdf" | "epub";
+  /** The room's book, without its file: only the pages around the part are here. */
+  inRoom?: boolean;
+};
+
+const NO_FILE = new ArrayBuffer(0);
 
 /** What a session can ask of the reader: turn pages, and hand a book file in or out. */
 export type BookReaderHandle = ReaderViewHandle & {
-  /** The open book with its file, or null. */
+  /** The open book with its file, or null. Null too for a room's book, which has no file here. */
   getOpenBook: () => StoredBook | null;
-  /** Open a book from a file the session already has, such as the room's shared copy. */
+  /** Show the pages of the room's book that `roomPages` has. */
+  openRoomPages: (book: { name: string; size: number; format: "pdf" | "epub" }) => void;
+  /** Open a book from a file that is already here, such as one from My Books. */
   openBook: (book: StoredBook, options?: { remember?: boolean }) => void;
 };
 
@@ -159,6 +175,8 @@ export type BookReaderProps = {
   readAloud?: boolean;
   /** One more button in the top bar, before screen share view. */
   toolbarAction?: ReactNode;
+  /** The pages of the room's book, for someone without its file. They change as the room reads on. */
+  roomPages?: RoomPages | null;
 };
 
 const SIDE_PANEL_KEY = "bj-present-side-panel";
@@ -208,13 +226,14 @@ export function BookReader({
   sidePanelCount,
   readAloud = false,
   toolbarAction,
+  roomPages,
 }: BookReaderProps) {
   const inputId = useId();
   const statusId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLElement>(null);
   const viewRef = useRef<ReaderViewHandle>(null);
-  const [book, setBook] = useState<StoredBook | null>(null);
+  const [book, setBook] = useState<(StoredBook & { inRoom?: boolean }) | null>(null);
   const [lastBook, setLastBook] = useState<StoredBook | null>(null);
   const [prefs, setPrefs] = useState<ReaderPrefs>(DEFAULT_PREFS);
   const [status, setStatus] = useState<ReaderStatus>({ label: "" });
@@ -259,7 +278,7 @@ export function BookReader({
     }
     return () => window.clearTimeout(reflowTimerRef.current);
   }, []);
-  const bookRef = useRef<StoredBook | null>(null);
+  const bookRef = useRef<typeof book>(null);
   useEffect(() => {
     bookRef.current = book;
   }, [book]);
@@ -278,7 +297,13 @@ export function BookReader({
       next: () => viewRef.current?.next(),
       prev: () => viewRef.current?.prev(),
       getVisibleStart: () => viewRef.current?.getVisibleStart?.() ?? Promise.resolve(null),
-      getOpenBook: () => bookRef.current,
+      getOpenBook: () => (bookRef.current?.inRoom ? null : bookRef.current),
+      openRoomPages: ({ name, size, format }) => {
+        setError(null);
+        setStatus({ label: "" });
+        setChapters([]);
+        setBook({ key: `room:${format}:${size}:${name}`, name, size, format, data: NO_FILE, inRoom: true });
+      },
       openBook: (stored: StoredBook, options?: { remember?: boolean }) => {
         setError(null);
         setStatus({ label: "" });
@@ -301,15 +326,24 @@ export function BookReader({
   const bookName = book?.name;
   const bookSize = book?.size;
   const bookFormat = book?.format;
+  const bookInRoom = Boolean(book?.inRoom);
   useEffect(() => {
     onBookChangeRef.current?.(
       bookName !== undefined && bookSize !== undefined && bookFormat
-        ? { name: bookName, size: bookSize, format: bookFormat }
+        ? { name: bookName, size: bookSize, format: bookFormat, inRoom: bookInRoom }
         : null,
     );
     closeWord();
     resetSearch();
-  }, [bookName, bookSize, bookFormat, closeWord, resetSearch]);
+  }, [bookName, bookSize, bookFormat, bookInRoom, closeWord, resetSearch]);
+
+  // When the session ends the server gives no more pages; the ones on screen stay until the
+  // reader leaves.
+  const [shownPages, setShownPages] = useState(roomPages ?? null);
+  if (roomPages && roomPages !== shownPages) setShownPages(roomPages);
+  const tellEdge = useCallback(() => {
+    toast.info("The room is reading here. More pages open as it reads on.", { id: "room-edge" });
+  }, []);
 
   const closePopovers = useCallback(() => {
     setSettingsOpen(false);
@@ -631,12 +665,12 @@ export function BookReader({
     );
   }
 
-  const View = book.format === "pdf" ? PdfView : EpubView;
+  const View = book.format === "pdf" ? PdfView : book.inRoom ? RoomEpubView : EpubView;
   const scaleLabel = book.format === "pdf" ? "zoom" : "text size";
   const progressPercent =
     typeof status.progress === "number" ? Math.round(status.progress * 100) : null;
   const currentChapter = status.chapterHref;
-  const canJump = progressPercent !== null && !presenting;
+  const canJump = progressPercent !== null && !presenting && !book.inRoom;
 
   const themeButtons = (
     <div role="group" aria-label="Page colors" className="flex items-center gap-1">
@@ -871,6 +905,7 @@ export function BookReader({
     <BookSearch
       search={search}
       presenting={presenting}
+      inRoom={book.inRoom}
       getLanguage={() => viewRef.current?.getLanguage?.()}
       onOpenCard={(selection) => {
         setSearchOpen(false);
@@ -1091,34 +1126,38 @@ export function BookReader({
                 }
           }
         >
-        <View
-          controlRef={viewRef}
-          data={book.data}
-          bookKey={book.key}
-          theme={prefs.theme}
-          scale={prefs.scale}
-          highlight={highlight}
-          extraMarks={extraMarks}
-          highlightStrength={prefs.highlightStrength}
-          layout={prefs.layout}
-          pageAnimation={prefs.pageAnimation}
-          presenting={presenting}
-          reducedMotion={reducedMotion}
-          onStatus={setStatus}
-          onError={handleViewError}
-          focus={focus}
-          partWords={partWords}
-          blurOutside={blurOutside}
-          jumpToken={jumpToken}
-          onFocusNormalized={onFocusNormalized}
-          onWordSelected={selectWord}
-          onChapters={setChapters}
-          onFocusText={onFocusText}
-          picking={picking}
-          onPick={onPick}
-          onPickCancel={onPickCancel}
-          onPageInteract={closePopovers}
-        />
+        {book.inRoom && !shownPages ? null : (
+          <View
+            controlRef={viewRef}
+            data={book.data}
+            bookKey={book.key}
+            theme={prefs.theme}
+            scale={prefs.scale}
+            highlight={highlight}
+            extraMarks={extraMarks}
+            highlightStrength={prefs.highlightStrength}
+            layout={prefs.layout}
+            pageAnimation={prefs.pageAnimation}
+            presenting={presenting}
+            reducedMotion={reducedMotion}
+            onStatus={setStatus}
+            onError={handleViewError}
+            focus={focus}
+            partWords={partWords}
+            blurOutside={blurOutside}
+            jumpToken={jumpToken}
+            onFocusNormalized={onFocusNormalized}
+            onWordSelected={selectWord}
+            onChapters={setChapters}
+            onFocusText={onFocusText}
+            picking={picking}
+            onPick={onPick}
+            onPickCancel={onPickCancel}
+            onPageInteract={closePopovers}
+            roomPages={book.inRoom ? (shownPages ?? undefined) : undefined}
+            onEdge={book.inRoom ? tellEdge : undefined}
+          />
+        )}
         </div>
       </div>
       {presenting && sidePanel ? (
@@ -1231,7 +1270,7 @@ export function BookReader({
           ) : null}
         </div>
 
-        {status.pageCount && !presenting ? (
+        {status.pageCount && !presenting && !book.inRoom ? (
           <form
             className="hidden items-center gap-1.5 sm:flex"
             onSubmit={(event) => {

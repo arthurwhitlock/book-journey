@@ -57,15 +57,18 @@ export default defineSchema({
     /** A Plus host's look for this session: the room everyone sees and the Discord message's color. */
     look: v.optional(v.object({ themeId: v.string() })),
     /**
-     * Which file the room reads. When the host shares the file itself, it is kept
-     * in file storage under `storageId` for this session only: participants open it
-     * from there, and it is deleted when the book changes or the session ends.
+     * Which book the room reads. Its file stays on the host's device. The room gets it in
+     * small pieces (`roomBookId`), and each person only the ones around the part being
+     * read. A Free book is in the public domain, so the room opens the stored copy of it
+     * (`freeBookId`). `storageId` is from before that: a whole file, no longer handed out.
      */
     sharedBook: v.optional(
       v.object({
         name: v.string(),
         size: v.number(),
         format: v.union(v.literal("pdf"), v.literal("epub")),
+        roomBookId: v.optional(v.id("roomBooks")),
+        freeBookId: v.optional(v.id("freeBookFiles")),
         storageId: v.optional(v.id("_storage")),
       }),
     ),
@@ -83,6 +86,13 @@ export default defineSchema({
         end: v.number(),
         startWord: v.optional(v.number()),
         endWord: v.optional(v.number()),
+        /**
+         * Where the turn began, once the reader has moved their own part. They can only
+         * move it around there, so a turn can't be used to leaf through the whole book.
+         */
+        turnFrom: v.optional(
+          v.object({ section: v.number(), start: v.number(), startWord: v.optional(v.number()) }),
+        ),
         updatedAt: v.number(),
       }),
     ),
@@ -187,6 +197,88 @@ export default defineSchema({
   })
     .index("by_gutenbergId", ["gutenbergId"])
     .index("by_storageId", ["storageId"]),
+
+  /**
+   * The book a session reads, cut up by the host's device (lib/roomBook.ts). All of it is
+   * deleted when the book changes or the session ends. Nobody gets this list: what someone
+   * in the room may see is in `roomBookWindows`.
+   */
+  roomBooks: defineTable({
+    sessionId: v.id("sessions"),
+    name: v.string(),
+    size: v.number(),
+    format: v.union(v.literal("pdf"), v.literal("epub")),
+    /** False until every piece of an EPUB is here. */
+    ready: v.boolean(),
+    /** PDF: how many pages it has. */
+    pageCount: v.optional(v.number()),
+    /** EPUB: how many paragraphs each of its files has, in reading order. */
+    sections: v.optional(v.array(v.number())),
+    /** EPUB: how many pictures it has. */
+    pictureCount: v.optional(v.number()),
+    /** The pages (PDF) or pictures (EPUB) that are here; the host's device sends the others. */
+    sent: v.array(v.number()),
+    createdAt: v.number(),
+  }).index("by_sessionId", ["sessionId"]),
+
+  /** EPUB: what every piece of the book needs to look right. Holds no text of the book. */
+  roomBookLooks: defineTable({
+    roomBookId: v.id("roomBooks"),
+    css: v.array(v.string()),
+    /** Which of those stylesheets each file uses. */
+    sheets: v.array(v.array(v.number())),
+    /** Its contents; `block` is the first paragraph after the spot an entry opens. */
+    toc: v.array(
+      v.object({ label: v.string(), section: v.number(), block: v.number(), anchor: v.optional(v.string()) }),
+    ),
+    language: v.optional(v.string()),
+  }).index("by_roomBookId", ["roomBookId"]),
+
+  /** EPUB: a few paragraphs of the book. `block` and `word` say where it begins in its file. */
+  roomBookPieces: defineTable({
+    roomBookId: v.id("roomBooks"),
+    index: v.number(),
+    section: v.number(),
+    block: v.number(),
+    word: v.number(),
+    html: v.string(),
+    /** Its paragraphs as `findPartEnd` reads them, to work out where a part ends. */
+    blocks: v.array(
+      v.object({
+        text: v.string(),
+        heading: v.optional(v.boolean()),
+        pre: v.optional(v.boolean()),
+        group: v.optional(v.number()),
+      }),
+    ),
+    pictures: v.array(v.number()),
+  })
+    .index("by_roomBookId_index", ["roomBookId", "index"])
+    .index("by_roomBookId_section_block_word", ["roomBookId", "section", "block", "word"]),
+
+  /** PDF: a page as a picture with its text. EPUB: a picture in it, by its number. */
+  roomBookImages: defineTable({
+    roomBookId: v.id("roomBooks"),
+    number: v.number(),
+    storageId: v.id("_storage"),
+    /** PDF: the size of the page. */
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+    text: v.optional(v.string()),
+  }).index("by_roomBookId_number", ["roomBookId", "number"]),
+
+  /**
+   * The pieces (EPUB) or pages (PDF) the people in the room can see now: the ones around
+   * the part being read. It is on its own because it changes far less often than the
+   * session, which every open page reads.
+   */
+  roomBookWindows: defineTable({
+    sessionId: v.id("sessions"),
+    roomBookId: v.id("roomBooks"),
+    format: v.union(v.literal("pdf"), v.literal("epub")),
+    from: v.number(),
+    to: v.number(),
+  }).index("by_sessionId", ["sessionId"]),
 
   /** A host's lasting reading room. Sessions are started in a room. */
   rooms: defineTable({

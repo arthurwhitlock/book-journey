@@ -1,13 +1,14 @@
 "use client";
 
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   BookCheck,
+  BookOpen,
   Check,
-  CloudDownload,
   Loader2,
   MousePointerClick,
   RotateCcw,
@@ -28,9 +29,12 @@ import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { canReadNext, nextInTurn } from "../../../../convex/lib/turnOrder";
 import { type FocusPassage, type PassageAnchor, samePassage } from "../lib/passage";
-import { DEFAULT_PART_WORDS } from "../lib/readingParts";
+import { DEFAULT_PART_WORDS } from "../../../../convex/lib/readingParts";
 import type { StoredBook } from "../lib/readerStorage";
-import { bookId, downloadRoomBook, sameBook } from "../lib/roomBook";
+import { bookId, downloadBook, sameBook } from "../lib/roomBook";
+import type { RoomPages } from "../lib/roomPages";
+import { RoomBookSupply, shareWithRoom } from "../lib/sendRoomBook";
+import { findOwnCopy } from "../lib/serverBookFile";
 import { BookReader, type BookReaderHandle, type OpenedBook } from "./BookReader";
 import {
   countWords,
@@ -70,9 +74,12 @@ type SessionReaderProps = {
   className?: string;
 };
 
-const MIME_TYPES = { pdf: "application/pdf", epub: "application/epub+zip" } as const;
+/** How long the host's first page is waited for before the room's first part is set there. */
+const START_TRIES = 40;
+const START_GAP_MS = 250;
 
 function errorText(error: unknown, fallback: string) {
+  if (error instanceof ConvexError && typeof error.data === "string") return error.data;
   if (error instanceof Error && error.message) {
     // Convex wraps server errors; keep the human part.
     const match = error.message.match(/Uncaught Error: (.+?)(?:\n|$)/);
@@ -98,8 +105,7 @@ export function SessionReader({
 }: SessionReaderProps) {
   const reading = useQuery(api.reading.getReadingStateServer, { sessionId });
   const words = useQuery(api.sessionWords.listWordsServer, isParticipant ? { sessionId } : "skip");
-  const shareBook = useMutation(api.reading.shareBookServer);
-  const generateUploadUrl = useMutation(api.reading.generateBookUploadUrlServer);
+  const convex = useConvex();
   const setPassage = useMutation(api.reading.setPassageServer);
   const setSettings = useMutation(api.reading.setReadingSettingsServer);
   const advanceQueue = useMutation(api.queue.advanceQueueServer);
@@ -113,17 +119,35 @@ export function SessionReader({
 
   const sharedBook = reading?.sharedBook ?? null;
   const bookMatches = sameBook(openedBook, sharedBook);
-  const roomHasFile = Boolean(sharedBook?.hasFile) && !isSessionEnded;
-  // Only participants get the link to the room's book file.
-  const roomBookUrl = useQuery(
-    api.reading.getSharedBookUrlServer,
-    isParticipant && roomHasFile ? { sessionId } : "skip",
+  // Someone without the file gets the pages around the part, which move on with the room.
+  const inRoomNow = isParticipant && !isSessionEnded;
+  const pages = useQuery(
+    api.roomBook.getRoomPagesServer,
+    inRoomNow && sharedBook?.hasPages ? { sessionId } : "skip",
   );
+  const look = useQuery(
+    api.roomBook.getRoomBookLookServer,
+    pages ? { sessionId, roomBookId: pages.roomBookId } : "skip",
+  );
+  const roomPages = useMemo<RoomPages | null>(
+    () => (pages && look ? { title: sharedBook?.name ?? "", look, pages } : null),
+    [look, pages, sharedBook?.name],
+  );
+  // A Free book is in the public domain: everyone in the room can open all of it.
+  const freeBookUrl = useQuery(
+    api.roomBook.getFreeBookUrlServer,
+    inRoomNow && sharedBook?.isFree ? { sessionId } : "skip",
+  );
+  const canOpenRoomBook = Boolean(sharedBook && (freeBookUrl || roomPages));
   const [roomBookState, setRoomBookState] = useState<"idle" | "loading" | "error">("idle");
   const autoOpenedRef = useRef<string | null>(null);
-  // The book the host's device already tried to upload, so it is uploaded once.
+  // The book the host's device already tried to share, so it is shared once.
   const autoSharedRef = useRef<string | null>(null);
   const passage = reading?.passage ?? null;
+  const hasPartRef = useRef(false);
+  useEffect(() => {
+    hasPartRef.current = bookMatches && passage !== null;
+  }, [bookMatches, passage]);
   const focus: FocusPassage | null =
     bookMatches && passage
       ? {
@@ -362,8 +386,8 @@ export function SessionReader({
   );
 
   /**
-   * The host or a moderator shares the open book: the file is uploaded for this session,
-   * so participants can read it here without their own copy.
+   * The host or a moderator shares the open book. Its file stays on this device; the room
+   * gets the pages around the part being read, so participants need no copy of their own.
    */
   const shareOpenedBook = useCallback(async () => {
     const book = readerRef.current?.getOpenBook();
@@ -372,30 +396,25 @@ export function SessionReader({
     setBusy("share");
     let shared = false;
     try {
-      const uploadUrl = await generateUploadUrl({ sessionId });
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": MIME_TYPES[book.format] },
-        body: book.data,
-      });
-      if (!response.ok) throw new Error("upload failed");
-      const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
-      await shareBook({
-        sessionId,
-        book: { name: book.name, size: book.size, format: book.format, storageId },
-      });
+      await shareWithRoom(convex, sessionId, book);
       shared = true;
       autoOpenedRef.current = bookId(book);
-      toast.success("Everyone in the room can open this book now.");
+      toast.success("Everyone in the room can read along now.");
     } catch (error) {
       toast.error(errorText(error, "The book couldn't be shared with the room. Try again."));
     } finally {
       setBusy(null);
     }
     if (!shared || (bookMatches && passage)) return;
-    // Start the first part where the host is looking.
-    const anchor = await readerRef.current?.getVisibleStart?.();
-    if (anchor) {
+    // Start the first part where the host is looking. Sharing can be done before the host's
+    // own first page is drawn, so give that a moment; a start picked meanwhile stays.
+    let anchor: PassageAnchor | null = null;
+    for (let tries = 0; !anchor && tries < START_TRIES; tries += 1) {
+      if (tries > 0) await new Promise((resolve) => setTimeout(resolve, START_GAP_MS));
+      if (readerRef.current?.getOpenBook() !== book) return;
+      anchor = (await readerRef.current.getVisibleStart?.().catch(() => null)) ?? null;
+    }
+    if (anchor && !hasPartRef.current) {
       await setPassage({
         sessionId,
         section: anchor.section,
@@ -404,50 +423,76 @@ export function SessionReader({
         end: endFrom(anchor.start, book.format === "pdf"),
       }).catch(() => {});
     }
-  }, [bookMatches, generateUploadUrl, passage, endFrom, sessionId, setPassage, shareBook]);
+  }, [bookMatches, convex, passage, endFrom, sessionId, setPassage]);
+
+  // While the host has the room's book open here, this device sends the pages it still misses.
+  const suppliesRoom = isHostOrMod && !isSessionEnded && bookMatches && !openedBook?.inRoom && Boolean(sharedBook?.hasPages);
+  const needs = useQuery(api.roomBook.getRoomBookNeedsServer, suppliesRoom ? { sessionId } : "skip");
+  const supplyRef = useRef<RoomBookSupply | null>(null);
+  useEffect(() => {
+    const book = suppliesRoom ? readerRef.current?.getOpenBook() : null;
+    if (!book) return;
+    const supply = new RoomBookSupply(convex, book);
+    supplyRef.current = supply;
+    return () => {
+      supply.close();
+      supplyRef.current = null;
+    };
+  }, [convex, suppliesRoom]);
+  useEffect(() => {
+    if (needs !== undefined) supplyRef.current?.update(needs);
+  }, [needs, suppliesRoom]);
 
   /** Open a book from My Books; the host's goes to the room like any opened file. */
-  const openShelfBook = useCallback((book: StoredBook) => {
-    readerRef.current?.openBook(book);
-  }, []);
+  const openShelfBook = useCallback(
+    (book: StoredBook) => {
+      // The host's is kept as the last book, so a reload finds its file again.
+      readerRef.current?.openBook(book, { remember: isHostOrMod });
+    },
+    [isHostOrMod],
+  );
 
-  /** Download the room's book and open it, for everyone who doesn't have it open yet. */
+  /**
+   * Open the room's book, for everyone who doesn't have it open yet: their own copy when this
+   * device has one, since that is the whole book, else what the room gives them.
+   */
   const openRoomBook = useCallback(async () => {
-    if (!sharedBook || !roomBookUrl) return;
+    if (!sharedBook) return;
     autoOpenedRef.current = bookId(sharedBook);
     setRoomBookState("loading");
     try {
-      readerRef.current?.openBook(await downloadRoomBook(roomBookUrl, sharedBook));
+      const own = await findOwnCopy(sharedBook, () => convex.query(api.books.listMyBooksServer, {})).catch(() => null);
+      if (own) readerRef.current?.openBook(own);
+      else if (freeBookUrl) readerRef.current?.openBook(await downloadBook(freeBookUrl, sharedBook));
+      else readerRef.current?.openRoomPages(sharedBook);
       setRoomBookState("idle");
     } catch {
       setRoomBookState("error");
     }
-  }, [roomBookUrl, sharedBook]);
+  }, [convex, freeBookUrl, sharedBook]);
 
   // Open the room's book by itself once per book, so readers see it as soon as they join.
   // Someone who closes it keeps it closed until they choose to open it again.
   const sharedId = sharedBook ? bookId(sharedBook) : null;
   useEffect(() => {
-    if (!sharedId || !roomBookUrl || bookMatches) return;
+    if (!sharedId || !canOpenRoomBook || bookMatches) return;
     if (autoOpenedRef.current === sharedId) return;
     void openRoomBook();
-  }, [bookMatches, openRoomBook, roomBookUrl, sharedId]);
+  }, [bookMatches, canOpenRoomBook, openRoomBook, sharedId]);
 
   // The host's book goes to the room by itself: when no book is shared yet, or the
-  // shared book is this one but its file isn't uploaded. A different book is only
+  // shared book is this one but the room has no pages of it. A different book is only
   // switched when the host asks, from the settings menu.
   const openedId = openedBook ? bookId(openedBook) : null;
-  const needsUpload =
-    isHostOrMod &&
-    !isSessionEnded &&
-    reading !== undefined &&
-    Boolean(openedBook) &&
-    (!sharedBook || (bookMatches && !sharedBook.hasFile));
+  const hasFileHere = Boolean(openedBook) && !openedBook?.inRoom;
+  const roomCanRead = Boolean(sharedBook?.hasPages || sharedBook?.isFree);
+  const needsSharing =
+    isHostOrMod && !isSessionEnded && reading !== undefined && hasFileHere && (!sharedBook || (bookMatches && !roomCanRead));
   useEffect(() => {
-    if (!needsUpload || !openedId || busy !== null) return;
+    if (!needsSharing || !openedId || busy !== null) return;
     if (autoSharedRef.current === openedId) return;
     void shareOpenedBook();
-  }, [busy, needsUpload, openedId, shareOpenedBook]);
+  }, [busy, needsSharing, openedId, shareOpenedBook]);
 
   const saveWord = useCallback(
     async (selection: SelectedWord) => {
@@ -484,13 +529,13 @@ export function SessionReader({
       "The part size couldn't change.",
     );
 
-  const canShare = isHostOrMod && !isSessionEnded && Boolean(openedBook);
+  const canShare = isHostOrMod && !isSessionEnded && hasFileHere;
   const shareLabel = !sharedBook
     ? "Share the book with the room"
     : !bookMatches
       ? "Switch the room to this book"
-      : !sharedBook.hasFile
-        ? "Upload the book for the room"
+      : !roomCanRead
+        ? "Share the book with the room"
         : null;
 
   // One clear action: the reader says they are done; otherwise the host moves the turn on.
@@ -532,7 +577,7 @@ export function SessionReader({
       {canShare && shareLabel ? (
         <DropdownMenuItem disabled={busy !== null} onSelect={() => void shareOpenedBook()}>
           <BookCheck aria-hidden="true" />
-          {busy === "share" ? "Uploading…" : shareLabel}
+          {busy === "share" ? "Sharing…" : shareLabel}
         </DropdownMenuItem>
       ) : null}
 
@@ -669,7 +714,7 @@ export function SessionReader({
         >
           <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
           The room is reading “{sharedBook.name}”.
-          {roomBookUrl ? (
+          {canOpenRoomBook ? (
             <button
               type="button"
               className="font-semibold underline underline-offset-2"
@@ -684,12 +729,18 @@ export function SessionReader({
           )}
         </p>
       ) : null}
+      {/* A PDF's pages come from the host's device, so without the file the room runs out of them. */}
+      {isHostOrMod && !isSessionEnded && openedBook?.inRoom && isPdf ? (
+        <p role="status" className="flex items-center gap-1.5 rounded-lg border border-border bg-muted px-2.5 py-1.5 text-xs text-foreground">
+          <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+          New pages reach the room from a device that has this PDF. Keep it open on yours, or open it here with Change book.
+        </p>
+      ) : null}
     </TurnBar>
   );
 
-  // What the empty reader says depends on whether the room's file can be opened from here.
-  const canOpenRoomBook = Boolean(sharedBook && roomBookUrl);
-  // Without the room's file, the viewer's own books (My Books) can be opened in one tap:
+  // What the empty reader says depends on whether the room's book can be opened from here.
+  // Without it, the viewer's own books (My Books) can be opened in one tap:
   // the session's book first, then the others kept on this device or on the server.
   const shelfPicker = useShelfBookPicker({
     enabled: !openedBook && !canOpenRoomBook,
@@ -702,7 +753,7 @@ export function SessionReader({
     ? roomBookState === "loading"
       ? "Opening the room's book…"
       : roomBookState === "error"
-        ? "The room's book couldn't be downloaded"
+        ? "The room's book couldn't be opened"
         : `This room reads “${sharedBook!.name}”`
     : sharedBook
       ? `This room reads “${sharedBook.name}”`
@@ -712,13 +763,13 @@ export function SessionReader({
   const emptyDescription = canOpenRoomBook
     ? roomBookState === "error"
       ? "Check your connection and try again, or open your own copy."
-      : "The host shared the book, so you can read it here without your own copy."
+      : "You can read along here without your own copy. You see the pages around the part being read."
     : sharedBook
-      ? sharedBook.hasFile && !isParticipant
+      ? roomCanRead && !isParticipant
         ? "Join the session to open the room's book here."
         : `Open your own copy of that ${sharedBook.format.toUpperCase()} file to follow the part.`
       : isHostOrMod
-        ? "Open a PDF or EPUB. It is uploaded once, so everyone in the session can read it here without their own copy. The file is deleted when the session ends."
+        ? "Open a PDF or EPUB you have the right to share. The file stays on your device. People in the session see the pages around the part being read, and those are deleted when it ends."
         : "You can still open one of your own and read along.";
   const emptyAction = !canOpenRoomBook ? (
     <RelatedShelfBookButton picker={shelfPicker} primary />
@@ -734,7 +785,7 @@ export function SessionReader({
       ) : roomBookState === "error" ? (
         <RotateCcw aria-hidden="true" />
       ) : (
-        <CloudDownload aria-hidden="true" />
+        <BookOpen aria-hidden="true" />
       )}
       {roomBookState === "loading"
         ? "Opening…"
@@ -771,6 +822,7 @@ export function SessionReader({
       savedWords={savedWords}
       wordsSavedCount={isParticipant ? wordsSavedCount : undefined}
       readerRef={readerRef}
+      roomPages={roomPages}
       sidePanel={<PresentQueuePanel queue={queue} viewerUserId={viewerUserId} />}
       sidePanelLabel="Queue"
       sidePanelCount={waitingCount}

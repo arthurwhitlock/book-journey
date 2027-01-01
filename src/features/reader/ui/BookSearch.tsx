@@ -100,11 +100,14 @@ function TypedMeaning({
 export function BookSearch({
   search,
   presenting,
+  inRoom = false,
   getLanguage,
   onOpenCard,
 }: {
   search: BookSearchState;
   presenting: boolean;
+  /** Only the pages around the room's part are here, so only they are searched. */
+  inRoom?: boolean;
   /** The book's language, when its file names one. */
   getLanguage: () => string | undefined;
   onOpenCard: (selection: SelectedWord) => void;
@@ -192,8 +195,8 @@ export function BookSearch({
                 : !found
                   ? "The book couldn't be searched. Try again."
                   : found.total === 0
-                    ? `“${words}” isn't in this book.`
-                    : `${found.total.toLocaleString("en")} ${found.total === 1 ? "place" : "places"} in the book${
+                    ? `“${words}” isn't ${inRoom ? "on the pages the room is at" : "in this book"}.`
+                    : `${found.total.toLocaleString("en")} ${found.total === 1 ? "place" : "places"} ${inRoom ? "on the pages the room is at" : "in the book"}${
                         found.total > found.places.length ? `, the ${found.places.length} around this page are listed` : ""
                       }`}
           </p>

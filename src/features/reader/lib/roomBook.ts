@@ -11,8 +11,8 @@ export function bookId(book: BookIdentity) {
   return `${book.format}:${book.size}:${book.name}`;
 }
 
-/** Download the file a session shared. Throws when it can't be fetched or isn't a book. */
-export async function downloadRoomBook(url: string, shared: BookIdentity): Promise<StoredBook> {
+/** Download a book's file: a Free book's, which the server keeps. Throws when it can't be fetched or isn't a book. */
+export async function downloadBook(url: string, shared: BookIdentity): Promise<StoredBook> {
   const response = await fetch(url);
   if (!response.ok) throw new Error("download failed");
   const data = await response.arrayBuffer();

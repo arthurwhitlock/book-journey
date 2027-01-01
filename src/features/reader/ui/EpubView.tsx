@@ -33,7 +33,7 @@ import {
   savePosition,
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
-import { DEFAULT_PART_WORDS } from "../lib/readingParts";
+import { DEFAULT_PART_WORDS } from "../../../../convex/lib/readingParts";
 import { playReaderSound } from "../lib/readerSounds";
 import { listenForWords, placeIn, sameRange, screenRect, sentenceAround, wordFrom } from "../lib/wordSelection";
 import { type FoundPlace, type FoundPlaces, MAX_FOUND_PLACES, type ReaderViewProps } from "./types";
@@ -54,6 +54,8 @@ const listening = new WeakSet<Document>();
 const SELECTION_POLL_MS = 300;
 
 const OPEN_TIMEOUT_MS = 30000;
+/** How often a new size waits for the first page to be there, 150 ms each time. */
+const FIRST_PAGE_WAITS = 40;
 /** How many empty pages in a row a turn skips over. */
 const MAX_BLANK_SKIPS = 3;
 
@@ -391,9 +393,16 @@ export function EpubView({
   onPick,
   onPickCancel,
   onPageInteract,
+  roomPages,
+  onEdge,
 }: ReaderViewProps) {
+  // A room's book: the file has only the pages around the part, and where the part ends was
+  // worked out by the server, which has the rest of the chapter.
+  const inRoom = Boolean(roomPages);
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
+  /** True once epub.js has said which page is on screen, so it can come back to it. */
+  const shownRef = useRef(false);
   const bookRef = useRef<Book | null>(null);
   const [isReady, setIsReady] = useState(false);
   const onStatusRef = useRef(onStatus);
@@ -405,9 +414,11 @@ export function EpubView({
   const wantedChapterRef = useRef<string | null>(null);
   const onFocusTextRef = useRef(onFocusText);
   const onPageInteractRef = useRef(onPageInteract);
+  const onEdgeRef = useRef(onEdge);
   useEffect(() => {
     onPageInteractRef.current = onPageInteract;
-  }, [onPageInteract]);
+    onEdgeRef.current = onEdge;
+  }, [onPageInteract, onEdge]);
   // The words last handed up, so one selection doesn't open its menu twice.
   const reportedRef = useRef<Range | null>(null);
   const pickRef = useRef({ picking, onPick, onPickCancel });
@@ -627,7 +638,10 @@ export function EpubView({
     const host = hostRef.current;
     if (!rendition) return;
     const location = rendition.location as unknown as RelocatedLocation | undefined;
-    if ((direction === 1 && location?.atEnd) || (direction === -1 && location?.atStart)) return;
+    if ((direction === 1 && location?.atEnd) || (direction === -1 && location?.atStart)) {
+      onEdgeRef.current?.();
+      return;
+    }
     playReaderSound("turn");
     const move = () => {
       placeRef.current?.turned();
@@ -773,7 +787,7 @@ export function EpubView({
           allowScriptedContent: false,
         });
         renditionRef.current = rendition;
-        const saved = loadPosition(bookKey);
+        const saved = inRoom ? null : loadPosition(bookKey);
         const place = new EpubPlace(rendition, new EpubCFI(), saved);
         placeRef.current = place;
 
@@ -790,6 +804,7 @@ export function EpubView({
         });
 
         rendition.on("relocated", (location: RelocatedLocation) => {
+          shownRef.current = true;
           // A turn that lands on an empty page (the back of a chapter's last page) goes on.
           const lastTurn = lastTurnRef.current;
           if (
@@ -810,7 +825,8 @@ export function EpubView({
           pageWordsRef.current?.win.CSS?.highlights?.delete(READ_ALOUD_HIGHLIGHT);
           pageWordsRef.current = null;
           dismissWord();
-          savePosition(bookKey, place.reported(location));
+          const spot = place.reported(location);
+          if (!inRoom) savePosition(bookKey, spot);
           const chapter =
             book && rendition
               ? chapterOnPage(book, rendition, location, toc, wantedChapterRef.current)
@@ -921,6 +937,7 @@ export function EpubView({
         setIsReady(true);
 
         // Percentages need a pass over the whole book; do it when the browser is idle.
+        if (inRoom) return;
         window.setTimeout(() => {
           if (cancelled || !book) return;
           void book.locations.generate(1600).then(() => {
@@ -941,6 +958,7 @@ export function EpubView({
       pendingJumpRef.current = null;
       foundRef.current = null;
       beforeSearchRef.current = null;
+      shownRef.current = false;
       setIsReady(false);
       try {
         rendition?.destroy();
@@ -950,7 +968,7 @@ export function EpubView({
       }
     };
     // applyFocus only reads refs
-  }, [data, bookKey]);
+  }, [data, bookKey, inRoom]);
 
   useEffect(() => {
     if (themeRef.current === theme && scaleRef.current === scale) return;
@@ -1136,7 +1154,7 @@ export function EpubView({
       endWord: focusEndWord,
     };
     let cancelled = false;
-    void normalizePassage(requested).then((normalized) => {
+    void (inRoom ? Promise.resolve(requested) : normalizePassage(requested)).then((normalized) => {
       if (cancelled) return;
       setResolvedFocus((current) => (samePassage(current, normalized) ? current : normalized));
       setResolvedFromKey(requestedKey);
@@ -1146,7 +1164,7 @@ export function EpubView({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, requestedKey]);
+  }, [isReady, requestedKey, inRoom]);
 
   // Hand the part's text up, read from the file itself, for the reader's own view of it.
   useEffect(() => {
@@ -1219,9 +1237,18 @@ export function EpubView({
     const host = hostRef.current;
     if (!host) return;
     let timeout: number | undefined;
-    const observer = new ResizeObserver(() => {
+    let waited = 0;
+    const reflowSoon = () => {
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => {
+        // epub.js throws away its page when the size changes, and only draws it again once it
+        // knows where it was. The bars above can change while the first page opens: wait for it.
+        if (renditionRef.current && !shownRef.current && waited < FIRST_PAGE_WAITS) {
+          waited += 1;
+          reflowSoon();
+          return;
+        }
+        waited = 0;
         const rendition = renditionRef.current;
         const { width, height } = innerSize(host);
         if (!rendition || width <= 0 || height <= 0) return;
@@ -1233,9 +1260,13 @@ export function EpubView({
         const resizable = rendition as unknown as {
           resize: (width: number, height: number, place?: string) => void;
         };
-        placeRef.current?.layOutAgain((place) => resizable.resize(width, height, place));
+        placeRef.current?.layOutAgain((place) => {
+          resizable.resize(width, height, place);
+          return place ? undefined : rendition.display();
+        });
       }, 150);
-    });
+    };
+    const observer = new ResizeObserver(reflowSoon);
     observer.observe(host);
     return () => {
       observer.disconnect();

@@ -21,8 +21,10 @@ export type BookSession = {
   readingNow?: string;
   waiting?: number;
   needsPasscode?: boolean;
-  /** The room has its book file shared, and you can open it. */
+  /** The room has its book shared, and you can read along in it. */
   format?: "epub" | "pdf";
+  /** That is a Free book, so you can open all of it. */
+  isFree?: boolean;
   passage?: { section: number; start: number; end: number };
   at: number;
 };
@@ -49,9 +51,14 @@ export function bookKeyOf(title: string, authorName?: string) {
   return `${title.trim().toLowerCase()}|${(authorName ?? "").trim().toLowerCase()}`;
 }
 
-/** A room you are in that shares this book's file. */
+/** A room you are in where this book can be read along: at least the pages around the part. */
 export function sharedRoomOf(book: MyBook) {
   return book.sessions.find((s) => s.live && s.role !== "open" && s.format);
+}
+
+/** One of those where all of the book can be opened, which only Free books allow. */
+export function freeRoomOf(book: MyBook) {
+  return book.sessions.find((s) => s.live && s.role !== "open" && s.format && s.isFree);
 }
 
 /** Who is reading the book now, or null when nobody is. */
@@ -86,7 +93,7 @@ export function sessionActionLabel(session: BookSession) {
 }
 
 type SessionFileFields = {
-  sharedBook?: { format: "epub" | "pdf"; storageId?: string };
+  sharedBook?: { format: "epub" | "pdf"; roomBookId?: string; freeBookId?: string };
   passage?: { section: number; start: number; end: number };
 };
 
@@ -94,7 +101,8 @@ function fileOf(session: object) {
   const fields = session as SessionFileFields;
   const passage = fields.passage;
   return {
-    format: fields.sharedBook?.storageId ? fields.sharedBook.format : undefined,
+    format: fields.sharedBook?.roomBookId || fields.sharedBook?.freeBookId ? fields.sharedBook.format : undefined,
+    isFree: Boolean(fields.sharedBook?.freeBookId),
     passage: passage ? { section: passage.section, start: passage.start, end: passage.end } : undefined,
   };
 }
