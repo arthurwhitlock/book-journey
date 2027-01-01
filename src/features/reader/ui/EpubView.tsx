@@ -33,7 +33,7 @@ import {
   savePosition,
   SPREAD_MIN_WIDTH,
 } from "../lib/readerStorage";
-import { DEFAULT_PART_WORDS } from "../lib/readingParts";
+import { DEFAULT_PART_WORDS } from "../../../../convex/lib/readingParts";
 import { playReaderSound } from "../lib/readerSounds";
 import { listenForWords, placeIn, sameRange, screenRect, sentenceAround, wordFrom } from "../lib/wordSelection";
 import { type FoundPlace, type FoundPlaces, MAX_FOUND_PLACES, type ReaderViewProps } from "./types";
@@ -391,7 +391,12 @@ export function EpubView({
   onPick,
   onPickCancel,
   onPageInteract,
+  roomPages,
+  onEdge,
 }: ReaderViewProps) {
+  // A room's book: the file has only the pages around the part, and where the part ends was
+  // worked out by the server, which has the rest of the chapter.
+  const inRoom = Boolean(roomPages);
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
   const bookRef = useRef<Book | null>(null);
@@ -405,9 +410,11 @@ export function EpubView({
   const wantedChapterRef = useRef<string | null>(null);
   const onFocusTextRef = useRef(onFocusText);
   const onPageInteractRef = useRef(onPageInteract);
+  const onEdgeRef = useRef(onEdge);
   useEffect(() => {
     onPageInteractRef.current = onPageInteract;
-  }, [onPageInteract]);
+    onEdgeRef.current = onEdge;
+  }, [onPageInteract, onEdge]);
   // The words last handed up, so one selection doesn't open its menu twice.
   const reportedRef = useRef<Range | null>(null);
   const pickRef = useRef({ picking, onPick, onPickCancel });
@@ -627,7 +634,10 @@ export function EpubView({
     const host = hostRef.current;
     if (!rendition) return;
     const location = rendition.location as unknown as RelocatedLocation | undefined;
-    if ((direction === 1 && location?.atEnd) || (direction === -1 && location?.atStart)) return;
+    if ((direction === 1 && location?.atEnd) || (direction === -1 && location?.atStart)) {
+      onEdgeRef.current?.();
+      return;
+    }
     playReaderSound("turn");
     const move = () => {
       placeRef.current?.turned();
@@ -773,7 +783,7 @@ export function EpubView({
           allowScriptedContent: false,
         });
         renditionRef.current = rendition;
-        const saved = loadPosition(bookKey);
+        const saved = inRoom ? null : loadPosition(bookKey);
         const place = new EpubPlace(rendition, new EpubCFI(), saved);
         placeRef.current = place;
 
@@ -810,7 +820,8 @@ export function EpubView({
           pageWordsRef.current?.win.CSS?.highlights?.delete(READ_ALOUD_HIGHLIGHT);
           pageWordsRef.current = null;
           dismissWord();
-          savePosition(bookKey, place.reported(location));
+          const spot = place.reported(location);
+          if (!inRoom) savePosition(bookKey, spot);
           const chapter =
             book && rendition
               ? chapterOnPage(book, rendition, location, toc, wantedChapterRef.current)
@@ -921,6 +932,7 @@ export function EpubView({
         setIsReady(true);
 
         // Percentages need a pass over the whole book; do it when the browser is idle.
+        if (inRoom) return;
         window.setTimeout(() => {
           if (cancelled || !book) return;
           void book.locations.generate(1600).then(() => {
@@ -950,7 +962,7 @@ export function EpubView({
       }
     };
     // applyFocus only reads refs
-  }, [data, bookKey]);
+  }, [data, bookKey, inRoom]);
 
   useEffect(() => {
     if (themeRef.current === theme && scaleRef.current === scale) return;
@@ -1136,7 +1148,7 @@ export function EpubView({
       endWord: focusEndWord,
     };
     let cancelled = false;
-    void normalizePassage(requested).then((normalized) => {
+    void (inRoom ? Promise.resolve(requested) : normalizePassage(requested)).then((normalized) => {
       if (cancelled) return;
       setResolvedFocus((current) => (samePassage(current, normalized) ? current : normalized));
       setResolvedFromKey(requestedKey);
@@ -1146,7 +1158,7 @@ export function EpubView({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isReady, requestedKey]);
+  }, [isReady, requestedKey, inRoom]);
 
   // Hand the part's text up, read from the file itself, for the reader's own view of it.
   useEffect(() => {

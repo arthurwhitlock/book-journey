@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { DEFAULT_PASSAGE_WORDS, getPassageWords } from "../../../../convex/lib/passage.ts";
-import { DEFAULT_PART_WORDS } from "./readingParts.ts";
+import { DEFAULT_PART_WORDS } from "../../../../convex/lib/readingParts.ts";
 
 test("a turn is about 100 words unless the host chose a length", () => {
   assert.equal(DEFAULT_PASSAGE_WORDS, 100);

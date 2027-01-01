@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
+import type { RoomPages } from "../lib/roomPages";
 import type { WordPlace } from "../lib/wordRole";
 import type { HighlightInk, HighlightStrength, PageLayout, ReaderTheme } from "../lib/readerStorage";
 
@@ -139,4 +140,11 @@ export type ReaderViewProps = {
    * the book's language when the file names it.
    */
   onFocusText?: (paragraphs: string[] | null, language?: string) => void;
+  /**
+   * The room's book, for someone who doesn't have its file: only the pages around the part,
+   * which the server hands out as the room reads on. `data` is then not used.
+   */
+  roomPages?: RoomPages;
+  /** The reader turned past the first or last page that is here. */
+  onEdge?: () => void;
 };

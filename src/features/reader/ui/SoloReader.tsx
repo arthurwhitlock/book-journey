@@ -10,9 +10,9 @@ import { Button } from "@/components/ui/button";
 import { buildSessionPathFromSessionId } from "@/features/sessions/lib/inviteLinks";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { loadLastBook, saveLibraryFile } from "../lib/readerStorage";
-import { loadOrDownloadLibraryFile } from "../lib/serverBookFile";
-import { downloadRoomBook, sameBook } from "../lib/roomBook";
+import { saveLibraryFile } from "../lib/readerStorage";
+import { downloadBook } from "../lib/roomBook";
+import { findOwnCopy, loadOrDownloadLibraryFile } from "../lib/serverBookFile";
 import type { BookReaderHandle } from "./BookReader";
 import { SoloBook } from "./SoloBook";
 
@@ -109,35 +109,38 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
 }
 
 /**
- * A session's book, read alone: the reader's own copy when it is the last book on this
- * device, else the room's file, which participants can open while the session runs.
- * Pages turned here never reach the room.
+ * A session's book, read alone: the reader's own copy, or a Free book, which participants can
+ * open while the session runs. Any other book is only in the room, where the pages around the
+ * part being read show. Pages turned here never reach the room.
  */
 function SessionBookReader({ sessionId }: { sessionId: Id<"sessions"> }) {
   const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
   const signedInArgs = isAuthenticated ? { sessionId } : "skip";
   const session = useQuery(api.sessions.getSessionMetadataPublic, { sessionId });
   const reading = useQuery(api.reading.getReadingStateServer, signedInArgs);
-  const roomBookUrl = useQuery(api.reading.getSharedBookUrlServer, signedInArgs);
+  const freeBookUrl = useQuery(api.roomBook.getFreeBookUrlServer, signedInArgs);
+  const convex = useConvex();
   const ready =
     session !== undefined &&
     !authLoading &&
-    (!isAuthenticated || (reading !== undefined && roomBookUrl !== undefined));
+    (!isAuthenticated || (reading !== undefined && freeBookUrl !== undefined));
   const sharedBook = reading?.sharedBook ?? null;
 
   const readerRef = useRef<BookReaderHandle | null>(null);
   const [state, setState] = useState<"opening" | "idle" | "error">("opening");
 
   const openBook = useCallback(async () => {
-    const own = sharedBook ? await loadLastBook() : null;
-    if (own && sameBook(own, sharedBook)) {
+    const own = sharedBook
+      ? await findOwnCopy(sharedBook, () => convex.query(api.books.listMyBooksServer, {})).catch(() => null)
+      : null;
+    if (own) {
       readerRef.current?.openBook(own);
-    } else if (sharedBook && roomBookUrl) {
-      const downloaded = await downloadRoomBook(roomBookUrl, sharedBook);
+    } else if (sharedBook && freeBookUrl) {
+      const downloaded = await downloadBook(freeBookUrl, sharedBook);
       // A file opened while this one was on its way stays open.
       if (!readerRef.current?.getOpenBook()) readerRef.current?.openBook(downloaded);
     }
-  }, [roomBookUrl, sharedBook]);
+  }, [convex, freeBookUrl, sharedBook]);
 
   // Open the book by itself once; someone who closes it keeps it closed.
   const openedRef = useRef(false);
@@ -192,16 +195,16 @@ function SessionBookReader({ sessionId }: { sessionId: Id<"sessions"> }) {
             ? "You can also open your own PDF or EPUB."
             : state === "error"
               ? "Check your connection and try again, or open your own copy."
-              : roomBookUrl
+              : freeBookUrl
                 ? "Open the room's book, or your own PDF or EPUB."
                 : title
-                  ? isLive
-                    ? "Open your own PDF or EPUB of it. It stays on your device and is never uploaded."
-                    : "The room's file is only there while the session runs. Open your own PDF or EPUB of it. It stays on your device and is never uploaded."
+                  ? isLive && sharedBook?.hasPages
+                    ? "In the room you can read along without a copy. To read by yourself, open your own PDF or EPUB of it. It stays on your device and is never uploaded."
+                    : "Open your own PDF or EPUB of it. It stays on your device and is never uploaded."
                   : "Ended sessions are deleted after 7 days. You can still open your own PDF or EPUB."
         }
         emptyAction={
-          roomBookUrl ? (
+          freeBookUrl ? (
             <Button type="button" size="lg" disabled={opening} onClick={retry}>
               {opening ? (
                 <Loader2 className="animate-spin" aria-hidden="true" />

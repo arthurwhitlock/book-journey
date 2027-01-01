@@ -1,5 +1,5 @@
 import { isBareNumber } from "./chapters";
-import { findPartEnd, LINE_BREAK, type PartBlock, type PartWord, sentenceStartFrom, splitWords } from "./readingParts";
+import { findPartEnd, LINE_BREAK, type PartBlock, type PartWord, sentenceStartFrom, splitWords } from "../../../../convex/lib/readingParts";
 
 /**
  * A "part" of the book that one reader reads in their turn.
@@ -60,8 +60,21 @@ function isOrHoldsBoilerplate(element: Element) {
   return Boolean(element.closest(BOILERPLATE_SELECTOR) || element.querySelector(BOILERPLATE_SELECTOR));
 }
 
+/**
+ * On the paragraphs of a room's book (roomPages.ts): the file there has only the ones around
+ * the part, so they carry the number they have in the whole book.
+ */
+export const ROOM_BLOCK_ATTR = "data-bj-room-block";
+
+/** The numbered paragraphs of a room's page, in order. A page without any is one itself. */
+export function roomBlocks(root: Element): Element[] {
+  return root.hasAttribute(ROOM_BLOCK_ATTR) ? [root] : Array.from(root.querySelectorAll(`[${ROOM_BLOCK_ATTR}]`));
+}
+
 export function findTextBlocks(root: Element | null | undefined): Element[] {
   if (!root) return [];
+  const numbered = roomBlocks(root);
+  if (numbered.length > 0) return numbered;
   const candidates = Array.from(root.querySelectorAll(TEXT_BLOCK_SELECTOR)).filter(
     (element) => hasText(element) && !isOrHoldsBoilerplate(element),
   );
@@ -133,6 +146,12 @@ function readElement(element: Element): ElementText {
   const found = { flat, nodes, words: splitWords(flat, Boolean(element.closest("pre"))) };
   elementTexts.set(element, found);
   return found;
+}
+
+/** A paragraph as the server needs it to work out where parts end (convex/lib/roomBook.ts). */
+export function partSource(element: Element) {
+  const { flat, words } = readElement(element);
+  return { text: flat, words, heading: isHeading(element), pre: Boolean(element.closest("pre")), group: groupOf(element) };
 }
 
 /** The chapter as `findPartEnd` reads it. */

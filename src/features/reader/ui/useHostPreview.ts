@@ -18,7 +18,7 @@ import {
 } from "../lib/hostPreview";
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { countWords } from "../lib/readingPace";
-import { DEFAULT_PART_WORDS } from "../lib/readingParts";
+import { DEFAULT_PART_WORDS } from "../../../../convex/lib/readingParts";
 import type { BookReaderHandle } from "./BookReader";
 
 /** How often a page without text, such as a cover, is asked again where reading could start. */

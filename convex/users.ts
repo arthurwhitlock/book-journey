@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { scheduleBoardRefresh } from "./lib/queueBoard";
-import { deleteSharedBookFile } from "./lib/sharedBook";
+import { deleteSharedBookFile, onlyItsName } from "./lib/sharedBook";
 import { deletePlusOf } from "./lib/plus";
 import { deleteSessionActivity } from "./lib/sessionActivity";
 import { deleteReadAloudOf } from "./readAloud";
@@ -150,7 +150,7 @@ async function transferHostIfNeeded(
     await ctx.db.patch(sessionId, {
       status: "ended",
       endedAt: Date.now(),
-      sharedBook: session.sharedBook ? { ...session.sharedBook, storageId: undefined } : undefined,
+      sharedBook: onlyItsName(session.sharedBook),
     });
     const queue = await ctx.db
       .query("queueItems")

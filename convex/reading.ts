@@ -16,19 +16,28 @@ import {
   MAX_PASSAGE_SIZE,
 } from "./lib/passage";
 import { getParticipant } from "./lib/permissions";
-import { deleteSharedBookFile, MAX_SHARED_BOOK_BYTES } from "./lib/sharedBook";
+import { setRoomPart } from "./lib/roomBook";
+import { deleteSharedBookFile } from "./lib/sharedBook";
 
-const MAX_BOOK_NAME = 200;
 const MAX_SECTION = 100_000;
 const MAX_INDEX = 1_000_000;
 /** Most paragraphs in one part; a list or a table can have a word or two in each. */
 const MAX_PART_BLOCKS = 1000;
 
-async function getActiveSession(ctx: MutationCtx, sessionId: Id<"sessions">) {
+export async function getActiveSession(ctx: MutationCtx, sessionId: Id<"sessions">) {
   const session = await ctx.db.get(sessionId);
   if (!session) throw new Error("Session not found.");
   if (session.status === "ended") throw new Error("Session has ended.");
   return session;
+}
+
+export async function assertHostOrMod(ctx: MutationCtx, session: Doc<"sessions">) {
+  const viewer = await upsertViewerProfile(ctx);
+  const participant = await getParticipant(ctx, session._id, viewer._id);
+  if (participant?.role !== "host" && participant?.role !== "moderator") {
+    throw new Error("Only the host or a moderator can change this.");
+  }
+  return viewer;
 }
 
 async function isCurrentReader(
@@ -41,15 +50,6 @@ async function isCurrentReader(
     .withIndex("by_sessionId_userId", (q) => q.eq("sessionId", sessionId).eq("userId", userId))
     .unique();
   return item?.status === "reading";
-}
-
-async function assertHostOrMod(ctx: MutationCtx, session: Doc<"sessions">) {
-  const viewer = await upsertViewerProfile(ctx);
-  const participant = await getParticipant(ctx, session._id, viewer._id);
-  if (participant?.role !== "host" && participant?.role !== "moderator") {
-    throw new Error("Only the host or a moderator can change this.");
-  }
-  return viewer;
 }
 
 /** What every device in the room needs to follow the same part of the same book. */
@@ -72,13 +72,17 @@ export const getReadingStateServer = query({
 
     return {
       roomName: room?.name ?? null,
-      // The file's storage id stays on the server; the link comes from getSharedBookUrlServer.
       sharedBook: session.sharedBook
         ? {
             name: session.sharedBook.name,
             size: session.sharedBook.size,
             format: session.sharedBook.format,
-            hasFile: Boolean(session.sharedBook.storageId),
+            // Pages opened before books were cut up ask for a file when this is true.
+            hasFile: false,
+            /** The room sees the pages around the part (roomBook.getRoomPagesServer). */
+            hasPages: Boolean(session.sharedBook.roomBookId),
+            /** A Free book: anyone in the room can open all of it (getFreeBookUrlServer). */
+            isFree: Boolean(session.sharedBook.freeBookId),
           }
         : null,
       passage: session.passage
@@ -102,103 +106,25 @@ export const getReadingStateServer = query({
   },
 });
 
-/** The host or a moderator gets a one-time link to upload the room's book file. */
-export const generateBookUploadUrlServer = mutation({
-  args: { sessionId: v.id("sessions") },
-  handler: async (ctx, args) => {
-    const session = await getActiveSession(ctx, args.sessionId);
-    await assertHostOrMod(ctx, session);
-    return await ctx.storage.generateUploadUrl();
-  },
-});
-
-/**
- * The host or a moderator sets the book the room reads. With `storageId`, the file
- * they uploaded is shared with the room's participants until the book changes or the
- * session ends. Without it, only the name, size and format are kept.
- */
+/** Takes the room's book away. Setting one is in roomBook.ts. */
 export const shareBookServer = mutation({
-  args: {
-    sessionId: v.id("sessions"),
-    book: v.union(
-      v.null(),
-      v.object({
-        name: v.string(),
-        size: v.number(),
-        format: v.union(v.literal("pdf"), v.literal("epub")),
-        storageId: v.optional(v.id("_storage")),
-      }),
-    ),
-  },
+  args: { sessionId: v.id("sessions"), book: v.null() },
   handler: async (ctx, args) => {
     const session = await getActiveSession(ctx, args.sessionId);
     await assertHostOrMod(ctx, session);
-
-    if (!args.book) {
-      await deleteSharedBookFile(ctx, session);
-      await ctx.db.patch(session._id, { sharedBook: undefined, passage: undefined });
-      return;
-    }
-
-    const name = args.book.name.trim().slice(0, MAX_BOOK_NAME);
-    const storageId = args.book.storageId;
-    const rejectUpload = async (message: string) => {
-      if (storageId && storageId !== session.sharedBook?.storageId) {
-        const file = await ctx.db.system.get(storageId);
-        if (file) await ctx.storage.delete(storageId);
-      }
-      throw new Error(message);
-    };
-    if (!name) await rejectUpload("The book needs a name.");
-    if (!Number.isFinite(args.book.size) || args.book.size <= 0) {
-      await rejectUpload("The book size is not valid.");
-    }
-    const size = Math.round(args.book.size);
-
-    if (storageId) {
-      const file = await ctx.db.system.get(storageId);
-      if (!file) await rejectUpload("The uploaded book was not found. Try sharing it again.");
-      else if (file.size !== size || file.size > MAX_SHARED_BOOK_BYTES) {
-        await rejectUpload("The uploaded file doesn't match the open book. Try sharing it again.");
-      }
-    }
-
-    const sameBook =
-      session.sharedBook?.name === name &&
-      session.sharedBook.size === size &&
-      session.sharedBook.format === args.book.format;
-
-    // Keep the old file when the same book is named again without a new upload.
-    const nextStorageId = storageId ?? (sameBook ? session.sharedBook?.storageId : undefined);
-    if (session.sharedBook?.storageId && session.sharedBook.storageId !== nextStorageId) {
-      await deleteSharedBookFile(ctx, session);
-    }
-
-    await ctx.db.patch(session._id, {
-      sharedBook: { name, size, format: args.book.format, storageId: nextStorageId },
-      // A new book means the old part no longer points anywhere.
-      passage: sameBook ? session.passage : undefined,
-    });
+    await deleteSharedBookFile(ctx, session);
+    await ctx.db.patch(session._id, { sharedBook: undefined, passage: undefined });
   },
 });
 
 /**
- * A download link for the room's book file, for the session's participants only.
- * Returns null when there is no shared file or the session has ended.
+ * Was a download link for the room's book file. Nobody gets one anymore; it only stays for
+ * pages opened before that, which then ask for the person's own copy.
  */
 export const getSharedBookUrlServer = query({
   args: { sessionId: v.id("sessions") },
-  handler: async (ctx, args) => {
-    const identity = await requireIdentity(ctx);
-    const session = await ctx.db.get(args.sessionId);
-    const storageId = session?.sharedBook?.storageId;
-    if (!session || session.status === "ended" || !storageId) return null;
-    const viewer = await getProfileByAuthUserId(ctx, getAuthUserIdFromIdentity(identity));
-    if (!viewer) return null;
-    const participant = await getParticipant(ctx, session._id, viewer._id);
-    if (!participant) return null;
-    return await ctx.storage.getUrl(storageId);
-  },
+  returns: v.null(),
+  handler: async () => null,
 });
 
 /**
@@ -251,6 +177,13 @@ export const setPassageServer = mutation({
         (endWord < 1 || endWord > MAX_INDEX || (end === start && endWord <= startWord)))
     ) {
       throw new Error("That part is not valid.");
+    }
+
+    // A book in pieces: the server works out the part itself, and moves what the room sees.
+    if (session.sharedBook.roomBookId) {
+      if (args.workedOutFrom) return;
+      await setRoomPart(ctx, session, { section, start, startWord }, canControl ? "room" : "reader");
+      return;
     }
 
     const current = session.passage;
@@ -318,7 +251,7 @@ export const setReadingSettingsServer = mutation({
         };
       }
     }
-    // Devices work out the current part's new end themselves.
+    // Without the book in pieces, devices work out the current part's new end themselves.
     if (args.passageWords !== undefined) patch.passageWords = clampPassageWords(args.passageWords);
     if (args.focusBlur !== undefined) patch.focusBlur = args.focusBlur;
     if (args.showEveryonePartFullScreen !== undefined) {
@@ -327,5 +260,8 @@ export const setReadingSettingsServer = mutation({
     if (args.allowPartFullScreen !== undefined) patch.allowPartFullScreen = args.allowPartFullScreen;
     if (args.readingPace !== undefined) patch.readingPace = args.readingPace;
     await ctx.db.patch(session._id, patch);
+    if (session.passage && (args.passageSize !== undefined || args.passageWords !== undefined)) {
+      await setRoomPart(ctx, { ...session, ...patch }, session.passage);
+    }
   },
 });

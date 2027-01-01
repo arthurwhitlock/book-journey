@@ -143,6 +143,12 @@ export default function PrivacyPage() {
                     original)
                   </li>
                   <li>Queue positions and reading status</li>
+                  <li>
+                    The book the host opens in a session, cut into pieces of
+                    text or pictures of its pages. People in the session only
+                    get the pages around the part being read, never the file,
+                    and the pieces are deleted when the session ends
+                  </li>
                   <li>Words and phrases you save during a reading session</li>
                 </ul>
               </div>

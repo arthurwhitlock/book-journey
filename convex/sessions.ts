@@ -14,7 +14,7 @@ import { grantPasscodeAccess, hasActivePasscodeGrant } from "./lib/passcodeAcces
 import { assertHost, assertHostOrModerator } from "./lib/permissions";
 import { SESSION_IDLE_MS } from "./lib/idleTime";
 import { deleteSessionActivity, leftOpenSince, markSessionActive } from "./lib/sessionActivity";
-import { deleteSharedBookFile } from "./lib/sharedBook";
+import { deleteSharedBookFile, onlyItsName } from "./lib/sharedBook";
 import { RECEIPT_AFTER_MS, scheduleBoardRefresh } from "./lib/queueBoard";
 import { deleteVoiceGuests, isVoiceGuest } from "./lib/voiceGuests";
 import { countSessionForStreaks } from "./lib/streaks";
@@ -409,9 +409,7 @@ export async function endSessionNow(ctx: MutationCtx, session: Doc<"sessions">, 
     status: "ended",
     endedAt: lastActiveAt ?? Date.now(),
     ...(lastActiveAt === undefined ? {} : { endedByItself: true as const }),
-    sharedBook: session.sharedBook
-      ? { ...session.sharedBook, storageId: undefined }
-      : undefined,
+    sharedBook: onlyItsName(session.sharedBook),
   });
   // Voice guests and who was here last only matter while the session runs.
   await deleteVoiceGuests(ctx, args.sessionId);
