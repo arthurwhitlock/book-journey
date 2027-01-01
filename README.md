@@ -125,6 +125,15 @@ session page. Until they do, they are listed as not in the queue. The host can
 ask again with **Check again** under the queue. Without `AURA_BOT_SECRET`
 nothing is asked.
 
+### Books in the Aura app
+
+Someone who has Aura connected to their account can put their books on to-dos
+in the Aura app. Aura's server asks `POST /aura/shelf` `{ auraUserId }` with
+`AURA_BOT_SECRET` (`convex/auraShelf.ts`) and gets titles, authors, covers and
+links, never files. `/connect/aura` is where the app sends people first: it
+signs a newcomer in with Aura, and adds Aura to an account that signs in with
+Discord, so its books come along (`convex/guestLink.ts`).
+
 ---
 
 ## Project Structure
