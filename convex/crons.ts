@@ -40,4 +40,10 @@ crons.interval(
   internal.discordEvents.cleanupInternal,
 );
 
+crons.interval(
+  "cleanup-reading-days",
+  { hours: 24 },
+  internal.readingDays.cleanupInternal,
+);
+
 export default crons;

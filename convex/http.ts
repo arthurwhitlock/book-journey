@@ -7,6 +7,7 @@ import { discordQueueHost } from "./discordHost";
 import { discordQueueJoin, discordQueueLeave, discordQueueSkip, discordQueueSkipCycles } from "./discordQueue";
 import { discordWebhook } from "./discordWebhook";
 import { revenueCatWebhook } from "./plus";
+import { auraPages } from "./readingDays";
 
 const http = httpRouter();
 
@@ -66,6 +67,13 @@ http.route({
   path: "/aura/shelf",
   method: "POST",
   handler: auraShelf,
+});
+
+// How many pages they read of them, which fills in that to-do.
+http.route({
+  path: "/aura/pages",
+  method: "POST",
+  handler: auraPages,
 });
 
 export default http;

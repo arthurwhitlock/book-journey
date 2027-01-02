@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { countedPages, PAGE_LETTERS, pagesBetween } from "./bookPages.ts";
-import { dayFrom, dayOf, neededMs, PageWatch, pagesRead } from "./readPages.ts";
+import { dayFrom, dayOf, neededMs, PageWatch, pagesRead, unsentPages, withSent } from "./readPages.ts";
 
 const pages = countedPages(PAGE_LETTERS * 30);
 
@@ -77,6 +77,17 @@ test("the count belongs to one day and can be put right by hand", () => {
   assert.equal(pagesRead(dayFrom(kept, "2027-01-03")), 0);
   assert.equal(pagesRead({ day: today, pages: [1], change: -4 }), 0);
   for (const broken of [null, "", "{", "null", '{"day":"2027-01-02","pages":"x"}']) {
-    assert.deepEqual(dayFrom(broken, today), { day: today, pages: [], change: 0 });
+    assert.deepEqual(dayFrom(broken, today), { day: today, pages: [], change: 0, sent: 0 });
   }
+});
+
+test("Aura is told each page once, also after a correction or a reload", () => {
+  const today = "2027-01-02";
+  let kept = JSON.stringify({ day: today, pages: [4, 5, 6], change: 1 });
+  assert.equal(unsentPages(dayFrom(kept, today)), 4);
+  kept = JSON.stringify(withSent(kept, today, 4));
+  assert.equal(unsentPages(dayFrom(kept, today)), 0);
+  assert.equal(unsentPages({ ...dayFrom(kept, today), change: 0 }), -1);
+  // Midnight came while the number was on its way.
+  assert.equal(withSent(kept, "2027-01-03", 4), null);
 });

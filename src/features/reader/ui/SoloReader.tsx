@@ -38,6 +38,8 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
   const convex = useConvex();
   const books = useQuery(api.books.listMyBooksServer, isAuthenticated ? {} : "skip");
   const setBookFile = useMutation(api.books.setBookFileServer);
+  const goesToAura = useQuery(api.readingDays.goesToAuraServer, isAuthenticated ? {} : "skip");
+  const addPages = useMutation(api.readingDays.addPagesServer);
   const entry = books?.find((book) => book.id === bookId) ?? null;
   const readerRef = useRef<BookReaderHandle | null>(null);
   const [state, setState] = useState<"opening" | "missing" | "open">("opening");
@@ -91,10 +93,18 @@ function LibraryBookReader({ bookId }: { bookId: string }) {
     [bookId, entry, setBookFile],
   );
 
+  const ownBookId = entry?.id;
+  const sendPages = useCallback(
+    (day: string, by: number) =>
+      ownBookId ? addPages({ bookId: ownBookId, day, by }) : Promise.reject(new Error("No book to count for")),
+    [addPages, ownBookId],
+  );
+
   const title = entry?.title;
   return (
     <SoloBook
       readerRef={readerRef}
+      sendPages={goesToAura && ownBookId ? sendPages : undefined}
       onBookChange={keepOpenedFile}
       emptyTitle={
         state === "opening" ? "Opening the book…" : title ? `Read “${title}”` : "Open a book from My Books"

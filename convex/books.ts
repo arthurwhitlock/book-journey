@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { getAuthUserIdFromIdentity, getProfileByAuthUserId, upsertViewerProfile } from "./lib/authProfile";
+import { forgetBookPages } from "./readingDays";
 
 export const MAX_BOOKS = 300;
 const MAX_TITLE = 200;
@@ -197,6 +198,7 @@ export const updateBookServer = mutation({
         if (!other.hidden) throw new ConvexError("You already have a book with this title and author.");
         // A book taken off earlier under this name: the edited one takes its place.
         aka = [...aka, ...(other.aka ?? [])];
+        await forgetBookPages(ctx, other._id);
         await ctx.db.delete(other._id);
       }
       aka = [book.key, ...aka.filter((k) => k !== book.key)];
@@ -234,6 +236,7 @@ export const removeBookServer = mutation({
       .withIndex("by_ownerId_key", (q) => q.eq("ownerId", profile._id).eq("key", key))
       .first();
     if (existing) {
+      await forgetBookPages(ctx, existing._id);
       // A Free books file is a shared copy, so it stays stored for the others who have it.
       await ctx.db.patch(existing._id, { hidden: true, file: undefined, fileStorageId: undefined, updatedAt: now });
       return;

@@ -47,6 +47,7 @@ import type * as pushSubscriptions from "../pushSubscriptions.js";
 import type * as queue from "../queue.js";
 import type * as readAloud from "../readAloud.js";
 import type * as reading from "../reading.js";
+import type * as readingDays from "../readingDays.js";
 import type * as roomBook from "../roomBook.js";
 import type * as rooms from "../rooms.js";
 import type * as sessionWords from "../sessionWords.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   queue: typeof queue;
   readAloud: typeof readAloud;
   reading: typeof reading;
+  readingDays: typeof readingDays;
   roomBook: typeof roomBook;
   rooms: typeof rooms;
   sessionWords: typeof sessionWords;
