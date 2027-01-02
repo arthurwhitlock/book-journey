@@ -1,15 +1,30 @@
 import type { RefObject } from "react";
 
+import type { PageSpan } from "../lib/bookPages";
 import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import type { RoomPages } from "../lib/roomPages";
 import type { WordPlace } from "../lib/wordRole";
-import type { HighlightInk, HighlightStrength, PageLayout, ReaderTheme } from "../lib/readerStorage";
+import type {
+  HighlightInk,
+  HighlightStrength,
+  LineSpacing,
+  PageFont,
+  PageLayout,
+  PageMargins,
+  ReaderTheme,
+} from "../lib/readerStorage";
 
 export type ReaderStatus = {
   /** Short, human text such as "Page 12 of 240" or "Chapter 3 · 42%". */
   label: string;
+  /** The page alone, such as "Page 12 of 240", once it is known. */
+  pageLabel?: string;
   page?: number;
   pageCount?: number;
+  /** EPUB: true when the numbers are those of the printed book. */
+  printedPages?: boolean;
+  /** The pages on screen, and how much of each. */
+  onScreen?: PageSpan[];
   /** 0..1 when known */
   progress?: number;
   /** EPUB: the chapter on screen, as named in the book's contents. */
@@ -97,6 +112,10 @@ export type ReaderViewProps = {
   bookKey: string;
   theme: ReaderTheme;
   scale: number;
+  /** EPUB: how the text is set. */
+  font?: PageFont;
+  spacing?: LineSpacing;
+  margins?: PageMargins;
   presenting: boolean;
   reducedMotion: boolean;
   onStatus: (status: ReaderStatus) => void;
@@ -124,6 +143,8 @@ export type ReaderViewProps = {
   onFocusNormalized?: (passage: FocusPassage) => void;
   /** A word was clicked or right-clicked; null when the reader moved on from it. */
   onWordSelected?: (selection: SelectedWord | null) => void;
+  /** EPUB: the book's own title, once it is read. */
+  onTitle?: (title: string) => void;
   /** EPUB: the table of contents, once the book has one. */
   onChapters?: (chapters: ReaderChapter[]) => void;
   /** While true, a click or tap on a paragraph (EPUB) or page (PDF) picks where reading starts. */

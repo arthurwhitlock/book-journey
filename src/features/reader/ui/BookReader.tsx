@@ -20,6 +20,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   File as FileIcon,
   FolderOpen,
   ListOrdered,
@@ -39,6 +40,14 @@ import { COLOR_VISION } from "@/components/appearance/colorVision";
 import { ColorVisionChoice } from "@/components/appearance/ColorVisionChoice";
 import { useRootSetting } from "@/components/appearance/useRootSetting";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { OverlayContainerContext } from "@/hooks/useFullscreenElement";
@@ -56,9 +65,13 @@ import {
   highlightFill,
   highlightFor,
   highlightOutline,
+  LINE_SPACINGS,
   loadLastBook,
   loadPrefs,
+  loadTitle,
   MAX_BOOK_BYTES,
+  PAGE_FONTS,
+  PAGE_MARGINS,
   type PageLayout,
   pickHighlight,
   READER_THEME_COLORS,
@@ -66,6 +79,7 @@ import {
   type ReaderTheme,
   saveLastBook,
   savePrefs,
+  saveTitle,
   type StoredBook,
 } from "../lib/readerStorage";
 import { useTour } from "@/features/tour/useTour";
@@ -75,9 +89,11 @@ import type { FocusPassage, PassageAnchor } from "../lib/passage";
 import { playReaderSound, setReaderSoundsEnabled } from "../lib/readerSounds";
 import { BookSearch, FoundBar } from "./BookSearch";
 import { ChapterPicker } from "./ChapterPicker";
+import { PageMenu } from "./PageMenu";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { useBookSearch } from "./useBookSearch";
+import { usePagesRead } from "./usePagesRead";
 import { useOpenWord, WordTools } from "./WordTools";
 
 const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
@@ -171,10 +187,15 @@ export type BookReaderProps = {
   sidePanelLabel?: string;
   /** A small number shown on the panel's button, such as how many are waiting. */
   sidePanelCount?: number;
-  /** Reading alone: offer read aloud (Book Journey Plus) for EPUBs. */
-  readAloud?: boolean;
+  /**
+   * Reading alone: the pages read today are counted, read aloud (Book Journey Plus) is offered
+   * for EPUBs, and what isn't about reading moves into one menu.
+   */
+  alone?: boolean;
   /** One more button in the top bar, before screen share view. */
   toolbarAction?: ReactNode;
+  /** Reading alone: more entries for that menu. */
+  menuItems?: ReactNode;
   /** The pages of the room's book, for someone without its file. They change as the room reads on. */
   roomPages?: RoomPages | null;
 };
@@ -224,8 +245,9 @@ export function BookReader({
   sidePanel,
   sidePanelLabel = "Queue",
   sidePanelCount,
-  readAloud = false,
+  alone = false,
   toolbarAction,
+  menuItems,
   roomPages,
 }: BookReaderProps) {
   const inputId = useId();
@@ -237,6 +259,11 @@ export function BookReader({
   const [lastBook, setLastBook] = useState<StoredBook | null>(null);
   const [prefs, setPrefs] = useState<ReaderPrefs>(DEFAULT_PREFS);
   const [status, setStatus] = useState<ReaderStatus>({ label: "" });
+  // What an EPUB calls itself. The file's own name still says which book this is to a room.
+  const [ownTitle, setOwnTitle] = useState<{ key: string; title: string } | null>(null);
+  const titleOf = (item: StoredBook) =>
+    (ownTitle?.key === item.key ? ownTitle.title : item.format === "epub" ? loadTitle(item.key) : null) ?? item.name;
+  const pagesRead = usePagesRead(alone && book ? book.key : null, status.onScreen);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -539,13 +566,28 @@ export function BookReader({
     [presenting, wordOpen],
   );
 
-  // While presenting, keys work wherever focus is.
+  // While presenting or reading alone, keys work wherever focus is. Nobody clicks a book first.
+  const keysAnywhere = presenting || alone;
   useEffect(() => {
-    if (!presenting) return;
-    const onKey = (event: KeyboardEvent) => handleKeys(event);
+    if (!keysAnywhere) return;
+    const onKey = (event: KeyboardEvent) => {
+      // A menu that is open moves through its own entries.
+      if (alone && (event.target as HTMLElement | null)?.closest?.('[role="menu"], [role="dialog"]')) return;
+      handleKeys(event);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [presenting, handleKeys]);
+  }, [alone, keysAnywhere, handleKeys]);
+
+  const bookKey = book?.key;
+  const keepTitle = useCallback(
+    (title: string) => {
+      if (!bookKey) return;
+      setOwnTitle({ key: bookKey, title });
+      saveTitle(bookKey, title);
+    },
+    [bookKey],
+  );
 
   useEffect(() => {
     if (status.page) setPageInput(String(status.page));
@@ -639,13 +681,13 @@ export function BookReader({
                   }}
                 >
                   <RotateCcw aria-hidden="true" />
-                  <span className="max-w-[14rem] truncate">Continue {lastBook.name}</span>
+                  <span className="max-w-[14rem] truncate">Continue {titleOf(lastBook)}</span>
                 </Button>
                 <Button
                   type="button"
                   size="icon-lg"
                   variant="ghost"
-                  aria-label={`Remove ${lastBook.name} from this device`}
+                  aria-label={`Remove ${titleOf(lastBook)} from this device`}
                   title="Remove from this device"
                   onClick={forgetBook}
                 >
@@ -665,6 +707,7 @@ export function BookReader({
     );
   }
 
+  const title = titleOf(book);
   const View = book.format === "pdf" ? PdfView : book.inRoom ? RoomEpubView : EpubView;
   const scaleLabel = book.format === "pdf" ? "zoom" : "text size";
   const progressPercent =
@@ -801,6 +844,7 @@ export function BookReader({
         chapters={chapters}
         currentIndex={currentChapterIndex}
         presenting={presenting}
+        compact={alone && !presenting}
         onPick={goToChapterAt}
       />
     ) : null;
@@ -855,6 +899,33 @@ export function BookReader({
     </div>
   );
 
+  /** A row of choices that works like the page colors above. */
+  const textChoice = <T extends string>(
+    name: string,
+    options: Record<T, { label: string }>,
+    value: T,
+    pick: (value: T) => Partial<ReaderPrefs>,
+  ) => (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-muted-foreground">{name}</p>
+      <div role="group" aria-label={name} className="flex items-center gap-1">
+        {(Object.keys(options) as T[]).map((option) => (
+          <Button
+            key={option}
+            type="button"
+            size={presenting ? "default" : "sm"}
+            variant={value === option ? "default" : "outline"}
+            aria-pressed={value === option}
+            onClick={() => changePref(pick(option))}
+            className={presenting && value !== option ? "bg-transparent text-inherit" : undefined}
+          >
+            {options[option].label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+
   const pageLook = (
     <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
       <PopoverTrigger asChild>
@@ -866,7 +937,9 @@ export function BookReader({
           className={presenting ? "text-inherit hover:bg-white/10" : undefined}
         >
           <Type aria-hidden="true" />
-          <span className="tabular-nums">{Math.round(prefs.scale * 100)}%</span>
+          <span className={cn("tabular-nums", alone && !presenting && "hidden @3xl:inline")}>
+            {Math.round(prefs.scale * 100)}%
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -883,15 +956,25 @@ export function BookReader({
           </p>
           {scaleButtons}
         </div>
+        {book.format === "epub" ? (
+          <>
+            {textChoice("Font", PAGE_FONTS, prefs.font, (font) => ({ font }))}
+            {textChoice("Line spacing", LINE_SPACINGS, prefs.spacing, (spacing) => ({ spacing }))}
+            {alone && !presenting ? textChoice("Margins", PAGE_MARGINS, prefs.margins, (margins) => ({ margins })) : null}
+          </>
+        ) : null}
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-muted-foreground">Pages</p>
           {layoutButtons}
           <p className="text-xs text-muted-foreground">Two pages show side by side when the reader is wide enough.</p>
         </div>
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
-          {highlightControls}
-        </div>
+        {/* Reading alone, there is no part. */}
+        {alone ? null : (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Highlight for the part being read</p>
+            {highlightControls}
+          </div>
+        )}
         <div className="space-y-1.5">
           <p id={visionLabelId} className="text-xs font-medium text-muted-foreground">Color vision</p>
           <ColorVisionChoice labelledBy={visionLabelId} className="max-w-xs" />
@@ -963,7 +1046,7 @@ export function BookReader({
     <section
       ref={rootRef}
       tabIndex={-1}
-      aria-label={`Book reader: ${book.name}`}
+      aria-label={`Book reader: ${title}`}
       data-present={presenting ? "true" : undefined}
       data-idle={controlsIdle ? "true" : undefined}
       data-reader-theme={prefs.theme}
@@ -976,7 +1059,7 @@ export function BookReader({
         className,
       )}
       style={presenting ? { background: colors.frame, color: colors.foreground } : undefined}
-      onKeyDown={presenting ? undefined : handleKeys}
+      onKeyDown={keysAnywhere ? undefined : handleKeys}
     >
       {fileInput}
       {/* Top bar */}
@@ -999,10 +1082,12 @@ export function BookReader({
             className={cn(
               "min-w-0 flex-1 truncate pl-1 font-semibold",
               presenting ? "text-xl" : "text-sm text-foreground",
+              // On a phone the chapter needs the room; the title is in the menu there.
+              alone && !presenting && "max-md:sr-only",
             )}
-            title={book.name}
+            title={title}
           >
-            {book.name}
+            {title}
           </h2>
         )}
 
@@ -1017,20 +1102,53 @@ export function BookReader({
         ) : (
           <>
             {/* The found place needs their room; the chapter's name is also under the page. */}
-            {search.shown ? null : chapterControls}
+            {search.shown ? null : alone ? (
+              // On a phone everything fits one row: the chapter takes what the buttons leave.
+              <div className="flex min-w-0 max-md:flex-1 max-md:basis-32">{chapterControls}</div>
+            ) : (
+              chapterControls
+            )}
             {/* In a narrow reader the buttons get a row of their own, so their text fits. */}
-            <span aria-hidden="true" className="h-0 basis-full @3xl:hidden" />
+            {alone ? null : <span aria-hidden="true" className="h-0 basis-full @3xl:hidden" />}
 
             {bookSearch}
             {pageLook}
           </>
         )}
 
-        {readAloud && !presenting && book.format === "epub" ? (
-          <ReadAloudControl viewRef={viewRef} status={status} bookKey={book.key} title={book.name.replace(/\.epub$/i, "")} />
+        {alone && !presenting && book.format === "epub" ? (
+          <ReadAloudControl viewRef={viewRef} status={status} bookKey={book.key} title={title} />
         ) : null}
 
-        {!presenting ? (
+        {alone && !presenting ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="icon-sm" variant="ghost" aria-label="More" title="More">
+                <Ellipsis aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              <DropdownMenuLabel className="truncate">{title}</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={togglePresent}>
+                <ScreenShare aria-hidden="true" />
+                Screen share view
+              </DropdownMenuItem>
+              {menuItems}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                <FolderOpen aria-hidden="true" />
+                Open another book
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={closeBook}>
+                <X aria-hidden="true" />
+                Close book
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+
+        {!presenting && !alone ? (
           <>
             {toolbarAction}
             <Popover
@@ -1133,6 +1251,9 @@ export function BookReader({
             bookKey={book.key}
             theme={prefs.theme}
             scale={prefs.scale}
+            font={prefs.font}
+            spacing={prefs.spacing}
+            margins={alone ? prefs.margins : "narrow"}
             highlight={highlight}
             extraMarks={extraMarks}
             highlightStrength={prefs.highlightStrength}
@@ -1148,6 +1269,7 @@ export function BookReader({
             jumpToken={jumpToken}
             onFocusNormalized={onFocusNormalized}
             onWordSelected={selectWord}
+            onTitle={keepTitle}
             onChapters={setChapters}
             onFocusText={onFocusText}
             picking={picking}
@@ -1205,20 +1327,30 @@ export function BookReader({
           className={presenting ? cn("bg-transparent text-inherit", HIDES_WHEN_IDLE) : undefined}
         >
           <ChevronLeft aria-hidden="true" />
-          Previous
+          <span className={alone && !presenting ? "max-sm:sr-only" : undefined}>Previous</span>
         </Button>
 
         <div className="flex min-w-0 flex-1 flex-col items-center gap-1">
-          <p
-            id={statusId}
-            aria-live="polite"
-            className={cn(
-              "max-w-full truncate text-center font-semibold tabular-nums",
-              presenting ? "text-2xl" : "text-xs text-foreground",
-            )}
-          >
-            {status.label || "Loading…"}
-          </p>
+          {alone && !presenting ? (
+            <PageMenu
+              status={status}
+              isPdf={book.format === "pdf"}
+              read={pagesRead.count}
+              onChangeRead={pagesRead.change}
+              onGoToPage={(page) => viewRef.current?.goToPage?.(page)}
+            />
+          ) : (
+            <p
+              id={statusId}
+              aria-live="polite"
+              className={cn(
+                "max-w-full truncate text-center font-semibold tabular-nums",
+                presenting ? "text-2xl" : "text-xs text-foreground",
+              )}
+            >
+              {status.label || "Loading…"}
+            </p>
+          )}
           {progressPercent !== null ? (
             <div
               role={canJump ? "slider" : "progressbar"}
@@ -1270,7 +1402,7 @@ export function BookReader({
           ) : null}
         </div>
 
-        {status.pageCount && !presenting && !book.inRoom ? (
+        {status.pageCount && !presenting && !alone && !book.inRoom ? (
           <form
             className="hidden items-center gap-1.5 sm:flex"
             onSubmit={(event) => {
@@ -1302,7 +1434,7 @@ export function BookReader({
           onClick={() => viewRef.current?.next()}
           className={presenting ? cn("bg-transparent text-inherit", HIDES_WHEN_IDLE) : undefined}
         >
-          Next
+          <span className={alone && !presenting ? "max-sm:sr-only" : undefined}>Next</span>
           <ChevronRight aria-hidden="true" />
         </Button>
       </div>
