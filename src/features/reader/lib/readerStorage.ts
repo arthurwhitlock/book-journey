@@ -1,6 +1,7 @@
 "use client";
 
 import type { ColorVision } from "@/components/appearance/colorVision";
+import type { DayOfReading } from "./readPages";
 
 /**
  * Books opened in the reader never leave the reader's device.
@@ -24,6 +25,8 @@ const DB_NAME = "bookjourney-reader";
 const STORE = "books";
 const LAST_KEY = "last";
 const POSITION_PREFIX = "bj-reader-pos:";
+const TITLE_PREFIX = "bj-reader-title:";
+const READ_PREFIX = "bj-reader-read:";
 const PREFS_KEY = "bj-reader-prefs";
 
 export function bookKeyFor(file: { name: string; size: number; lastModified: number }) {
@@ -175,21 +178,32 @@ export async function listLibraryFileIds(): Promise<string[]> {
     .map((key) => key.slice(LIBRARY_PREFIX.length));
 }
 
-export function loadPosition(key: string): string | null {
+function loadItem(key: string): string | null {
   try {
-    return localStorage.getItem(POSITION_PREFIX + key);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-export function savePosition(key: string, value: string) {
+function saveItem(key: string, value: string) {
   try {
-    localStorage.setItem(POSITION_PREFIX + key, value);
+    localStorage.setItem(key, value);
   } catch {
     // ignore quota / privacy mode errors
   }
 }
+
+export const loadPosition = (key: string) => loadItem(POSITION_PREFIX + key);
+export const savePosition = (key: string, value: string) => saveItem(POSITION_PREFIX + key, value);
+
+/** The title an EPUB gives itself; its file is often called something else. */
+export const loadTitle = (key: string) => loadItem(TITLE_PREFIX + key);
+export const saveTitle = (key: string, title: string) => saveItem(TITLE_PREFIX + key, title);
+
+/** The pages of a book read today, as `dayFrom` takes them. */
+export const loadDayOfReading = (key: string) => loadItem(READ_PREFIX + key);
+export const saveDayOfReading = (key: string, day: DayOfReading) => saveItem(READ_PREFIX + key, JSON.stringify(day));
 
 export type ReaderTheme = "paper" | "night" | "contrast";
 
@@ -198,10 +212,32 @@ export type HighlightStrength = "light" | "medium" | "strong";
 /** One page at a time, or two side by side like an open book. */
 export type PageLayout = "single" | "spread";
 
+/** "serif" leaves a book the letters it came with. */
+export type PageFont = "serif" | "sans";
+export type LineSpacing = "tight" | "normal" | "loose";
+export type PageMargins = "narrow" | "normal" | "wide";
+
+export const PAGE_FONTS: Record<PageFont, { label: string }> = { serif: { label: "Serif" }, sans: { label: "Sans" } };
+export const LINE_SPACINGS: Record<LineSpacing, { label: string; height: number }> = {
+  tight: { label: "Tight", height: 1.4 },
+  normal: { label: "Normal", height: 1.65 },
+  loose: { label: "Loose", height: 2 },
+};
+/** The widest a column of text gets, in rem at 100% text. */
+export const PAGE_MARGINS: Record<PageMargins, { label: string; column: number | null }> = {
+  narrow: { label: "Narrow", column: null },
+  normal: { label: "Normal", column: 44 },
+  wide: { label: "Wide", column: 34 },
+};
+
 export type ReaderPrefs = {
   theme: ReaderTheme;
   /** 1 = fit. PDF zoom factor, EPUB font scale. */
   scale: number;
+  /** EPUB only, like the two after it: a PDF's page is as it was printed. */
+  font: PageFont;
+  spacing: LineSpacing;
+  margins: PageMargins;
   /** Color behind the part being read. Each reader picks their own. */
   highlight: HighlightColor;
   /** The same for each kind of color blindness, once the reader has picked one there. */
@@ -218,6 +254,9 @@ export type ReaderPrefs = {
 export const DEFAULT_PREFS: ReaderPrefs = {
   theme: "paper",
   scale: 1,
+  font: "serif",
+  spacing: "normal",
+  margins: "normal",
   highlight: "yellow",
   visionHighlights: {},
   highlightStrength: "medium",
@@ -330,7 +369,12 @@ export function loadPrefs(): ReaderPrefs {
     const pageAnimation =
       typeof parsed.pageAnimation === "boolean" ? parsed.pageAnimation : DEFAULT_PREFS.pageAnimation;
     const sounds = typeof parsed.sounds === "boolean" ? parsed.sounds : DEFAULT_PREFS.sounds;
-    return { theme, scale, highlight, visionHighlights, highlightStrength, layout, pageAnimation, sounds };
+    const oneOf = <T extends string>(options: Record<T, unknown>, value: unknown, otherwise: T): T =>
+      typeof value === "string" && Object.hasOwn(options, value) ? (value as T) : otherwise;
+    const font = oneOf(PAGE_FONTS, parsed.font, DEFAULT_PREFS.font);
+    const spacing = oneOf(LINE_SPACINGS, parsed.spacing, DEFAULT_PREFS.spacing);
+    const margins = oneOf(PAGE_MARGINS, parsed.margins, DEFAULT_PREFS.margins);
+    return { theme, scale, font, spacing, margins, highlight, visionHighlights, highlightStrength, layout, pageAnimation, sounds };
   } catch {
     return DEFAULT_PREFS;
   }
