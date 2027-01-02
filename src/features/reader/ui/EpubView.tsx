@@ -272,7 +272,7 @@ p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption
    highlight of a part that goes on to the next page colored in. */
 p, li, blockquote, div { orphans: 1 !important; widows: 1 !important; }
 .${SHORT_LINES_CLASS} [${JUSTIFIED_ATTR}] { text-align: start !important; }
-a, a * { color: ${colors.link} !important; }
+a[href], a[href] * { color: ${colors.link} !important; }
 ::selection { background: ${selection}; color: #000; }
 ${chosenTextCss(look)}
 /* A swipe turns the page here; to the browser it means the site before this one. */
@@ -409,6 +409,12 @@ function easeShortLines({ document: doc, window: win }: Contents) {
   }
   doc.documentElement.classList.toggle(SHORT_LINES_CLASS, letters < SHORT_LINE_LETTERS);
 }
+
+const pictureCame = (picture: HTMLImageElement) =>
+  new Promise<void>((resolve) => {
+    picture.addEventListener("load", () => resolve(), { once: true });
+    picture.addEventListener("error", () => resolve(), { once: true });
+  });
 
 /** How wide the text may get: a line of more than about 80 letters is hard to follow. */
 function columnWidth(margins: PageMargins, layout: PageLayout, scale: number) {
@@ -864,6 +870,8 @@ export function EpubView({
         rendition.hooks.content.register((contents: Contents) => {
           applyPageCss(contents, lookRef.current);
           applyFocus(contents);
+          const coming = Array.from(contents.document.images).filter((picture) => !picture.complete);
+          if (coming.length > 0) void place.waitFor(Promise.all(coming.map(pictureCame)));
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
             pendingJumpRef.current = null;
