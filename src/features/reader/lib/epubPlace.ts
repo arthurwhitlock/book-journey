@@ -39,6 +39,9 @@ export class EpubPlace {
   private place: string | undefined;
   /** True while the page is laid out; what epub.js reports then is not a move. */
   private settling = false;
+  /** Chapters on screen whose pictures are still coming, and whether the reader turned on. */
+  private unfinished = 0;
+  private turning = false;
   /** Counts turns and jumps, so a layout that is still running gives way to them. */
   private moves = 0;
   private queue: Promise<void> = Promise.resolve();
@@ -64,7 +67,9 @@ export class EpubPlace {
 
   /** epub.js showed a page. Returns the place to remember. */
   reported(location: RelocatedLocation): string {
-    if (!this.place || (!this.settling && !this.isOn(location))) this.place = location.start.cfi;
+    const stays = this.settling || (this.unfinished > 0 && !this.turning);
+    if (!this.place || (!stays && !this.isOn(location))) this.place = location.start.cfi;
+    this.turning = false;
     return this.place;
   }
 
@@ -72,6 +77,18 @@ export class EpubPlace {
   turned() {
     this.moves += 1;
     this.settling = false;
+    this.turning = true;
+  }
+
+  /**
+   * A chapter's pictures come after its words and push them along, to other pages. Once they
+   * are there, the reader's place is looked up again.
+   */
+  async waitFor(pictures: Promise<unknown>) {
+    this.unfinished += 1;
+    await pictures;
+    this.unfinished -= 1;
+    if (this.place) this.layOutAgain((place) => this.rendition.display(place));
   }
 
   /** Go to a spot (a CFI) or a chapter (its address in the book). */

@@ -410,6 +410,12 @@ function easeShortLines({ document: doc, window: win }: Contents) {
   doc.documentElement.classList.toggle(SHORT_LINES_CLASS, letters < SHORT_LINE_LETTERS);
 }
 
+const pictureCame = (picture: HTMLImageElement) =>
+  new Promise<void>((resolve) => {
+    picture.addEventListener("load", () => resolve(), { once: true });
+    picture.addEventListener("error", () => resolve(), { once: true });
+  });
+
 /** How wide the text may get: a line of more than about 80 letters is hard to follow. */
 function columnWidth(margins: PageMargins, layout: PageLayout, scale: number) {
   const { column } = PAGE_MARGINS[margins];
@@ -864,6 +870,8 @@ export function EpubView({
         rendition.hooks.content.register((contents: Contents) => {
           applyPageCss(contents, lookRef.current);
           applyFocus(contents);
+          const coming = Array.from(contents.document.images).filter((picture) => !picture.complete);
+          if (coming.length > 0) void place.waitFor(Promise.all(coming.map(pictureCame)));
           const pending = pendingJumpRef.current;
           if (pending && pending.section === contents.sectionIndex) {
             pendingJumpRef.current = null;

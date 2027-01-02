@@ -25,10 +25,13 @@ export const PAGE_MARKS = `[${LOOSE_ATTR}="mark"]`;
 export const BOOK_LAYOUT_CSS = `
 [${LOOSE_ATTR}], [${LOOSE_PSEUDO_ATTR}]::before, [${LOOSE_PSEUDO_ATTR}]::after { position: static !important; }
 [${LOOSE_ATTR}="picture"] { display: block !important; float: none !important; margin: 0 auto 1em !important; }
+[${LOOSE_ATTR}="alone"] { display: block !important; float: none !important; margin: 1em auto !important; }
 [${LOOSE_ATTR}="caption"] { margin-left: auto !important; margin-right: auto !important; }
 [${LOOSE_ATTR}="mark"] { font-size: 0.65em !important; vertical-align: super !important; opacity: 0.6; }
 [${GROW_ATTR}] { height: auto !important; min-height: var(${HEIGHT_VAR}, 0); }
 [${SPACER_ATTR}] { display: none !important; }
+/* epub.js fits a picture to the page. In a narrower box it then lay over the words beside it. */
+body img, body svg { max-width: 100% !important; }
 `;
 
 type Rule = { selectors: string[]; declarations: [name: string, value: string][] };
@@ -202,9 +205,27 @@ const PAGE_NUMBERS = /^([\[({]?\s*(pg|pag|page|p|s)?\.?\s*(\d{1,4}[a-z]?|[ivxlcd
 /** Page numbers in here point to a page, as in a table of contents; they stay beside their line. */
 const LISTS = "li, td, th, dt, dd, nav";
 
+/** A box up to this wide holds an initial or an ornament, which stays in its line. */
+const SMALL_BOX: Record<string, number> = { px: 120, pt: 90, in: 1.25, cm: 3.2, mm: 32, em: 8, rem: 8, "%": 25 };
+/** A picture's box has no more text than a caption. */
+const CAPTION_LETTERS = 400;
+
 const hasText = (element: Element) => (element.textContent ?? "").trim().length > 0;
 const isPicture = (element: Element) =>
   element.matches(PICTURE) || (!hasText(element) && element.querySelector(PICTURE) !== null);
+
+/**
+ * A picture the book sets beside its words. A narrow page leaves those words a strip of one or
+ * two a line. And when the picture doesn't fit at the end of a page it goes to the next one,
+ * but the words after it stay: then the page's words and its place in the book disagree.
+ */
+function standsBeside(element: Element, widths: Map<Element, string>) {
+  const picture = element.matches(PICTURE) ? element : element.querySelector(PICTURE);
+  if (!picture || (element.textContent ?? "").trim().length > CAPTION_LETTERS) return false;
+  const width = widths.get(element) ?? widths.get(picture) ?? picture.getAttribute("width") ?? "";
+  const [, amount, unit = "px"] = /^([\d.]+)(px|pt|in|cm|mm|em|rem|%)?/i.exec(width) ?? [];
+  return Number(amount) > SMALL_BOX[unit.toLowerCase()]!;
+}
 
 /** Every element a rule may style. Selectors this browser can't read match nothing. */
 function matched(doc: Document, selector: string): Element[] {
@@ -225,6 +246,8 @@ export function fitBookLayout(doc: Document, rules: Rule[]) {
   const placed = new Set<Element>();
   const anchored = new Set<Element>();
   const withHeight = new Set<Element>();
+  const floating = new Set<Element>();
+  const widths = new Map<Element, string>();
 
   const note = (elements: Element[], declarations: Rule["declarations"], pseudo: boolean) => {
     const values = new Map(declarations);
@@ -237,6 +260,8 @@ export function fitBookLayout(doc: Document, rules: Rule[]) {
         if (isPlaced) element.setAttribute(LOOSE_PSEUDO_ATTR, "");
         continue;
       }
+      if (/^(left|right)/i.test(values.get("float") ?? "")) floating.add(element);
+      if (values.has("width")) widths.set(element, values.get("width")!);
       if (isPlaced) placed.add(element);
       if (isPlaced || /^(relative|sticky)/.test(position)) anchored.add(element);
       const height = values.get("height");
@@ -245,7 +270,7 @@ export function fitBookLayout(doc: Document, rules: Rule[]) {
   };
 
   for (const { selectors, declarations } of rules) {
-    if (!declarations.some(([name]) => name === "position" || name === "height")) continue;
+    if (!declarations.some(([name]) => /^(position|height|width|float)$/.test(name))) continue;
     for (const selector of selectors) {
       const host = selector.replace(/::?(before|after)\s*$/i, "");
       note(matched(doc, host.trim() || "*"), declarations, host !== selector);
@@ -255,8 +280,12 @@ export function fitBookLayout(doc: Document, rules: Rule[]) {
     const style = element.getAttribute("style") ?? "";
     note([element], parseDeclarations(style), false);
     // An empty box holds a place next to a picture, which keeps its size too.
-    if (!hasText(element) && !element.matches(PICTURE)) continue;
+    if (!hasText(element) && !element.matches(PICTURE) && !element.querySelector(PICTURE)) continue;
     element.setAttribute("style", withoutOpaque(style, (text) => writeDeclarations(parseDeclarations(text))));
+  }
+
+  for (const element of floating) {
+    if (!placed.has(element) && standsBeside(element, widths)) element.setAttribute(LOOSE_ATTR, "alone");
   }
 
   /** The nearest box an element's place counts from, unless that is the whole chapter. */
