@@ -244,6 +244,16 @@ export function rangeOfText(element: Element, from: number, to: number): Range |
   return range;
 }
 
+/**
+ * The place of a letter in the page, or of the first one after it that shows: a heading can
+ * begin with line breaks, and those have no place on the page.
+ */
+export function rangeOfLetter(element: Element, letter: number): Range | null {
+  const word = readElement(element).words.find(({ to }) => to > letter);
+  const from = Math.max(letter, word?.from ?? letter);
+  return rangeOfText(element, from, from + 1);
+}
+
 /** The place of words `from` up to `to` (all that follow when left out) in the page. */
 export function rangeOfWords(element: Element, from: number, to?: number): Range | null {
   const { words } = readElement(element);

@@ -12,6 +12,7 @@ import {
 } from "../lib/readerStorage";
 import { openPdf } from "../lib/pdfJs";
 import { playReaderSound } from "../lib/readerSounds";
+import { listenForSwipes } from "../lib/swipe";
 import { type PdfSource, roomPdf } from "../lib/roomPdf";
 import { findSpots, pagesAway, placesAround, snippetAt, type Spot } from "../lib/bookSearch";
 import { type FoundPlace, MAX_FOUND_PLACES, type ReaderViewProps } from "./types";
@@ -58,6 +59,8 @@ export function PdfView({
   const [pageNumber, setPageNumber] = useState(1);
   const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
   const [pageText, setPageText] = useState("");
+  // How many letters the pages on screen have, for the count of pages read.
+  const [pageLetters, setPageLetters] = useState<{ page: number; letters: number }[]>([]);
   const pageCountForLayout = doc?.numPages ?? 0;
   // Two pages only fit side by side on a wide frame.
   const spread = layout === "spread" && frameSize.width >= SPREAD_MIN_WIDTH && pageCountForLayout > 1;
@@ -252,13 +255,15 @@ export function PdfView({
 
         const texts = await Promise.all(drawn.map((item) => item!.page.getTextContent()));
         if (cancelled) return;
-        setPageText(
-          texts
-            .flatMap((text) => text.items.map((item) => ("str" in item ? item.str : "")))
+        const plain = texts.map((text) =>
+          text.items
+            .map((item) => ("str" in item ? item.str : ""))
             .join(" ")
             .replace(/\s+/g, " ")
             .trim(),
         );
+        setPageText(plain.join(" ").trim());
+        setPageLetters(plain.map((text, index) => ({ page: shown[index]!, letters: text.length })));
       } catch (error) {
         if (error instanceof Error && error.name === "RenderingCancelledException") return;
         if (!cancelled) onErrorRef.current("This page couldn't be drawn.");
@@ -278,15 +283,20 @@ export function PdfView({
     if (!doc) return;
     if (!inRoom) savePosition(bookKey, String(pageNumber));
     const last = rightPage ?? leftPage;
+    const label = rightPage
+      ? `Pages ${leftPage}–${rightPage} of ${doc.numPages}`
+      : `Page ${leftPage} of ${doc.numPages}`;
     onStatusRef.current({
-      label: rightPage
-        ? `Pages ${leftPage}–${rightPage} of ${doc.numPages}`
-        : `Page ${leftPage} of ${doc.numPages}`,
+      label,
+      pageLabel: label,
+      onScreen: pageLetters
+        .filter(({ page }) => page === leftPage || page === rightPage)
+        .map(({ page, letters }) => ({ page, letters, from: 0, to: letters })),
       page: leftPage,
       pageCount: doc.numPages,
       progress: doc.numPages > 1 ? (last - 1) / (doc.numPages - 1) : 1,
     });
-  }, [doc, pageNumber, leftPage, rightPage, bookKey, inRoom]);
+  }, [doc, pageNumber, leftPage, rightPage, pageLetters, bookKey, inRoom]);
 
   // A part in a PDF is a range of pages. Keep it inside the book.
   const focusStart = focus?.start;
@@ -422,6 +432,31 @@ export function PdfView({
     },
     [doc, pageNumber, leftPage, rightPage, spread, onEdge],
   );
+
+  const controlsRef = useRef(controlRef);
+  useEffect(() => {
+    const frame = frameRef.current;
+    const row = rowRef.current;
+    if (!frame || !row) return;
+    // A page wider than the reader moves under the finger. Otherwise a swipe turns it, and the
+    // browser, for which it means the site before this one, keeps out of it.
+    const isWide = () => frame.scrollWidth > frame.clientWidth + 1;
+    const sizes = new ResizeObserver(() => {
+      frame.style.touchAction = isWide() ? "" : "pan-y pinch-zoom";
+    });
+    sizes.observe(frame);
+    sizes.observe(row);
+    const stop = listenForSwipes(frame, (direction) => {
+      if (isWide()) return;
+      const view = controlsRef.current.current;
+      if (direction === 1) view?.next();
+      else view?.prev();
+    });
+    return () => {
+      sizes.disconnect();
+      stop();
+    };
+  }, []);
 
   const colors = READER_THEME_COLORS[theme];
 

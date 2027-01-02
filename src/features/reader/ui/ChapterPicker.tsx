@@ -23,12 +23,15 @@ export function ChapterPicker({
   chapters,
   currentIndex,
   presenting,
+  compact = false,
   onPick,
 }: {
   chapters: ReaderChapter[];
   /** -1 before the first chapter. */
   currentIndex: number;
   presenting: boolean;
+  /** On a phone, leave the buttons for one chapter further to the list, so the name fits. */
+  compact?: boolean;
   onPick: (index: number) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -73,7 +76,7 @@ export function ChapterPicker({
       title={index >= 0 ? `${name}: ${chapters[index]!.label}` : name}
       disabled={index < 0}
       onClick={() => onPick(index)}
-      className={presenting ? "text-inherit hover:bg-white/10" : undefined}
+      className={cn(presenting && "text-inherit hover:bg-white/10", compact && "max-md:hidden")}
     >
       {icon}
     </Button>

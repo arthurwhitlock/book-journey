@@ -1,10 +1,12 @@
 "use client";
 
-import { Crown, SkipForward } from "lucide-react";
+import { Crown, LayoutDashboard, SkipForward } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { SidebarSplitter, useSidebarSize } from "@/features/sessions/ui/SidebarSplitter";
 import { cn } from "@/lib/utils";
 import { loadLastBook } from "../lib/readerStorage";
@@ -73,6 +75,9 @@ export function SoloBook({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const { gridRef, gridStyle, splitter } = useSidebarSize(sidebarOpen, setSidebarOpen);
   const showsPart = hostView && preview.partFullScreen;
+  // An open book has the whole window; the page's own heading steps aside.
+  const readsAlone = opened !== null && !hostView;
+  const fillsScreen = hostView || readsAlone;
 
   return (
     <>
@@ -93,28 +98,44 @@ export function SoloBook({
         ref={gridRef}
         style={hostView ? gridStyle : undefined}
         data-host-view={hostView ? "" : undefined}
+        data-book-open={readsAlone ? "" : undefined}
         className={cn(
           "min-w-0",
+          readsAlone && "min-h-0 flex-1",
           hostView &&
             "relative grid gap-2 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--sidebar)] lg:grid-rows-[minmax(0,1fr)]",
         )}
       >
-        <div className={cn("min-w-0", hostView && "h-[82dvh] min-h-0 lg:h-auto")}>
+        <div className={cn("min-w-0", hostView && "h-[82dvh] min-h-0 lg:h-auto", readsAlone && "h-full min-h-0")}>
           <BookReader
             {...props}
             emptyTitle={props.emptyTitle ?? (hostView ? "Open a book to see it in host view" : undefined)}
-            readAloud={!hostView}
-            fill={hostView}
+            alone={!hostView}
+            fill={fillsScreen}
             readerRef={reader}
             onBookChange={changeBook}
+            menuItems={
+              <>
+                <DropdownMenuItem onSelect={() => setHostView(true)}>
+                  <Crown aria-hidden="true" />
+                  Host view
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/dashboard">
+                    <LayoutDashboard aria-hidden="true" />
+                    Dashboard
+                  </Link>
+                </DropdownMenuItem>
+              </>
+            }
             toolbarAction={
               <Button
                 type="button"
                 size="sm"
-                variant={hostView ? "secondary" : "outline"}
-                aria-pressed={hostView}
+                variant="secondary"
+                aria-pressed
                 title="See what a session's host sees, without starting one"
-                onClick={() => setHostView(!hostView)}
+                onClick={() => setHostView(false)}
               >
                 <Crown aria-hidden="true" />
                 Host view
