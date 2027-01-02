@@ -133,6 +133,14 @@ export default function PrivacyPage() {
                   Books, to show them to you. Aura keeps only the title and link
                   of the book you choose. Your book files are never sent.
                 </p>
+                <p className="mt-2 text-slate-600 dark:text-white/60">
+                  If you connected Aura, we also store how many pages you read
+                  by yourself of each book in My Books, per day. Aura asks for
+                  that number to fill in the to-do the book is on. It is only
+                  the number, not which pages. We delete it after 7 days, and
+                  earlier if you take the book off your shelf or delete your
+                  account.
+                </p>
               </div>
 
               <div>

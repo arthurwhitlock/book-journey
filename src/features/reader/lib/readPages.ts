@@ -75,6 +75,8 @@ export type DayOfReading = {
   pages: number[];
   /** What the reader added or took away by hand. */
   change: number;
+  /** How many of them Aura was told about. */
+  sent?: number;
 };
 
 /** The reader's own date, such as "2027-01-02". */
@@ -87,6 +89,18 @@ export function pagesRead({ pages, change }: DayOfReading) {
   return Math.max(0, pages.length + change);
 }
 
+/** What Aura doesn't know yet; below zero when a page was taken away. */
+export function unsentPages(day: DayOfReading) {
+  return pagesRead(day) - (day.sent ?? 0);
+}
+
+/** What is kept of `day`, with `by` more pages told to Aura, or null when a new day began. */
+export function withSent(raw: string | null, day: string, by: number): DayOfReading | null {
+  const kept = dayFrom(raw, day);
+  const isEmpty = kept.pages.length === 0 && kept.change === 0 && !kept.sent;
+  return isEmpty ? null : { ...kept, sent: (kept.sent ?? 0) + by };
+}
+
 /** What was kept, when it is from `day`; otherwise the day starts empty. */
 export function dayFrom(raw: string | null, day: string): DayOfReading {
   try {
@@ -96,10 +110,11 @@ export function dayFrom(raw: string | null, day: string): DayOfReading {
         day,
         pages: kept.pages.filter((page) => Number.isInteger(page)),
         change: Number.isInteger(kept.change) ? kept.change! : 0,
+        sent: Number.isInteger(kept.sent) ? kept.sent! : 0,
       };
     }
   } catch {
     // Nothing kept yet, or something else.
   }
-  return { day, pages: [], change: 0 };
+  return { day, pages: [], change: 0, sent: 0 };
 }

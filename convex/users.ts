@@ -8,6 +8,7 @@ import { deletePlusOf } from "./lib/plus";
 import { deleteSessionActivity } from "./lib/sessionActivity";
 import { deleteReadAloudOf } from "./readAloud";
 import { deleteStreaksOf } from "./lib/streaks";
+import { forgetBookPages } from "./readingDays";
 import {
   getViewerProfile,
   upsertViewerProfile,
@@ -280,7 +281,12 @@ async function deleteProfileAndRelatedData(ctx: MutationCtx, profile: Doc<"profi
     .query("books")
     .withIndex("by_ownerId_updatedAt", (q) => q.eq("ownerId", profileId))
     .collect();
-  await Promise.all(books.map((book) => ctx.db.delete(book._id)));
+  await Promise.all(
+    books.map(async (book) => {
+      await forgetBookPages(ctx, book._id);
+      await ctx.db.delete(book._id);
+    }),
+  );
 
   // 9. Delete profile
   await ctx.db.delete(profileId);

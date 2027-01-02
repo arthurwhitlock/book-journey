@@ -186,6 +186,21 @@ export default defineSchema({
     .index("by_ownerId_key", ["ownerId", "key"]),
 
   /**
+   * How many pages of a book were read on a day, for the to-do in Aura the book is on.
+   * Only for people who connected Aura; deleted after a week. See readingDays.ts.
+   */
+  readingDays: defineTable({
+    ownerId: v.id("profiles"),
+    bookId: v.id("books"),
+    /** The reader's own date, such as "2027-01-02". */
+    day: v.string(),
+    pages: v.number(),
+  })
+    .index("by_bookId_day", ["bookId", "day"])
+    .index("by_ownerId_day", ["ownerId", "day"])
+    .index("by_day", ["day"]),
+
+  /**
    * One stored copy of each Project Gutenberg EPUB that someone put on a shelf from
    * Free books. Every reader who adds the same book shares it, so it is kept once.
    */

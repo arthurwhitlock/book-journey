@@ -15,12 +15,15 @@ export function PageMenu({
   status,
   isPdf,
   read,
+  goesToAura,
   onChangeRead,
   onGoToPage,
 }: {
   status: ReaderStatus;
   isPdf: boolean;
   read: number;
+  /** The book is on a shelf and its reader connected Aura. */
+  goesToAura: boolean;
   onChangeRead: (by: number) => void;
   onGoToPage: (page: number) => void;
 }) {
@@ -108,8 +111,8 @@ export function PageMenu({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            A page counts once a day, after it was on screen long enough to read. Skipped pages don&apos;t count. Kept on
-            this device only.
+            A page counts once a day, after it was on screen long enough to read. Skipped pages don&apos;t count.{" "}
+            {goesToAura ? "The number also fills in your to-do in Aura that has this book." : "Kept on this device only."}
           </p>
           {isPdf ? null : (
             <p className="text-xs text-muted-foreground">

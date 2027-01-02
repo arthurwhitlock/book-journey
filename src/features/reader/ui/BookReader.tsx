@@ -93,7 +93,7 @@ import { PageMenu } from "./PageMenu";
 import { ReadAloudControl } from "./ReadAloudControl";
 import type { ReaderChapter, ReaderStatus, ReaderViewHandle, SelectedWord } from "./types";
 import { useBookSearch } from "./useBookSearch";
-import { usePagesRead } from "./usePagesRead";
+import { type SendPages, usePagesRead } from "./usePagesRead";
 import { useOpenWord, WordTools } from "./WordTools";
 
 const PdfView = dynamic(() => import("./PdfView").then((m) => m.PdfView), {
@@ -192,6 +192,8 @@ export type BookReaderProps = {
    * for EPUBs, and what isn't about reading moves into one menu.
    */
   alone?: boolean;
+  /** Reading alone: takes the number of pages read to Aura, for someone who connected it. */
+  sendPages?: SendPages;
   /** One more button in the top bar, before screen share view. */
   toolbarAction?: ReactNode;
   /** Reading alone: more entries for that menu. */
@@ -246,6 +248,7 @@ export function BookReader({
   sidePanelLabel = "Queue",
   sidePanelCount,
   alone = false,
+  sendPages,
   toolbarAction,
   menuItems,
   roomPages,
@@ -263,7 +266,7 @@ export function BookReader({
   const [ownTitle, setOwnTitle] = useState<{ key: string; title: string } | null>(null);
   const titleOf = (item: StoredBook) =>
     (ownTitle?.key === item.key ? ownTitle.title : item.format === "epub" ? loadTitle(item.key) : null) ?? item.name;
-  const pagesRead = usePagesRead(alone && book ? book.key : null, status.onScreen);
+  const pagesRead = usePagesRead(alone && book ? book.key : null, status.onScreen, sendPages);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -1336,6 +1339,7 @@ export function BookReader({
               status={status}
               isPdf={book.format === "pdf"}
               read={pagesRead.count}
+              goesToAura={sendPages !== undefined}
               onChangeRead={pagesRead.change}
               onGoToPage={(page) => viewRef.current?.goToPage?.(page)}
             />
