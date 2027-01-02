@@ -272,7 +272,7 @@ p, li, blockquote, span, div, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption
    highlight of a part that goes on to the next page colored in. */
 p, li, blockquote, div { orphans: 1 !important; widows: 1 !important; }
 .${SHORT_LINES_CLASS} [${JUSTIFIED_ATTR}] { text-align: start !important; }
-a, a * { color: ${colors.link} !important; }
+a[href], a[href] * { color: ${colors.link} !important; }
 ::selection { background: ${selection}; color: #000; }
 ${chosenTextCss(look)}
 /* A swipe turns the page here; to the browser it means the site before this one. */
